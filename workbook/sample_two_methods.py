@@ -1,0 +1,208 @@
+"""Generate a 4-BMP sample that exercises BOTH ponding-volume methods.
+
+Purpose: A targeted fixture for verifying the Dry Swale check-dam wedge toggle
+(CB "DOEE" capped wedge  vs.  CC "Actual" uncapped wedge, picked by col CA).
+Two identical-geometry Dry Swales are placed side by side — one with
+CA="DOEE" and one with CA="Actual" — so the only variable is the method.
+Two Bioretention cells round out the BMP set; bioretention has a single
+DOEE-sanctioned Sv formula (no toggle), so both bio BMPs use the same path.
+
+Run with:
+
+    python -m workbook.sample_two_methods
+
+Output file:
+
+    SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx
+"""
+from __future__ import annotations
+from pathlib import Path
+
+from workbook.__main__ import build_workbook, PROJECT_ROOT
+
+
+OUTPUT = PROJECT_ROOT / "SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx"
+
+
+PROJECT = {
+    "Name":            "Two-Methods BMP Test Case",
+    "Number":          "DTA-TM01",
+    "MS4":             "MS4",
+    "AWDZ":            "No",
+    "DOEEReview":      "N/A (sample)",
+    "TotalLOD":        10000,     # 10,000 sf site
+    "RainfallRetention": 1.2,
+    "RainfallEisa":      1.7,
+    "Trigger":         "MLD",
+    "EISA":            "No",
+}
+
+
+# One SDA, same footprint pre vs post, only land-cover composition shifts.
+# Tuple: (sda, in_prow, land_use, hsg, pre_in, post_in, out)
+SDA_ROWS = [
+    (1, "No", "Impervious Vehicular",   "",  7000, 9400, 0),
+    (1, "No", "Compacted (Open Space)", "C", 2000,    0, 0),
+    (1, "No", "Natural (Woods)",        "C", 1000,    0, 0),
+    (1, "No", "BMP",                    "",     0,  600, 0),
+]
+
+
+# One CDA per BMP. Names MUST be "CDA-1".."CDA-20" because Area_Summary's
+# CDA section pre-labels those exact strings; BMP!AR (Max BMP Credit)
+# VLOOKUPs against them. Non-canonical names return 0 → the 1.7″ cap is
+# silently bypassed and Rv flows uncapped. (See docs: "CDA naming" note.)
+#
+# Each CDA's total footprint is impervious + BMP (which was impervious pre-dev).
+# Tuple: (cda_id, sda_id, land_use, hsg, area_within_lod)
+CDA_ROWS_PROPOSED = [
+    ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 1500),
+    ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 1500),
+    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 1200),
+    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 1200),
+    # BMP footprints — pre-dev was impervious, post-dev is BMP land use.
+    ("CDA-1", "SDA-1", "BMP", "", 150),
+    ("CDA-2", "SDA-1", "BMP", "", 150),
+    ("CDA-3", "SDA-1", "BMP", "", 150),
+    ("CDA-4", "SDA-1", "BMP", "", 150),
+]
+
+# CDA_Existing: same footprints but the BMP footprint was impervious pre-dev.
+# ("BMP" is not a valid land-use on CDA_Existing dropdown.)
+CDA_ROWS_EXISTING = [
+    ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 1650),   # 1500 + 150 (pre-dev imp)
+    ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 1650),
+    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 1350),
+    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 1350),
+]
+
+
+# Swale geometry — IDENTICAL between the two swales so the only difference
+# is the CA method toggle. Numbers chosen so that H_cd/S (100 ft) exceeds
+# X_cd (40 ft), triggering the DOEE cap and producing a clean 2.5x spread
+# between "DOEE" (capped = 160 CF) and "Actual" (uncapped = 400 CF).
+SWALE_GEOM = {
+    "length": 80.0,  "width":  4.0,
+    "inv_us": 100.0, "inv_ds": 99.2,     # slope = 0.01 ft/ft
+    "top_us": 102.0, "top_ds": 101.2,    # 2 ft top-of-bank above invert
+    "h_cd":   1.0,   "x_cd":   40.0,     # 2 check dams over 80 ft
+}
+
+# Tuple: (sda_num, bmp_name, bmp_type, sub_type, surface_sf, geom, cda_id, swale_method)
+BMPS = [
+    (1, "BMP-01-BIO-A",   "Bioretention", "Enhanced", 150,
+     {"top_elev": 100.0, "sidewalk_elev": 100.75, "curb_cut_elev": 100.3},
+     "CDA-1", None),
+    (1, "BMP-02-BIO-B",   "Bioretention", "Enhanced", 150,
+     {"top_elev": 100.0, "sidewalk_elev": 100.75, "curb_cut_elev": 100.3},
+     "CDA-2", None),
+    (1, "BMP-03-SW-DOEE", "Dry Swale",    "—",       4,  # SA_top = w_s
+     SWALE_GEOM, "CDA-3", "DOEE"),
+    (1, "BMP-04-SW-ACT",  "Dry Swale",    "—",       4,
+     SWALE_GEOM, "CDA-4", "Actual"),
+]
+
+
+BIO_D_MEDIA    = 2.0
+BIO_D_GRAVEL   = 0.5
+BIO_D_POND     = 0.5
+
+
+def _fill_project(ws) -> None:
+    for row, key in enumerate(
+        ["Name", "Number", "MS4", "AWDZ", "DOEEReview", "TotalLOD",
+         "RainfallRetention", "RainfallEisa", "Trigger", "EISA"], start=3):
+        ws.cell(row=row, column=2).value = PROJECT[key]
+
+
+def _fill_sda(ws, col_area: int) -> None:
+    """Write SDA rows. col_area=5 for Within LOD; pre vs post is picked by caller."""
+    row = 4
+    for sda_num, in_prow, land_use, hsg, pre_in, post_in, out in SDA_ROWS:
+        area = pre_in if col_area == 5 and ws.title == "SDA_Existing" else (
+               post_in if ws.title == "SDA_Proposed" else 0)
+        if area == 0 and out == 0:
+            continue
+        ws.cell(row=row, column=1).value = f"SDA-{sda_num}"
+        ws.cell(row=row, column=2).value = in_prow
+        ws.cell(row=row, column=3).value = land_use
+        if land_use not in ("Impervious Vehicular", "Impervious Non-Vehicular", "BMP"):
+            ws.cell(row=row, column=4).value = hsg
+        ws.cell(row=row, column=5).value = area
+        ws.cell(row=row, column=6).value = out
+        row += 1
+
+
+def _fill_cda(ws, rows) -> None:
+    row = 4
+    for cda_id, sda_id, land_use, hsg, area in rows:
+        ws.cell(row=row, column=1).value = cda_id
+        ws.cell(row=row, column=2).value = sda_id
+        ws.cell(row=row, column=3).value = land_use
+        if land_use not in ("Impervious Vehicular", "Impervious Non-Vehicular", "BMP"):
+            ws.cell(row=row, column=4).value = hsg
+        ws.cell(row=row, column=5).value = area
+        row += 1
+
+
+def _fill_bmp(ws) -> None:
+    row = 6
+    for sda_num, bmp_name, bmp_type, sub_type, surface_sf, geom, cda_id, swale_method in BMPS:
+        ws.cell(row=row, column=1).value = bmp_name
+        ws.cell(row=row, column=2).value = f"SDA-{sda_num}"
+        ws.cell(row=row, column=3).value = cda_id
+        ws.cell(row=row, column=4).value = bmp_type
+        ws.cell(row=row, column=5).value = sub_type
+
+        if bmp_type == "Bioretention":
+            ws.cell(row=row, column=14).value = surface_sf   # N — SA_top
+            ws.cell(row=row, column=17).value = 0.25         # Q — d_topsoil
+            ws.cell(row=row, column=18).value = BIO_D_MEDIA  # R — d_media
+            ws.cell(row=row, column=20).value = 0.25         # T — d_choker
+            ws.cell(row=row, column=21).value = BIO_D_GRAVEL # U — d_gravel
+            ws.cell(row=row, column=22).value = "N"          # V — Underdrain
+            ws.cell(row=row, column=27).value = BIO_D_POND   # AA — d_pond
+            # Bio supplemental (AW-BE)
+            ws.cell(row=row, column=49).value = geom["top_elev"]      # AW
+            ws.cell(row=row, column=51).value = 0.25                  # AY — 15-yr head
+            ws.cell(row=row, column=52).value = geom["sidewalk_elev"] # AZ
+            ws.cell(row=row, column=53).value = geom["curb_cut_elev"] # BA
+            ws.cell(row=row, column=57).value = 1                     # BE — cleanouts
+        elif bmp_type == "Dry Swale":
+            ws.cell(row=row, column=14).value = surface_sf          # N — SA_top = w_s
+            ws.cell(row=row, column=17).value = 0.167               # Q — d_topsoil
+            ws.cell(row=row, column=18).value = BIO_D_MEDIA         # R — d_media
+            ws.cell(row=row, column=20).value = 0.25                # T — d_choker
+            ws.cell(row=row, column=21).value = BIO_D_GRAVEL        # U — d_gravel
+            ws.cell(row=row, column=27).value = geom["h_cd"]        # AA — d_pond
+            # Swale supplemental (BF-BW)
+            ws.cell(row=row, column=58).value = geom["length"]      # BF — L_s
+            ws.cell(row=row, column=59).value = geom["width"]       # BG — w_s
+            ws.cell(row=row, column=60).value = 3                   # BH — side slope 3:1
+            ws.cell(row=row, column=63).value = geom["top_us"]      # BK — grade US
+            ws.cell(row=row, column=64).value = geom["top_ds"]      # BL — grade DS
+            ws.cell(row=row, column=69).value = geom["inv_us"]      # BQ — inv US
+            ws.cell(row=row, column=70).value = geom["inv_ds"]      # BR — inv DS
+            ws.cell(row=row, column=73).value = geom["h_cd"]        # BU — H_cd
+            ws.cell(row=row, column=74).value = geom["x_cd"]        # BV — X_cd
+            ws.cell(row=row, column=75).value = 1                   # BW — cleanouts
+            if swale_method:
+                ws.cell(row=row, column=79).value = swale_method    # CA — method toggle
+        row += 1
+
+
+def build_sample() -> Path:
+    wb = build_workbook()
+    _fill_project(wb["PROJECT"])
+    _fill_sda(wb["SDA_Existing"], col_area=5)
+    _fill_sda(wb["SDA_Proposed"], col_area=5)
+    _fill_cda(wb["CDA_Existing"], CDA_ROWS_EXISTING)
+    _fill_cda(wb["CDA_Proposed"], CDA_ROWS_PROPOSED)
+    _fill_bmp(wb["BMP"])
+    wb.save(OUTPUT)
+    return OUTPUT
+
+
+if __name__ == "__main__":
+    out = build_sample()
+    print(f"Saved sample: {out}")
