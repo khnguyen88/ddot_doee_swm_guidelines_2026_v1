@@ -87,3 +87,11 @@ def test_default_swale_method_is_doee(wb):
     ws = wb["BMP"]
     v = ws.cell(row=6, column=79).value
     assert v == "DOEE"
+
+
+def test_aq_keeps_tree_credit_when_multiplier_blank(wb):
+    # Tree rows have AP = "" (no PARAMS_BMP row). AO*AP must not turn the
+    # whole Rv into an error that IFERROR zeroes, dropping the tree credit AN.
+    f = _f(wb, 43).replace(" ", "")
+    assert "AO6*N(AP6)" in f
+    assert f.endswith("+IFERROR(AN6,0)")

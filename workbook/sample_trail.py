@@ -42,7 +42,7 @@ PROJECT = {
 }
 
 
-# Stone Stream has ONE SDA with multiple land-cover rows differentiated by HSG.
+# The Trail sample has ONE SDA with multiple land-cover rows differentiated by HSG.
 # Unlike Minnesota Ave (one HSG per SDA), this exercises mixed-HSG accounting.
 #
 # Pre-development total: 498,179 sf (natural grass + woods + existing impervious)
@@ -300,7 +300,7 @@ def _fill_bmp(ws) -> None:
 
 
 def _fill_mep_summary(ws) -> None:
-    """Stone Stream is non-PROW; MEP doesn't apply, so no cells needed.
+    """The Trail sample is non-PROW; MEP doesn't apply, so no cells needed.
 
     (Rows exist in the sheet but all remain blank; the MEP summary page in the
     summary + education apps will show "No PROW SDAs — MEP does not apply".)

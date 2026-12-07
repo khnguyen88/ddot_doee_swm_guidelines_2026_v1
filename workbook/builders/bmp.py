@@ -351,7 +351,10 @@ def _populate_outputs(ws, r: int) -> None:
     #    DOEE form Ap*(dsump*eta_r + Ksat*tf) + 5*Ap/100 instead ──
     styles.calc_c(ws, r, 43,
         f'=IFERROR(IF(AND(D{r}="Permeable Pavement",E{r}="Underdrained Enhanced"),'
-        f'F{r}*(H{r}*J{r}+I{r}*0.083)+5*F{r}/100,AO{r}*AP{r})+AN{r},0)')
+        f'F{r}*(H{r}*J{r}+I{r}*0.083)+5*F{r}/100,AO{r}*N(AP{r})),0)'
+        f'+IFERROR(AN{r},0)')
+    # N(AP) and the separate IFERROR on AN: tree rows have AP = "" and
+    # AO*"" is #VALUE!, which previously zeroed the tree credit too.
 
     # ── AR: Max BMP Credit — VLOOKUP into Area_Summary CDA section col E ──
     # Area_Summary CDA section: A=CDA_ID … E=Max BMP Credit (CF).
