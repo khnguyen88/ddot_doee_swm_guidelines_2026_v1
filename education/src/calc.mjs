@@ -126,7 +126,7 @@ export const PP_TF_DAYS = 0.083;
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
-// PP Sv (template col K; DOEE Eq 3.3): Ap·(dp·ηr + Ksat·tf).
+// PP Sv (template col K; DOEE Eq 3.4): Ap·(dp·ηr + Ksat·tf).
 export function ppSizingSv({ sa, dReservoir, nReservoir, ksat = 0 }) {
   const Ap = _num(sa), dp = _num(dReservoir), nr = _num(nReservoir), k = _num(ksat);
   const value = Ap * (dp * nr + k * PP_TF_DAYS);

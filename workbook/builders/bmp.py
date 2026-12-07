@@ -233,7 +233,7 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     # ── J: PP n_reservoir ← PARAMS_BMP col 5 ──
     styles.calc_c(ws, r, 10, _ifs_bmp_param(f"D{r}", f"E{r}", 5))
 
-    # ── K: PP Sv = Ap*(dp*eta_r + Ksat*tf), tf = 0.083 d (DOEE) ──
+    # ── K: PP Sv = Ap*(dp*eta_r + Ksat*tf), tf = 0.083 d (DOEE Eq 3.4) ──
     styles.calc_c(ws, r, 11, f"=IFERROR(F{r}*(G{r}*J{r}+I{r}*0.083),0)")
 
     # ── L: PP Drawdown td = d*eta_r/Ksat (DOEE Eq 3.3); d = d_sump (H) for

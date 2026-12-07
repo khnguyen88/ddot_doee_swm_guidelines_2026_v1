@@ -8,7 +8,7 @@
 // separate app with its own build. The official DOEE SWMP-BMP Calc remains the
 // authoritative compliance source.
 //
-//   Permeable Pavement (DOEE Eq 3.3): Ap·(dp·ηr + Ksat·tf), tf = 0.083 d
+//   Permeable Pavement (DOEE Eq 3.4): Ap·(dp·ηr + Ksat·tf), tf = 0.083 d
 //   Bioretention       (DOEE Eq 3.5):
 //     SAbot·((d_topsoil + d_media)·ηmedia + (d_choker + d_gravel)·ηgravel) + SAavg·d_pond
 //   Dry Swale          (DOEE Eq 3.23): same as bioretention. Swale Method =
