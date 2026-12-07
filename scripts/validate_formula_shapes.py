@@ -138,19 +138,19 @@ CANONICAL_FORMULAS = [
                 ],
             },
             # Python mirror: the workbook builder writes the Excel formula
-            # `O*(R*S + U*Z) + P*AA` for column AC in `bmp.py`. That is an
-            # equivalent of SA_bot*(d_media*n_media + d_gravel*n_gravel) +
-            # SA_top*d_pond (vertical-wall / arithmetic-average branch). We
-            # pin that Excel string's shape so renaming a column (which
-            # would silently break the workbook) is caught.
+            # `O*((Q+R)*S + (T+U)*Z) + P*AA` for column AC in `bmp.py`
+            # (DOEE Eq 3.5 / 3.23: SA_bot*(d_media*n_media + d_gravel*n_gravel)
+            # + SA_avg*d_pond, with d_media incl. topsoil and d_gravel incl.
+            # choker). We pin that Excel string's shape so renaming a column
+            # (which would silently break the workbook) is caught.
             {
                 'file': 'workbook/builders/bmp.py',
                 'symbol': r'ac_formula\s*=',
                 'end_pattern': r'^\s*styles\.calc_c|^\s*#',
                 'expected_tokens_in_order': [
-                    'O{r}', '*', '(', 'R{r}', '*', 'S{r}',
-                    '+', 'U{r}', '*', 'Z{r}', ')',
-                    '+', 'P{r}', '*', 'AA{r}',
+                    'O{r}', '*', '(', '(', 'Q{r}', '+', 'R{r}', ')', '*',
+                    'S{r}', '+', '(', 'T{r}', '+', 'U{r}', ')', '*', 'Z{r}',
+                    ')', '+', 'P{r}', '*', 'AA{r}',
                 ],
             },
         ],

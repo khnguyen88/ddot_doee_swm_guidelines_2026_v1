@@ -88,14 +88,16 @@ Data range: `data_start = 6`, `data_end = 55`. All downstream references shift f
   `=IFERROR(Y{r}*Z{r}*O{r}, 0)`
   When V=N, Y = full d_gravel → AT equals the gravel-only contribution to Bio Sv. When V=Y, Y = gravel below underdrain pipe only.
 
-- **Sv Total (AO)** — adds selected swale wedge for Dry Swale only:
-  `=K{r} + AC{r} + AG{r} + IF(D{r}="Dry Swale", IF(CA{r}="Actual", CC{r}, CB{r}), 0)`
+- **Sv Total (AO)** — AC already contains DOEE's pond term `SAavg * d_pond` (= CB on swale rows), so the wedge is a swap, not an add-on:
+  `=IFERROR(K{r} + AC{r} + AG{r} + IF(AND(D{r}="Dry Swale", CA{r}="Actual", ISNUMBER(CC{r})), CC{r}-CB{r}, 0), 0)`
+  CA = "Actual" is a user-approved deviation from DOEE Eq 3.23 (approved 2026-12-07); the default "DOEE" follows Eq 3.23 exactly.
 
-- **Swale Sv DOEE (CB)** — capped wedge (current builder's formula):
-  `=BY{r} * 0.5 * MIN(BV{r}, BU{r}/BX{r}) * BU{r} * BG{r}`
+- **Pond Sv DOEE (CB)** — DOEE pond term (Dry Swale rows only, else ""):
+  `=IFERROR(IF(D{r}<>"Dry Swale","", P{r} * AA{r}),"")`
 
-- **Swale Sv Actual (CC)** — uncapped wedge (sample calculator's formula):
-  `=BY{r} * 0.5 * (BU{r}/BX{r}) * BU{r} * BG{r}`
+- **Pond Sv Wedge (CC)** — check-dam wedge storage with truncation when spacing X < H/S (Dry Swale rows only):
+  `=BY{r} * BG{r} * IF(BV{r} >= BU{r}/BX{r}, BU{r}^2/(2*BX{r}), BV{r}*(BU{r} - BX{r}*BV{r}/2))`
+  (wrapped in the same blank/zero-slope guards as the builder).
 
 - **Sizing Check (AV)** — nested IF cascade returning first failing rule. See validation rules below.
 

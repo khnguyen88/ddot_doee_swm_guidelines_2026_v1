@@ -131,7 +131,7 @@ HEADERS = [
     "# obs wells / cleanouts",
     "Slope S (ft/ft)", "N_cd", "Freeboard (ft)",
     # CA-CC: Swale Method + Sv (3)
-    "Swale Method", "Sv DOEE (CF)", "Sv Actual (CF)",
+    "Swale Method", "Pond Sv DOEE (CF)", "Pond Sv Wedge (CF)",
 ]
 assert len(HEADERS) == 81, f"Expected 81 headers, got {len(HEADERS)}"
 
@@ -218,8 +218,8 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     # ── J: PP n_reservoir ← PARAMS_BMP col 5 ──
     styles.calc_c(ws, r, 10, _ifs_bmp_param(f"D{r}", f"E{r}", 5))
 
-    # ── K: PP Sv = F*G*J ──
-    styles.calc_c(ws, r, 11, f"=IFERROR(F{r}*G{r}*J{r},0)")
+    # ── K: PP Sv = Ap*(dp*eta_r + Ksat*tf), tf = 0.083 d (DOEE) ──
+    styles.calc_c(ws, r, 11, f"=IFERROR(F{r}*(G{r}*J{r}+I{r}*0.083),0)")
 
     # ── L: PP Drawdown = G/I ──
     styles.calc_c(ws, r, 12, f'=IFERROR(IF(I{r}=0,"",G{r}/I{r}),"")')
@@ -288,8 +288,11 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     styles.inp(ws, r, 28)
     ws.cell(row=r, column=28).value = bio_ksat
 
-    # ── AC: Bio Sv (WIP formula) = O*(R*S + U*Z) + P*AA ──
-    ac_formula = f"=IFERROR(O{r}*(R{r}*S{r}+U{r}*Z{r})+P{r}*AA{r},0)"
+    # ── AC: Bio / Dry Swale Sv (DOEE Eq 3.5 / 3.23) ──
+    # SAbot*(dmedia*eta_media + dgravel*eta_gravel) + SAavg*dpond, where
+    # dmedia includes topsoil/mulch (Q+R) and dgravel includes choker (T+U).
+    ac_formula = (f"=IFERROR(O{r}*((Q{r}+R{r})*S{r}+(T{r}+U{r})*Z{r})"
+                  f"+P{r}*AA{r},0)")
     styles.calc_c(ws, r, 29, ac_formula)
 
     # ── AD: Drawdown = (R + U) / AB ──
@@ -322,10 +325,13 @@ def _populate_outputs(ws, r: int) -> None:
     )
     styles.calc_c(ws, r, 40, tree_formula)
 
-    # ── AO: Sv Total = K + AC + AG + IF(D="Dry Swale", IF(CA="Actual", CC, CB), 0) ──
+    # ── AO: Sv Total = K + AC + AG (+ wedge swap for Dry Swale "Actual") ──
+    # AC already contains DOEE's pond term SAavg*dpond (= CB on swale rows).
+    # In Actual mode the pond term is replaced by check-dam wedge storage:
+    # add (CC - CB).  Default "DOEE" mode adds nothing.
     ao_formula = (
         f'=IFERROR(K{r}+AC{r}+AG{r}'
-        f'+IF(D{r}="Dry Swale",IF(CA{r}="Actual",CC{r},CB{r}),0),0)'
+        f'+IF(AND(D{r}="Dry Swale",CA{r}="Actual",ISNUMBER(CC{r})),CC{r}-CB{r},0),0)'
     )
     styles.calc_c(ws, r, 41, ao_formula)
 
@@ -333,8 +339,11 @@ def _populate_outputs(ws, r: int) -> None:
     styles.calc_c(ws, r, 42, _ifs_bmp_param(f"D{r}", f"E{r}", 6))
     ws.cell(row=r, column=42).fill = styles.fill(styles.PARAMS_TINT)
 
-    # ── AQ: Rv Uncapped = AO*AP + AN ──
-    styles.calc_c(ws, r, 43, f"=IFERROR(AO{r}*AP{r}+AN{r},0)")
+    # ── AQ: Rv Uncapped = AO*AP + AN; PP Underdrained Enhanced uses the
+    #    DOEE form Ap*(dsump*eta_r + Ksat*tf) + 5*Ap/100 instead ──
+    styles.calc_c(ws, r, 43,
+        f'=IFERROR(IF(AND(D{r}="Permeable Pavement",E{r}="Underdrained Enhanced"),'
+        f'F{r}*(H{r}*J{r}+I{r}*0.083)+5*F{r}/100,AO{r}*AP{r})+AN{r},0)')
 
     # ── AR: Max BMP Credit — VLOOKUP into Area_Summary CDA section col E ──
     # Area_Summary CDA section: A=CDA_ID … E=Max BMP Credit (CF).
@@ -535,27 +544,32 @@ def _populate_swale_supp(ws, r: int) -> None:
 
 
 def _populate_swale_method(ws, r: int) -> None:
-    """Populate Swale Method + Sv DOEE + Sv Actual (CA-CC).
+    """Populate Swale Method + Pond Sv DOEE + Pond Sv Wedge (CA-CC).
 
-    CA defaults to "DOEE" (capped wedge, conservative per DOEE spec); setting
-    it to "Actual" uses CC's uncapped wedge instead.  CB and CC are both
-    always computed; the Sv Total formula in col AO picks between them.
+    CA defaults to "DOEE": Dry Swale Sv follows DOEE Eq 3.23 exactly (the
+    ponding term SAavg*d_pond is already inside AC).  Setting CA to "Actual"
+    is a user-approved deviation (2026-12-07): the pond term is replaced by
+    check-dam wedge storage, i.e. AO adds (CC - CB).
     """
     # CA: Swale Method — DROPDOWN, default "DOEE"
     styles.inp(ws, r, 79, val="DOEE")
     ws.cell(row=r, column=79).fill = styles.fill(styles.DROPDOWN_TINT)
 
-    # CB: Sv DOEE (capped wedge) = N_cd × 0.5 × MIN(X_cd, H_cd/S) × H_cd × w_s
+    # CB: Pond Sv DOEE = SAavg * d_pond (the pond term inside AC / Eq 3.23).
     styles.calc_c(ws, r, 80,
-        f'=IFERROR(IF(D{r}<>"Dry Swale","",'
-        f'IF(OR(BY{r}="",BX{r}="",BX{r}=0,BU{r}="",BV{r}="",BG{r}=""),"",'
-        f'BY{r}*0.5*MIN(BV{r},BU{r}/BX{r})*BU{r}*BG{r})),"")')
+        f'=IFERROR(IF(D{r}<>"Dry Swale","",P{r}*AA{r}),"")')
 
-    # CC: Sv Actual (uncapped wedge) = N_cd × 0.5 × (H_cd/S) × H_cd × w_s
+    # CC: Pond Sv Wedge = N_cd * w_s * (wedge cross-section area).
+    # Geometry: water surface is level at the dam crest; depth is H at the
+    # dam and falls to 0 at H/S upstream.  If spacing X >= H/S the full
+    # triangle fits: area = H^2/(2S).  If X < H/S the wedge is truncated by
+    # the next dam upstream: trapezoid with depths H and H-S*X, area
+    # X*(H - S*X/2).
     styles.calc_c(ws, r, 81,
         f'=IFERROR(IF(D{r}<>"Dry Swale","",'
-        f'IF(OR(BY{r}="",BX{r}="",BX{r}=0,BU{r}="",BG{r}=""),"",'
-        f'BY{r}*0.5*(BU{r}/BX{r})*BU{r}*BG{r})),"")')
+        f'IF(OR(BY{r}="",BX{r}="",BX{r}=0,BU{r}="",BV{r}="",BG{r}=""),"",'
+        f'BY{r}*BG{r}*IF(BV{r}>=BU{r}/BX{r},BU{r}^2/(2*BX{r}),'
+        f'BV{r}*(BU{r}-BX{r}*BV{r}/2)))),"")')
 
 
 def _apply_zone_dividers(ws, row_first: int, row_last: int) -> None:

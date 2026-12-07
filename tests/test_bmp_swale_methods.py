@@ -28,20 +28,59 @@ def test_swale_method_dropdown_exists(wb):
     assert found, "Swale Method dropdown not found on col CA"
 
 
-def test_sv_doee_capped_wedge(wb):
-    # CB6 (col 80) = N_cd × 0.5 × MIN(X_cd, H_cd/S) × H_cd × w_s
-    f = wb["BMP"].cell(row=6, column=80).value
-    for ref in ["BY6", "BV6", "BU6", "BX6", "BG6"]:
-        assert ref in f
-    assert "MIN" in f
+def _f(wb, col):
+    return wb["BMP"].cell(row=6, column=col).value.replace(" ", "")
 
 
-def test_sv_actual_uncapped_wedge(wb):
-    # CC6 (col 81) = N_cd × 0.5 × (H_cd/S) × H_cd × w_s   (NO MIN cap)
-    f = wb["BMP"].cell(row=6, column=81).value
-    for ref in ["BY6", "BU6", "BX6", "BG6"]:
-        assert ref in f
-    assert "MIN" not in f
+def test_cb_is_doee_pond_term(wb):
+    f = _f(wb, 80)
+    assert "P6*AA6" in f
+    assert "BY6" not in f
+
+
+def test_cc_is_truncated_wedge(wb):
+    f = _f(wb, 81)
+    assert "BU6^2/(2*BX6)" in f
+    assert "BV6*(BU6-BX6*BV6/2)" in f
+    assert "BV6>=BU6/BX6" in f
+
+
+def test_ao_swaps_pond_for_wedge_only_in_actual_mode(wb):
+    f = _f(wb, 41)
+    assert 'AND(D6="DrySwale",CA6="Actual",ISNUMBER(CC6)),CC6-CB6,0)' in f
+
+
+def test_ac_includes_topsoil_and_choker(wb):
+    assert "O6*((Q6+R6)*S6+(T6+U6)*Z6)+P6*AA6" in _f(wb, 29)
+
+
+def test_pp_sv_includes_ksat_term(wb):
+    assert "F6*(G6*J6+I6*0.083)" in _f(wb, 11)
+
+
+def test_rv_uncapped_pp_underdrained_enhanced(wb):
+    f = _f(wb, 43)
+    assert 'E6="UnderdrainedEnhanced"' in f
+    assert "F6*(H6*J6+I6*0.083)+5*F6/100" in f
+
+
+def test_swale_headers(wb):
+    ws = wb["BMP"]
+    assert ws.cell(row=4, column=80).value == "Pond Sv DOEE (CF)"
+    assert ws.cell(row=4, column=81).value == "Pond Sv Wedge (CF)"
+
+
+def wedge(N, w, H, X, S):
+    return N * w * (H**2 / (2 * S) if X >= H / S else X * (H - S * X / 2))
+
+
+@pytest.mark.parametrize("args,expected", [
+    ((2, 4, 1.0, 40, 0.01), 256.0),
+    ((10, 4, 0.5, 12.5, 0.04), 125.0),
+    ((1, 4, 1.0, 150, 0.01), 200.0),
+])
+def test_wedge_geometry(args, expected):
+    assert wedge(*args) == pytest.approx(expected)
 
 
 def test_default_swale_method_is_doee(wb):
