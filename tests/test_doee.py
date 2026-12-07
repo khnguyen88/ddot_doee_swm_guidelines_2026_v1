@@ -149,7 +149,9 @@ def test_doee_detention_bmp_sheet_exists_with_24_cols():
 
 
 def test_doee_detention_bmp_rows_fully_formula_driven():
-    """Rows 4..13 should be CDA-1..CDA-10 labels in col A; cols B..K all formulas."""
+    """Rows 4..13: col A lists the distinct CDA IDs dynamically (references the
+    Area_Summary CDA ID slots, not hard-coded CDA-1..CDA-10); cols B..K are
+    formulas that blank out when the ID slot is empty."""
     w = openpyxl.Workbook()
     w.remove(w.active)
     params.build_params_sheet(w)
@@ -165,11 +167,18 @@ def test_doee_detention_bmp_rows_fully_formula_driven():
     ws = w["DOEE_DETENTION_BMP"]
     for i in range(10):
         r = 4 + i
-        assert ws.cell(row=r, column=1).value == f"CDA-{i+1}"
+        a = ws.cell(row=r, column=1).value
+        slot = f"Area_Summary'!A{28 + i}"
+        assert isinstance(a, str) and a.startswith("="), f"A{r} must be a formula: {a!r}"
+        assert slot in a, f"A{r} must reference the Area_Summary CDA slot {slot}: {a!r}"
+        assert '""' in a, f"A{r} must yield \"\" for an empty slot: {a!r}"
         for c in range(2, 12):
             v = ws.cell(row=r, column=c).value
             assert isinstance(v, str) and v.startswith("="), (
                 f"row {r} col {c} should be a formula; got {v!r}"
+            )
+            assert v.startswith(f'=IF($A{r}="",""'), (
+                f"row {r} col {c} must be blank-safe on an empty ID; got {v[:40]!r}"
             )
 
 

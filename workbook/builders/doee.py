@@ -578,8 +578,13 @@ def build_doee_detention_bmp(wb: Workbook) -> None:
         r = 4 + i
         cda_cell = f"A{r}"
 
-        # A: hard-coded CDA label.
-        styles.lbl(ws, r, 1, f"CDA-{i+1}", styles.BL, bold=True)
+        # A: CDA_ID — mirrors the i-th Area_Summary CDA slot, which auto-lists
+        # the distinct IDs used on CDA_Proposed (any naming works). "" once
+        # the IDs are exhausted; every other column then blanks out too.
+        slot = f"'{AREA_SHEET}'!A{CDA_SUMMARY_FIRST + i}"
+        styles.calc_c(ws, r, 1, f'=IF({slot}="","",{slot})')
+        ws.cell(row=r, column=1).font = styles.fnt(bold=True)
+        ws.cell(row=r, column=1).fill = styles.fill(styles.BL)
 
         # B: BMP Name — reverse lookup by CDA_ID into BMP col A (data rows 6-55).
         styles.calc_c(ws, r, 2,
@@ -646,6 +651,16 @@ def build_doee_detention_bmp(wb: Workbook) -> None:
             else:                # 15-yr: Adj CN > Pre CN
                 styles.calc_c(ws, r, req_col,
                     f'=IF({adj_cn_ref}>D{r},"Yes","No")')
+
+    # Blank-safe: every computed column shows "" when the CDA_ID slot is
+    # empty, so unused rows neither SUMIFS blank-ID inputs nor flag
+    # detention as required.
+    for r in range(4, 4 + 10):
+        for c in range(2, len(headers) + 1):
+            cell = ws.cell(row=r, column=c)
+            v = cell.value
+            if isinstance(v, str) and v.startswith("="):
+                cell.value = f'=IF($A{r}="","",{v[1:]})'
 
     # Column-group dividers.
     last_row = 4 + 10 - 1
