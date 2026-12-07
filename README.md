@@ -26,6 +26,7 @@ The master project workbook. Fill in project info, drainage areas, BMPs, and lan
 - **Filled examples:**
   - [`SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx`](SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx) — DDOT PROW streetscape (10 SDAs, DOEE MLD, mixed BMPs)
   - [`SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx`](SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx) — Multi-Use Trail retrofit (1 SDA mixed-HSG, EISA 438 applies)
+  - [`SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx`](SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx) — Dry Swale DOEE-vs-Actual comparison: one swale sized with DOEE Eq. 3.23 (Sv 893.36 cf) and the same swale with BMP col CA `Swale Method` = Actual, which replaces `SA_avg·d_pond` with check-dam wedge storage (Sv 589.36 cf). DOEE is the default and what the official SWMP-BMP Calc computes; Actual is a deviation the DOEE reviewer must accept.
 
 **Open the blank in Excel.** It has 15 sheets:
 
@@ -80,10 +81,11 @@ Targets filled:
 # Install Python deps
 pip install -r requirements.txt
 
-# Rebuild the blank template + both samples
+# Rebuild the blank template + the samples
 python -m workbook
 python -m workbook.sample                 # Minnesota Ave
 python -m workbook.sample_trail           # Multi-Use Trail (EISA 438)
+python -m workbook.sample_two_methods     # Dry Swale DOEE vs Actual
 
 # Sync education engines (byte-identical calc/aggregate/parse from summary_calculator)
 bash scripts/sync-education-engines.sh
