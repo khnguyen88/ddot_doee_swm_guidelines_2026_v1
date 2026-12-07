@@ -248,7 +248,8 @@ async function onFileChosen(event) {
   state.filename = file.name;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const workbook = window.XLSX.read(bytes, { type: 'array' });
+    // sheetStubs: a cleared Ksat cell (blank, no formula) must read as 0 — see parse.mjs _typedNumOrNull.
+    const workbook = window.XLSX.read(bytes, { type: 'array', sheetStubs: true });
     state.parsed = parseWorkbook(workbook);
     state.pages = buildDeck(state.parsed);
     state.activeIdx = 0;

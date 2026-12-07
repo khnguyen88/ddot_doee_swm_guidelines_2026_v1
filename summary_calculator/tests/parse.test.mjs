@@ -316,3 +316,41 @@ test('parse (old schema): new BMP fields get neutral defaults', () => {
   assert.equal(sw.swale.method, 'DOEE');
   assert.equal(sw.swale.dTopsoil, 0);
 });
+
+// Ksat "AUTO + USER OK" cells: formula (untouched) or absent → null (HSG
+// default); an existing blank cell with no formula (the user cleared it) → 0,
+// because Excel reads a blank cell as 0 in the Sv formula.
+test('parse (81-col): cleared Ksat cell (stub / empty string, no formula) → 0; formula → null', async () => {
+  const bytes = await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx'));
+  const twb = XLSX.read(new Uint8Array(bytes), { type: 'array', sheetStubs: true });
+  const sh = twb.Sheets['BMP'];
+  // Untouched openpyxl formula cell comes through as a stub that keeps .f
+  assert.equal(sh['AB6'].t, 'z');
+  assert.ok(sh['AB6'].f, 'formula stub keeps .f');
+  let { bmps } = parseWorkbook(twb);
+  assert.equal(bmps[0].bio.ksat, null, 'formula stub → null (template default)');
+  sh['AB6'] = { t: 'z' };                 // cleared in Excel: styled stub, no formula
+  sh['AB7'] = { t: 's', v: '' };          // cleared to an empty string
+  ({ bmps } = parseWorkbook(twb));
+  assert.equal(bmps[0].bio.ksat, 0);
+  assert.equal(bmps[1].bio.ksat, 0);
+  delete sh['AB7'];                       // absent cell → template default
+  ({ bmps } = parseWorkbook(twb));
+  assert.equal(bmps[1].bio.ksat, null);
+});
+
+test('parse (81-col): sheetStubs read leaves every other field unchanged', async () => {
+  const bytes = await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx'));
+  const plain = parseWorkbook(XLSX.read(new Uint8Array(bytes), { type: 'array' }));
+  const stubs = parseWorkbook(XLSX.read(new Uint8Array(bytes), { type: 'array', sheetStubs: true }));
+  assert.deepEqual(stubs, plain);
+});
+
+test('all three apps read the user template with sheetStubs: true (cleared Ksat → 0)', async () => {
+  for (const app of ['summary_calculator', 'education', 'populator']) {
+    const src = await readFile(join(__dirname, '..', '..', app, 'src', 'ui.mjs'), 'utf8');
+    const reads = src.match(/XLSX\.read\(bytes, \{[^}]*\}\);\s*\n\s*state\.parsed/g) || [];
+    assert.ok(reads.length >= 1, `${app}: template read found`);
+    for (const r of reads) assert.ok(r.includes('sheetStubs: true'), `${app}: ${r}`);
+  }
+});

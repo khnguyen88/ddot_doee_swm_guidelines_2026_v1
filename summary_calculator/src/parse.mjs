@@ -57,7 +57,9 @@ function colToLetters(col) {
 function cell(sheet, row, col) {
   const ref = `${colToLetters(col)}${row}`;
   const c = sheet[ref];
-  return c == null ? null : c.v;
+  // Stub cells (t 'z', present when read with sheetStubs: true) are blank;
+  // an unrecalculated openpyxl formula stub carries v: 0, which is not data.
+  return c == null || c.t === 'z' ? null : c.v;
 }
 
 // PROJECT layout (from workbook/builders/project.py):
@@ -207,14 +209,22 @@ function _numOrNull(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-// A number the user typed into an "AUTO + USER OK" cell. A formula cell
-// (no cached value from openpyxl, or a cached value after an Excel save) is
-// the template default, not an override → null; the engine then applies the
-// same default the template formula computes.
+// A number the user typed into an "AUTO + USER OK" cell (Ksat):
+//   - cell absent, or holding a formula (an openpyxl formula stub, or a
+//     cached value after an Excel save) → null: the template default, which
+//     the engine recomputes;
+//   - cell present but blank with no formula (the user cleared it: a stub
+//     cell when read with sheetStubs: true, or an empty string) → 0, because
+//     Excel reads a blank cell as 0 in the Sv formula;
+//   - a typed number → that number.
+// The apps read with { sheetStubs: true }; without it a cleared cell is
+// indistinguishable from an absent one and falls back to the default.
 function _typedNumOrNull(sheet, r, c) {
   if (c == null) return null;
   const x = sheet[`${colToLetters(c)}${r}`];
   if (x == null || x.f != null) return null;
+  if (x.t === 'z') return 0;
+  if (typeof x.v === 'string' && x.v.trim() === '') return 0;
   return _numOrNull(x.v);
 }
 

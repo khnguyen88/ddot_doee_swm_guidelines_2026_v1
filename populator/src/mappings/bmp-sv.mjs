@@ -49,7 +49,13 @@ const KSAT_SUBTYPES = {
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
 };
 export function defaultKsat(bmp, parsed) {
-  if (!(KSAT_SUBTYPES[bmp.type] || []).includes(bmp.subType)) return 0;
+  const hsg = defaultKsatHsg(bmp, parsed);
+  return hsg ? _num(parsed?.params?.ksatByHsg?.[hsg]) : 0;
+}
+
+// The HSG whose PARAMS_Ksat supplies the default (null when no default applies).
+export function defaultKsatHsg(bmp, parsed) {
+  if (!(KSAT_SUBTYPES[bmp.type] || []).includes(bmp.subType)) return null;
   // Raw CDA_Proposed rows keep their own HSG; the merged `cdas` array
   // collapses rows by land use, so it is only a fallback.
   const rows = parsed?.cdaProposed ?? parsed?.cdas ?? [];
@@ -59,8 +65,17 @@ export function defaultKsat(bmp, parsed) {
     if (!(r.hsg in areaByHsg)) continue;
     areaByHsg[r.hsg] += _num(r.postIn ?? r.areaIn);
   }
-  const hsg = ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0);
-  return hsg ? _num(parsed?.params?.ksatByHsg?.[hsg]) : 0;
+  return ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0) ?? null;
+}
+
+// Warning when the Ksat written to the official calc is the HSG default.
+export function defaultKsatWarning(bmp, parsed) {
+  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp : bmp.bio;
+  if (sub && _isNum(sub.ksat)) return null;
+  const k = defaultKsat(bmp, parsed);
+  if (!(k > 0)) return null;
+  return `${bmp.name}: Ksat ${k} ft/d is the HSG ${defaultKsatHsg(bmp, parsed)} default, ` +
+    'not a field-verified value — replace with the measured Ksat in the official calc.';
 }
 
 // Ksat the template uses: the typed value, else the HSG default.

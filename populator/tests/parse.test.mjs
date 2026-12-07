@@ -105,3 +105,17 @@ test('parse (81-col): Wet Swale pool / ED volumes read by header label', async (
   const { bmpSv } = await import('../src/mappings/bmp-sv.mjs');
   assert.equal(bmpSv(b, parsed), 500, 'template AO = AG = pool + ED');
 });
+
+test('parse (81-col): cleared Ksat cell (stub / empty string, no formula) → 0; formula → null', async () => {
+  const bytes = await readFile(rootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx'));
+  const wb = XLSX.read(new Uint8Array(bytes), { type: 'array', sheetStubs: true });
+  const byName = (bmps, n) => bmps.find(b => b.name === n);
+  assert.equal(byName(parseWorkbook(wb).bmps, 'BMP-03-A').pp.ksat, null, 'formula stub → null');
+  wb.Sheets['BMP']['I8'] = { t: 'z' };            // cleared in Excel
+  assert.equal(byName(parseWorkbook(wb).bmps, 'BMP-03-A').pp.ksat, 0);
+  wb.Sheets['BMP']['I8'] = { t: 's', v: '' };
+  assert.equal(byName(parseWorkbook(wb).bmps, 'BMP-03-A').pp.ksat, 0);
+  const plain = parseWorkbook(XLSX.read(new Uint8Array(bytes), { type: 'array' }));
+  const stubs = parseWorkbook(XLSX.read(new Uint8Array(bytes), { type: 'array', sheetStubs: true }));
+  assert.deepEqual(stubs, plain, 'sheetStubs read leaves every field unchanged');
+});

@@ -252,3 +252,21 @@ test('swmp-bmp-calc: Bioretention typed Ksat is written to C68', () => {
   const cells = cellsOf(swmpMapping.build(parsed));
   assert.equal(cells.C68, 0.7);
 });
+
+test('swmp-bmp-calc: HSG-default Ksat written to C61 / C68 carries a field-verification warning', () => {
+  const extra = { cdaProposed: [{ cdaId: 'CDA-9', landUse: 'Impervious Vehicular', hsg: 'B', areaIn: 800 }] };
+  const built = swmpMapping.build(ppParsed('Enhanced', { sa: 500, dReservoir: 1.5, dSump: 0, ksat: null }, extra));
+  assert.ok(built.warnings.includes(
+    'BMP-09-P: Ksat 1 ft/d is the HSG B default, not a field-verified value — replace with the measured Ksat in the official calc.'),
+    JSON.stringify(built.warnings));
+  const typed = swmpMapping.build(ppParsed('Enhanced', { sa: 500, dReservoir: 1.5, dSump: 0, ksat: 0.5 }, extra));
+  assert.ok(!typed.warnings.some(w => /HSG .* default/.test(w)), 'typed Ksat → no warning');
+  const bio = ppParsed('Enhanced', null, extra);
+  bio.bmps = [{ name: 'BMP-09-B', sdaId: 'SDA-9', cdaId: 'CDA-9', type: 'Bioretention', subType: 'Enhanced',
+    bio: { saTop: 100, saBot: 80, dTopsoil: 0.25, dMedia: 2, dChoker: 0.25, dGravel: 1,
+           dSump: 1, dPond: 0.5, ksat: null } }];
+  const b = swmpMapping.build(bio);
+  assert.equal(cellsOf(b).C68, 1);
+  assert.ok(b.warnings.includes(
+    'BMP-09-B: Ksat 1 ft/d is the HSG B default, not a field-verified value — replace with the measured Ksat in the official calc.'));
+});

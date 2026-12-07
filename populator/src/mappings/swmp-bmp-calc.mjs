@@ -31,7 +31,9 @@
 //     C64 = dsump (ft)    = d_sump (gravel below the underdrain; = d_gravel
 //                           when there is no underdrain)
 //     C66 = dponding (ft)
-//     C68 = Ksat (ft/day) — as for PP; written only when > 0
+//     C68 = Ksat (ft/day) — as for PP; written only when > 0. An HSG default
+//           (not a typed value) in C61 / C68 adds a warning to replace it
+//           with the field-measured Ksat.
 //     (C60/C62/C65 are formula or default cells; not overwritten)
 //     Official Sv C67 = C59·(C61·0.25 + (C63 + C64)·0.4) + C60·C66
 //       = SAbot·((d_topsoil + d_media)·0.25 + (d_choker + d_gravel)·0.4) + SAavg·d_pond
@@ -76,7 +78,7 @@
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
 
-import { ksatFor, bmpParamWarnings } from './bmp-sv.mjs';
+import { ksatFor, bmpParamWarnings, defaultKsatWarning } from './bmp-sv.mjs';
 
 export const target = {
   id: 'swmp-bmp-calc',
@@ -153,6 +155,8 @@ export const target = {
         // C60 is ŋr (0.4) on the official sheet — never written. Ksat is C61.
         const ppKsat = ksatFor(bmp, parsed);
         if (ppKsat > 0) cells.push({ sheet, ref: 'C61', value: ppKsat });
+        const ppKsatWarn = defaultKsatWarning(bmp, parsed);
+        if (ppKsatWarn) warnings.push(ppKsatWarn);
       } else if (bmp.type === 'Bioretention') {
         if (!bmp.bio) { warnings.push(`${bmp.name}: missing bio sub-object; skipped.`); continue; }
         const b = bmp.bio;
@@ -171,6 +175,8 @@ export const target = {
         );
         const bioKsat = ksatFor(bmp, parsed);
         if (bioKsat > 0) cells.push({ sheet, ref: 'C68', value: bioKsat });
+        const bioKsatWarn = defaultKsatWarning(bmp, parsed);
+        if (bioKsatWarn) warnings.push(bioKsatWarn);
       } else if (bmp.type === 'Dry Swale') {
         if (!bmp.swale) { warnings.push(`${bmp.name}: missing swale sub-object; skipped.`); continue; }
         const s = bmp.swale;

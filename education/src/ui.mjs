@@ -120,7 +120,8 @@ async function onFileChosen(event) {
   if (!file) return;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const workbook = window.XLSX.read(bytes, { type: 'array' });
+    // sheetStubs: a cleared Ksat cell (blank, no formula) must read as 0 — see parse.mjs _typedNumOrNull.
+    const workbook = window.XLSX.read(bytes, { type: 'array', sheetStubs: true });
     state.parsed = parseWorkbook(workbook);
     state.filename = file.name;
     buildAndRender();
@@ -164,7 +165,8 @@ async function loadDemo(which = 'minnesota') {
       const res = await fetch(spec.devPath);
       bytes = new Uint8Array(await res.arrayBuffer());
     }
-    const workbook = window.XLSX.read(bytes, { type: 'array' });
+    // sheetStubs: a cleared Ksat cell (blank, no formula) must read as 0 — see parse.mjs _typedNumOrNull.
+    const workbook = window.XLSX.read(bytes, { type: 'array', sheetStubs: true });
     state.parsed = parseWorkbook(workbook);
     state.filename = spec.label;
     buildAndRender();

@@ -98,7 +98,8 @@ async function onTemplateChosen(event) {
   if (!file) return;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const wb = window.XLSX.read(bytes, { type: 'array' });
+    // sheetStubs: a cleared Ksat cell (blank, no formula) must read as 0 — see parse.mjs _typedNumOrNull.
+    const wb = window.XLSX.read(bytes, { type: 'array', sheetStubs: true });
     state.parsed = parseWorkbook(wb);
     state.templateFilename = file.name;
     render();
