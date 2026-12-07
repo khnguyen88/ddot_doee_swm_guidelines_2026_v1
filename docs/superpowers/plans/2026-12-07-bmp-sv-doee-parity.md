@@ -338,3 +338,23 @@ Content requirements:
 - [ ] `python -m pytest tests -q`; each app `node --test tests/*.test.mjs`; each app `npx playwright test` (smoke); `python scripts/validate_doee_calc_parity.py` and `python scripts/validate_formula_shapes.py` exit 0.
 - [ ] Controller re-validates the regenerated workbooks in Excel (zero error cells on all sheets; TwoMethods AO = 893.36 / 589.36, CB = 560, CC = 256; all sizing checks ✓).
 - [ ] Commit any dist rebuilds: `git commit -m "chore: integration pass for BMP Sv DOEE parity"`.
+
+---
+
+## Addendum (2026-12-07, after Excel verification of Tasks 1–2)
+
+Excel recalculation of the regenerated samples confirmed Task 1 values (TwoMethods swale AC 893.36, CB 560, CC 256, AO 893.36 / 589.36) and exposed more template + sample bugs. User decisions: **SA_bot (col O) stays auto from CDA_Proposed "BMP" land cover** (convention: the CDA BMP land-cover row = the BMP's bottom/footprint area); **Area_Summary ID lists become auto-derived** from IDs actually used.
+
+| ID | Bug | Fix |
+|---|---|---|
+| A1 | `Area_Summary` SDA/CDA ID columns are fixed `SDA-1..20` / `CDA-1..20`. Any other naming (MinnesotaAve `CDA-2-1`, Trail `CDA-PA-A`) → Max BMP Credit (AR) = 0 → AS skips the 1.7″ cap. | Distinct-ID formulas from `SDA_Proposed!A` / `CDA_Proposed!A` (first-appearance order, Excel-2010-compatible non-CSE `INDEX(…,0)` trick). Remove any list validation that restricts the SDA/CDA sheets' ID column to the old fixed list. |
+| A2 | Sizing check (AV) PP branch tests `U` (bio d_gravel) for "d_gravel < 1 ft". | Test `G` (PP dp). |
+| A3 | PP drawdown `L = G/I` (missing ηr) and AV tests `L>2` where L may be "" (text > number is TRUE in Excel → false "✗ Drawdown > 2 d"). | `L = IF(I=0,"",G*J/I)` (DOEE Eq 3.3); AV: `IF(AND(ISNUMBER(L),L>2),…)`; M likewise guards. |
+| A4 | Swale freeboard `BZ = MIN(all 8 tops) − (BQ + BU + head)` compares DS tops with the US water level. | Per end: `MIN(MIN(US tops) − (BQ+BU+head), MIN(DS tops) − (BR+BU+head))`, US tops = BI,BK,BM,BO; DS tops = BJ,BL,BN,BP; blanks ignored. JS `drySwaleFreeboardFt` gets the same semantics (+15-yr head) in Task 4. |
+| S2 | `sample.py` (MinnesotaAve) and `sample_trail.py` have no CDA_Proposed "BMP" land-cover rows → SA_bot = 0 for every Bio/Swale; their swales use SA_top = 4 (the width). | Add BMP land-cover rows (carved from existing impervious/compacted so SDA/CDA totals and Area Match stay OK); set physically consistent swale SA_top; make every structural BMP's sizing check ✓ where the design allows (document any intentional ✗). TwoMethods: enlarge swale CDAs so SA:CDA (= SA_top / CDA) ≤ 10% (e.g. impervious 9680 + BMP 320 = 10000 → 8%). |
+
+### Task 1b: Template fixes A1–A4
+TDD in `tests/` (formula-shape tests + a test that the Area_Summary ID cells reference the SDA/CDA sheets rather than literals). Commit: `fix(workbook): auto-list Area_Summary IDs; correct PP drawdown/gravel checks and swale freeboard`.
+
+### Task 2b: Sample data S2
+Fix `workbook/sample.py`, `workbook/sample_trail.py`, `workbook/sample_two_methods.py`; regenerate all four workbooks; add input-cell tests. Commit: `fix(workbook): give sample BMPs footprints and consistent geometry`. Controller re-verifies in Excel (zero errors, sizing checks, Max BMP Credit > 0 for every BMP's CDA).
