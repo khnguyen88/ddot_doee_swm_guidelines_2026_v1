@@ -430,8 +430,9 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(AA{r}<{min_pond},"✗ d_pond < min",'
         f'IF(R{r}<{min_media},"✗ d_media < min",'
         f'IF(U{r}<{min_gravel},"✗ d_gravel < min",'
-        f'IF(BD{r}<{min_fb},"✗ Freeboard < 3 in",'
-        + footprint(f'IF(BE{r}<{min_cln},"⚠ No cleanout/obs well","✓")')
+        f'IF(AND(ISNUMBER(BD{r}),BD{r}<{min_fb}),"✗ Freeboard < 3 in",'
+        + footprint(f'IF(NOT(ISNUMBER(BD{r})),"⚠ Freeboard not checked",'
+                    f'IF(BE{r}<{min_cln},"⚠ No cleanout/obs well","✓"))')
         + '))))))'
     )
 
@@ -442,9 +443,10 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(ABS(BU{r}-AA{r})>0.01,"✗ H_cd ≠ d_pond",'
         f'IF(R{r}<{min_media},"✗ d_media < min",'
         f'IF(U{r}<{min_gravel},"✗ d_gravel < min",'
-        f'IF(BZ{r}<{min_fb},"✗ Freeboard < 3 in",'
-        + footprint(f'IF(BW{r}<{min_cln},"⚠ No cleanout/obs well",'
-                    f'IF(BX{r}>{max_slope},"⚠ Slope > max","✓"))')
+        f'IF(AND(ISNUMBER(BZ{r}),BZ{r}<{min_fb}),"✗ Freeboard < 3 in",'
+        + footprint(f'IF(NOT(ISNUMBER(BZ{r})),"⚠ Freeboard not checked",'
+                    f'IF(BW{r}<{min_cln},"⚠ No cleanout/obs well",'
+                    f'IF(BX{r}>{max_slope},"⚠ Slope > max","✓")))')
         + '))))))'
     )
 
@@ -497,7 +499,7 @@ def _populate_bio_supp(ws, r: int) -> None:
     styles.calc_c(ws, r, 56,
         f'=IFERROR('
         f'IF(D{r}<>"Bioretention","",'
-        f'IF(OR(AX{r}="",AW{r}=""),"",'
+        f'IF(OR(AX{r}="",AW{r}="",AND(AZ{r}="",BA{r}="")),"",'
         f'MIN(IF(AZ{r}="",9E9,AZ{r}),IF(BA{r}="",9E9,BA{r}))'
         f'-(AX{r}+IF(AY{r}="",0,AY{r}))'
         f')),"")')
@@ -563,10 +565,11 @@ def _populate_swale_supp(ws, r: int) -> None:
 
     us_tops = _min_tops(["BI", "BK", "BM", "BO"])
     ds_tops = _min_tops(["BJ", "BL", "BN", "BP"])
-    us_fb = f'IF({us_tops}=9E9,9E9,{us_tops}-(BQ{r}+BU{r}+{head}))'
-    ds_fb = f'IF({ds_tops}=9E9,9E9,{ds_tops}-(BR{r}+BU{r}+{head}))'
+    # An end with a blank invert is ignored, like an end with no tops.
+    us_fb = f'IF(OR({us_tops}=9E9,BQ{r}=""),9E9,{us_tops}-(BQ{r}+BU{r}+{head}))'
+    ds_fb = f'IF(OR({ds_tops}=9E9,BR{r}=""),9E9,{ds_tops}-(BR{r}+BU{r}+{head}))'
     styles.calc_c(ws, r, 78,
-        f'=IFERROR(IF(D{r}<>"Dry Swale","",'
+        f'=IFERROR(IF(OR(D{r}<>"Dry Swale",BU{r}=""),"",'
         f'IF(MIN({us_fb},{ds_fb})=9E9,"",MIN({us_fb},{ds_fb}))'
         f'),"")')
 

@@ -53,4 +53,4 @@ def test_swale_freeboard_per_end(wb):
     ds = "MIN(IF(BJ6=\"\",9E9,BJ6),IF(BL6=\"\",9E9,BL6),IF(BN6=\"\",9E9,BN6),IF(BP6=\"\",9E9,BP6))"
     assert us + "-(BQ6+BU6+" in f
     assert ds + "-(BR6+BU6+" in f
-    assert f.startswith('=IFERROR(IF(D6<>"DrySwale","",')
+    assert f.startswith('=IFERROR(IF(OR(D6<>"DrySwale",BU6=""),"",')

@@ -91,3 +91,25 @@ def test_footprint_check_messages(wb):
         i_cln = body.index("⚠ No cleanout/obs well")
         i_fb = body.index("✗ Freeboard < 3 in")
         assert i_fb < i_fp < i_cln
+
+
+def _col(wb, c):
+    return wb["BMP"].cell(row=6, column=c).value.replace(" ", "")
+
+
+def test_bio_freeboard_blank_without_containment(wb):
+    # No sidewalk/curb-cut elevation → freeboard "" (not 9E9 passing silently)
+    assert 'AND(AZ6="",BA6="")' in _col(wb, 56)
+
+
+def test_swale_freeboard_needs_invert_and_dam_height(wb):
+    f = _col(wb, 78)
+    assert 'BU6=""' in f
+    assert 'BQ6=""' in f and 'BR6=""' in f
+
+
+def test_sizing_check_flags_unchecked_freeboard(wb):
+    f = _col(wb, 48)
+    assert "AND(ISNUMBER(BD6),BD6<" in f
+    assert "AND(ISNUMBER(BZ6),BZ6<" in f
+    assert f.count("⚠Freeboardnotchecked") == 2
