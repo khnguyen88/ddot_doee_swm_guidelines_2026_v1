@@ -663,3 +663,17 @@ test('renderDrySwaleSizingPage: freeboard not checked when H_cd blank; blank-inv
   assert.ok(oneEnd.includes('0.80 ft'));
   assert.ok(/DS: —/.test(oneEnd), 'DS end with blank invert shows a dash');
 });
+
+test('BMP sizing pages: Type/Sub-Type not in PARAMS → warning, no fallback trace', () => {
+  const params = { bmpDesign: {}, treeCredits: {}, ksatByHsg: {} };
+  const pp = renderPpSizingPage(sampleProject, [{ name: 'PP-X', sdaId: 'SDA-1', cdaId: null,
+    type: 'Permeable Pavement', subType: 'Standard', pp: { sa: 100, dReservoir: 1, dSump: 0, ksat: 0.5 } }], [], params);
+  assert.ok(pp.includes("PP-X: Type/Sub-Type 'Permeable Pavement / Standard' not in PARAMS — no credit"));
+  assert.ok(!pp.includes('100 × (1 × 0.4'), 'no default ηr = 0.40 trace');
+  const bio = renderBioSizingPage(sampleProject, [{ name: 'B-X', sdaId: 'SDA-1', cdaId: null,
+    type: 'Bioretention', subType: 'Foo', bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5 } }], [], params);
+  assert.ok(bio.includes("B-X: Type/Sub-Type 'Bioretention / Foo' not in PARAMS — no credit"));
+  const sw = _fbSwalePage(sampleProject, [{ name: 'S-X', sdaId: 'SDA-1', cdaId: null,
+    type: 'Dry Swale', subType: null, swale: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5, method: 'DOEE' } }], [], params);
+  assert.ok(sw.includes("S-X: Type/Sub-Type 'Dry Swale / ' not in PARAMS — no credit"));
+});

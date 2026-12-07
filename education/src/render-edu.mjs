@@ -12,7 +12,7 @@ import {
   tcSheetFlow, tcShallowFlow, tcChannelFlow,
   SQFT_PER_ACRE,
 } from './calc.mjs';
-import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows } from './aggregate.mjs';
+import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs } from './aggregate.mjs';
 import { tr16LookupQ, TR16_CN_LIST } from './tr16-exhibit.mjs';
 
 const esc = (s) => String(s)
@@ -409,6 +409,20 @@ const _eduF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Nu
 const EDU_SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
   'The official DOEE SWMP-BMP Calc uses Eq. 3.23; confirm acceptance with the DOEE reviewer.';
 
+// Worked block for a BMP whose Type + Sub-Type has no PARAMS_BMP row: the
+// template's PARAMS lookups return "", so Sv and Rv are 0 (only a tree
+// credit on the same row survives).
+function _eduNoParamsBlock(bmp, cdas, params) {
+  const o = bmpOutputs(bmp, cdas, params);
+  return renderBlock(`${bmp.name} (${bmp.type} / ${bmp.subType ?? ''})`,
+    `<div class="cs-warn">${esc(bmpParamWarning(bmp, params))}</div>` +
+    '<p>The template looks up porosities and the retention multiplier by Type AND Sub-Type (Dry / Wet Swale use "—"). With no match those cells are blank, so the BMP earns no storage or retention credit.</p>' +
+    renderArithmeticTrace([
+      { label: `${bmp.name} — Sv`, formula: 'no PARAMS_BMP row', substitution: '', result: `${_eduF(o.sv)} cf` },
+      { label: `${bmp.name} — Rv_applied`, formula: o.treeRv > 0 ? 'tree credit only' : 'no credit', substitution: '', result: `${_eduF(o.rvApplied)} cf` },
+    ]));
+}
+
 // Rv applied steps shared by PP / Bio / Swale pages (template cols AN..AS):
 // structural Rv + tree credit on the same row, capped at CDA total post area × 1.7″/12.
 function _eduRvSteps(bmp, structuralRv, cda, params, structuralLabel) {
@@ -446,8 +460,8 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
     <div class="cs-formula-line">Rv_applied = min(Rv + tree credit, CDA total area × 1.7″ / 12)</div>
   `);
   const traces = ppBmps.map(bmp => {
-    const design = params.bmpDesign[`Permeable Pavement / ${bmp.subType}`]
-      || { nReservoir: 0.40, retMultiplier: 1.0 };
+    if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params);
+    const design = bmpDesignFor(bmp, params);
     const cda = _cdaFor(bmp, cdas);
     const typed = typeof bmp.pp.ksat === 'number';
     const ksat = typed ? bmp.pp.ksat : defaultKsat({
@@ -524,8 +538,8 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
     <div class="cs-formula-line">Rv_applied = min(Rv + tree credit, CDA total area × 1.7″ / 12)</div>
   `);
   const traces = bioBmps.map(bmp => {
-    const design = params.bmpDesign[`${bmp.type} / ${bmp.subType}`]
-      || { nMedia: 0.25, nGravel: 0.40, retMultiplier: 1.0 };
+    if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params);
+    const design = bmpDesignFor(bmp, params);
     const svTrace = bioSizingSv({
       saTop: bmp.bio.saTop, saBot: bmp.bio.saBot,
       dTopsoil: bmp.bio.dTopsoil, dMedia: bmp.bio.dMedia, nMedia: design.nMedia,
@@ -594,9 +608,9 @@ export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
     <div class="cs-formula-line">Freeboard (per end) = min(top-bank, top-grade, curb-cut, sidewalk) − (invert + H_cd + 15-yr head) ≥ 6″</div>
   `);
   const traces = swaleBmps.map(bmp => {
+    if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params);
     const s = bmp.swale;
-    const design = params.bmpDesign[`Dry Swale / ${bmp.subType}`]
-      || { nMedia: 0.25, nGravel: 0.40, retMultiplier: 0.6 };
+    const design = bmpDesignFor(bmp, params);
     const svTrace = drySwaleSizingSv({
       saTop: s.saTop, saBot: s.saBot,
       dTopsoil: s.dTopsoil, dMedia: s.dMedia, nMedia: design.nMedia,

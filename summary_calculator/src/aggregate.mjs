@@ -13,20 +13,25 @@ import {
 // Sorts by the first run of digits, so SDA-2 precedes SDA-10; non-numeric ids compare as 0.
 const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 
-const DEFAULT_PP_DESIGN  = { nReservoir: 0.40, retMultiplier: 1.0 };
-const DEFAULT_BIO_DESIGN = { nMedia: 0.25, nGravel: 0.40, retMultiplier: 1.0 };
-const DEFAULT_DRY_SWALE_DESIGN = { nMedia: 0.25, nGravel: 0.40, retMultiplier: 0.6 };
-const DEFAULT_WET_SWALE_DESIGN = { retMultiplier: 0.1 };
+// BMP types whose design values come from PARAMS_BMP (template J/S/Z/AP).
+const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale']);
 
+// Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
+// exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
+// returns "" for ηr / η_media / η_gravel / multiplier, so Sv and Rv are 0.
+export function bmpDesignFor(bmp, params) {
+  if (!PARAM_BMP_TYPES.has(bmp.type)) return null;
+  return (params.bmpDesign || {})[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
+}
+
+// Warning for a PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
+export function bmpParamWarning(bmp, params) {
+  if (!PARAM_BMP_TYPES.has(bmp.type) || bmpDesignFor(bmp, params)) return null;
+  return `${bmp.name}: Type/Sub-Type '${bmp.type} / ${bmp.subType ?? ''}' not in PARAMS — no credit`;
+}
 
 function _designFor(bmp, params) {
-  const d = params.bmpDesign || {};
-  const key = `${bmp.type} / ${bmp.subType}`;
-  if (bmp.type === 'Permeable Pavement') return d[key] || DEFAULT_PP_DESIGN;
-  if (bmp.type === 'Bioretention') return d[key] || DEFAULT_BIO_DESIGN;
-  if (bmp.type === 'Dry Swale') return d[key] || DEFAULT_DRY_SWALE_DESIGN;
-  if (bmp.type === 'Wet Swale') return d[key] || DEFAULT_WET_SWALE_DESIGN;
-  return null;
+  return bmpDesignFor(bmp, params);
 }
 
 // Ksat used by the template: the typed value, else the HSG default (cols I / AB).
@@ -39,9 +44,15 @@ function _ksatFor(bmp, sub, cdaRows, params) {
 }
 
 // Raw storage volume (CF) for a BMP — template col AO (Sv Total).
-// Trees carry no Sv — only tree Rv credit.
+// Trees carry no Sv — only tree Rv credit. An unmatched Type / Sub-Type has
+// Sv 0 (K / AC error to 0), except Wet Swale whose AG = pool + ED needs no
+// PARAMS value.
 function _svForBmp(bmp, params, cdaRows = []) {
   const design = _designFor(bmp, params);
+  if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
+    return (bmp.wetSwale.poolVol || 0) + (bmp.wetSwale.edVol || 0);
+  }
+  if (!design) return 0;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
     return ppSizingSv({
       sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir, nReservoir: design.nReservoir,
@@ -66,9 +77,6 @@ function _svForBmp(bmp, params, cdaRows = []) {
       checkDamHeight: s.checkDamHeight, checkDamSpacing: s.checkDamSpacing,
     }).value;
   }
-  if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
-    return (bmp.wetSwale.poolVol || 0) + (bmp.wetSwale.edVol || 0);
-  }
   return 0;
 }
 
@@ -81,12 +89,14 @@ function _cdaPostTotal(cdas, cdaId) {
 }
 
 // Template cols AO..AS for one BMP row.
-function _bmpOutputs(bmp, cdas, params) {
+export function bmpOutputs(bmp, cdas, params) {
   const design = _designFor(bmp, params);
   const sv = _svForBmp(bmp, params, cdas);
   const treeRv = bmp.trees ? treeRetentionCredit(bmp.trees, params.treeCredits || {}).value : 0;
   let structuralRv = 0;
-  if (bmp.type === 'Permeable Pavement' && bmp.pp) {
+  if (!design) {
+    structuralRv = 0;   // AP = "" → AO·N(AP) = 0
+  } else if (bmp.type === 'Permeable Pavement' && bmp.pp) {
     structuralRv = ppRetentionValue({
       subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
       nReservoir: design.nReservoir, ksat: _ksatFor(bmp, bmp.pp, cdas, params),
@@ -101,11 +111,12 @@ function _bmpOutputs(bmp, cdas, params) {
   const cdaArea = _cdaPostTotal(cdas, bmp.cdaId);
   const maxCredit = cdaArea == null ? 0 : maxBmpCredit(cdaArea).value;
   const rvApplied = maxCredit === 0 ? rvUncapped : Math.min(rvUncapped, maxCredit);
-  return { sv, structuralRv, treeRv, rvUncapped, maxCredit, rvApplied };
+  return { sv, structuralRv, treeRv, rvUncapped, maxCredit, rvApplied,
+           warning: bmpParamWarning(bmp, params) };
 }
 
 function _rvForBmp(bmp, cdas, params) {
-  return _bmpOutputs(bmp, cdas, params).rvApplied;
+  return bmpOutputs(bmp, cdas, params).rvApplied;
 }
 
 export function rvProvidedPerSda(bmps, cdas, params) {
@@ -120,7 +131,7 @@ export function rvProvidedPerSda(bmps, cdas, params) {
 
 export function rvProvidedPerBmp(bmps, cdas, params) {
   return bmps.map(bmp => {
-    const o = _bmpOutputs(bmp, cdas, params);
+    const o = bmpOutputs(bmp, cdas, params);
     return {
       name: bmp.name,
       type: bmp.type,
@@ -131,6 +142,7 @@ export function rvProvidedPerBmp(bmps, cdas, params) {
       rvUncappedCf: o.rvUncapped,
       maxCreditCf: o.maxCredit,
       rvCf: o.rvApplied,
+      warning: o.warning,
     };
   });
 }

@@ -17,7 +17,7 @@ import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE,
 } from './calc.mjs';
-import { rvProvidedPerSda, swrvComplianceTableRows } from './aggregate.mjs';
+import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs } from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
   const cls = landscape ? 'calc-sheet landscape' : 'calc-sheet';
@@ -263,8 +263,7 @@ function _scRvBlock(title, structuralTrace, bmp, cda, params) {
 }
 
 function _renderPp(project, bmp, cda, params) {
-  const designKey = `Permeable Pavement / ${bmp.subType}`;
-  const design = params.bmpDesign[designKey] || { nReservoir: 0.40, retMultiplier: 1.0 };
+  const design = bmpDesignFor(bmp, params);
   const typed = typeof bmp.pp.ksat === 'number';
   const ksat = typed ? bmp.pp.ksat : defaultKsat({
     bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
@@ -334,8 +333,7 @@ function _scMediaPondLines(g, design, svTrace, eqLabel) {
 }
 
 function _renderBio(project, bmp, cda, params) {
-  const designKey = `${bmp.type} / ${bmp.subType}`;
-  const design = params.bmpDesign[designKey] || { nMedia: 0.25, nGravel: 0.40, retMultiplier: 1.0 };
+  const design = bmpDesignFor(bmp, params);
 
   const svTrace = bioSizingSv({
     saTop: bmp.bio.saTop, saBot: bmp.bio.saBot,
@@ -436,8 +434,7 @@ function _scWedgeLines(s, svTrace) {
 }
 
 function _renderDrySwale(project, bmp, cda, params) {
-  const designKey = `Dry Swale / ${bmp.subType}`;
-  const design = params.bmpDesign[designKey] || { nMedia: 0.25, nGravel: 0.40, retMultiplier: 0.6 };
+  const design = bmpDesignFor(bmp, params);
   const s = bmp.swale;
 
   const svTrace = drySwaleSizingSv({
@@ -516,7 +513,7 @@ function _renderDrySwale(project, bmp, cda, params) {
 }
 
 function _renderWetSwale(project, bmp, cda, params) {
-  const design = params.bmpDesign[`Wet Swale / ${bmp.subType}`] || { retMultiplier: 0.1 };
+  const design = bmpDesignFor(bmp, params);
   const pool = bmp.wetSwale.poolVol || 0, ed = bmp.wetSwale.edVol || 0;
   const sv = pool + ed;
   const rvTrace = rvFromSv(sv, design.retMultiplier || 0);
@@ -562,10 +559,37 @@ function _renderTrees(project, bmp, params) {
   });
 }
 
+// A PP / Bio / Swale row whose Type + Sub-Type has no PARAMS_BMP row: the
+// template's PARAMS lookups return "", so Sv and Rv are 0 (Wet Swale keeps
+// Sv = pool + ED); only a tree credit on the same row survives.
+function _renderNoParams(project, bmp, cdas, params) {
+  const o = bmpOutputs(bmp, cdas, params);
+  return renderSheetShell({
+    title: `${bmp.name} — ${bmp.type} (${bmp.subType || 'no sub-type'})`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type} / ${bmp.subType ?? ''})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+      ])) +
+      renderBlock('NO PARAMS_BMP ROW',
+        renderWarn(bmpParamWarning(bmp, params)) +
+        renderNote('The template looks up porosities and the retention multiplier by Type AND Sub-Type ' +
+          '(Dry / Wet Swale use "—"). With no match those cells are blank, so the BMP earns no storage ' +
+          'or retention credit. Pick a Sub-Type from the dropdown to restore the credit.') +
+        _scLine(`Sv = ${_scF(o.sv)} cf`, true) +
+        _scLine(`Rv applied = ${_scF(o.rvApplied)} cf${o.treeRv > 0 ? ' (tree credit on this row only)' : ''}`, true)),
+    footer: 'Template BMP sheet · PARAMS_BMP lookup',
+  });
+}
+
 export function renderBmpSheets(project, bmps, cdas, params) {
   const pages = [];
   for (const bmp of bmps) {
-    if (bmp.type === 'Permeable Pavement') {
+    if (bmpParamWarning(bmp, params)) {
+      if (bmp.pp || bmp.bio || bmp.swale || bmp.wetSwale) pages.push(_renderNoParams(project, bmp, cdas, params));
+    } else if (bmp.type === 'Permeable Pavement') {
       pages.push(_renderPp(project, bmp, _cdaFor(bmp, cdas), params));
     } else if (bmp.type === 'Bioretention') {
       pages.push(_renderBio(project, bmp, _cdaFor(bmp, cdas), params));

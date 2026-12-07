@@ -512,3 +512,51 @@ test('detentionBmpRollup: tree BMPs add no Sv, so Adj Q equals Post Q', () => {
     assert.ok(Math.abs(s.adjQIn - s.qPostIn) < 1e-12, `${s.label}: adjQ=${s.adjQIn} postQ=${s.qPostIn}`);
   }
 });
+
+// ─── Unmatched Type / Sub-Type (template _ifs_bmp_param → "", Sv = Rv = 0) ──
+
+test('rvProvidedPerBmp: Type/Sub-Type not in PARAMS → Sv 0, Rv 0, warning (no default design)', () => {
+  const p = { bmpDesign: {
+    'Permeable Pavement / Enhanced': { nReservoir: 0.4, retMultiplier: 1 },
+    'Dry Swale / —': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 0.6 },
+    'Wet Swale / —': { retMultiplier: 0.1 },
+  }, treeCredits: { 'T-1 Large': 10 } };
+  const swale = { saTop: 800, saBot: 320, dTopsoil: 0.167, dMedia: 2, dChoker: 0.25, dGravel: 1, dPond: 1,
+    length: 80, bottomWidth: 4, invUs: 100, invDs: 99.2, checkDamHeight: 1, checkDamSpacing: 40 };
+  const bmps = [
+    { name: 'PP-X', sdaId: 'SDA-1', cdaId: null, type: 'Permeable Pavement', subType: 'Standard',
+      pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat: 0.5 } },
+    { name: 'BIO-X', sdaId: 'SDA-1', cdaId: null, type: 'Bioretention', subType: 'Enhanced',
+      bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5 } },
+    { name: 'SW-DOEE', sdaId: 'SDA-1', cdaId: null, type: 'Dry Swale', subType: null,
+      swale: { ...swale, method: 'DOEE' } },
+    { name: 'SW-ACT', sdaId: 'SDA-1', cdaId: null, type: 'Dry Swale', subType: '',
+      swale: { ...swale, method: 'Actual' } },
+    { name: 'WS-X', sdaId: 'SDA-1', cdaId: null, type: 'Wet Swale', subType: null,
+      wetSwale: { poolVol: 300, edVol: 200 } },
+    { name: 'BIO-T', sdaId: 'SDA-1', cdaId: null, type: 'Bioretention', subType: 'Foo',
+      bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5 },
+      trees: { plantedSmall: 0, plantedLarge: 2, preservedSmall: 0, preservedLarge: 0, preservedSpecial: 0, preservedHeritage: 0 } },
+  ];
+  const out = Object.fromEntries(rvProvidedPerBmp(bmps, [], p).map(r => [r.name, r]));
+  for (const n of ['PP-X', 'BIO-X', 'SW-DOEE', 'SW-ACT']) {
+    assert.equal(out[n].svCf, 0, `${n} Sv`);
+    assert.equal(out[n].rvCf, 0, `${n} Rv`);
+  }
+  // Wet Swale: template AG = pool + ED regardless of PARAMS; AQ = AO·N("") = 0
+  assert.equal(out['WS-X'].svCf, 500);
+  assert.equal(out['WS-X'].rvCf, 0);
+  // Tree credit on the row is kept (AQ adds IFERROR(AN,0) separately)
+  assert.equal(out['BIO-T'].rvCf, 20);
+  assert.equal(out['PP-X'].warning,
+    "PP-X: Type/Sub-Type 'Permeable Pavement / Standard' not in PARAMS — no credit");
+  assert.equal(out['SW-DOEE'].warning,
+    "SW-DOEE: Type/Sub-Type 'Dry Swale / ' not in PARAMS — no credit");
+  assert.equal(rvProvidedPerSda(bmps, [], p)['SDA-1'], 20);
+});
+
+test('bmpParamWarning: matched rows and tree rows carry no warning', async () => {
+  const { bmpParamWarning } = await import('../src/aggregate.mjs');
+  assert.equal(bmpParamWarning({ name: 'A', type: 'Permeable Pavement', subType: 'Enhanced' }, params), null);
+  assert.equal(bmpParamWarning({ name: 'T', type: 'Planted Trees', subType: null }, params), null);
+});

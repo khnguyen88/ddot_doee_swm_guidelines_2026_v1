@@ -129,12 +129,18 @@
 //
 // Signature sheets pick up likely template drift indicators.
 
-import { bmpSv } from './bmp-sv.mjs';
+import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
 
 export const target = {
   id: 'swdb-prow',
   filename: 'SWDB Template for PROW Information.xlsx',
   blankVersion: '2025-07',
+
+  // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
+  // is left blank (bmpSv → null) because the template gives them no credit.
+  build(parsed) {
+    return { warnings: bmpParamWarnings(parsed) };
+  },
   signatureSheets: ['Drainage Areas', 'BMPs'],
 
   // No project-level header cells on these sheets.

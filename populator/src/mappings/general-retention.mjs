@@ -35,12 +35,18 @@
 //
 // Signature sheets picked to detect template drift.
 
-import { bmpSv } from './bmp-sv.mjs';
+import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
 
 export const target = {
   id: 'general-retention',
   filename: 'General Retention Compliance Calculator.xlsx',
   blankVersion: '2020-05-04',
+
+  // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
+  // is left blank (bmpSv → null) because the template gives them no credit.
+  build(parsed) {
+    return { warnings: bmpParamWarnings(parsed) };
+  },
   signatureSheets: [
     'Compliance Check Summary',
     '1. Site Drainage Areas',

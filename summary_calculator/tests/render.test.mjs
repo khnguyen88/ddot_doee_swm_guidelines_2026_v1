@@ -738,7 +738,9 @@ test('Swale freeboard detail uses per-end tops; no NaN with only top-bank / curb
       length: 100, bottomWidth: 4, invUs: 100, invDs: 98, checkDamHeight: 1, checkDamSpacing: 50,
       topBankUs: 101.8, curbCutUs: 102.5, topUs: null, topDs: null, topBankDs: null, head15: 0.1 },
   }];
-  const params = { bmpDesign: {}, treeCredits: {} };
+  // PARAMS row supplied explicitly: an unmatched Type/Sub-Type now renders the
+  // no-credit page (template behaviour) instead of a default design.
+  const params = { bmpDesign: { 'Dry Swale / —': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 0.6 } }, treeCredits: {} };
   const html = renderBmpSheets(sampleProject, bmps, [], params)[0];
   assert.ok(html.includes('FREEBOARD'));
   assert.ok(!html.includes('NaN'));
@@ -803,4 +805,14 @@ test('Dry Swale page: freeboard not checked when H_cd blank; blank-invert end sh
   assert.ok(oneEnd.includes('0.80'), 'US: 101.8 − (100 + 1 + 0) = 0.80');
   assert.ok(/DS freeboard[^<]*—/.test(oneEnd), 'DS end with blank invert shows a dash');
   assert.ok(!oneEnd.includes('101.50 − 1.00'), 'blank DS invert must not read as 0');
+});
+
+test('renderBmpSheets: Type/Sub-Type not in PARAMS → no-credit page with warning', () => {
+  const bmps = [{ name: 'SW-X', sdaId: 'SDA-1', cdaId: null, type: 'Dry Swale', subType: '',
+    swale: { saTop: 400, saBot: 400, dMedia: 2, dGravel: 0.5, dPond: 1, method: 'DOEE' } }];
+  const params = { bmpDesign: { 'Dry Swale / —': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 0.6 } }, treeCredits: {} };
+  const html = renderBmpSheets(sampleProject, bmps, [], params)[0];
+  assert.ok(html.includes("SW-X: Type/Sub-Type 'Dry Swale / ' not in PARAMS — no credit"));
+  assert.ok(/Sv[^<]*0\.00 cf/.test(html) || html.includes('0 cf'), 'Sv shown as 0');
+  assert.ok(!html.includes('STORAGE VOLUME — DOEE'), 'no DOEE trace with fallback porosities');
 });

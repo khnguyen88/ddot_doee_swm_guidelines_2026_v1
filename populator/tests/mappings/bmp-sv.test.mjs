@@ -21,7 +21,7 @@ const XLSX = new Function(sheetjsSrc + '; return XLSX;')();
 const { parseWorkbook } = await import('../../src/parse.mjs');
 const { applyMapping } = await import('../../src/populate.mjs');
 const { openXlsx, readCell } = await import('../../src/xlsx-surgical.mjs');
-const { bmpSv } = await import('../../src/mappings/bmp-sv.mjs');
+const { bmpSv, bmpParamWarnings } = await import('../../src/mappings/bmp-sv.mjs');
 const { target: swmpMapping } = await import('../../src/mappings/swmp-bmp-calc.mjs');
 const { target: grMapping } = await import('../../src/mappings/general-retention.mjs');
 const { target: swdbMapping } = await import('../../src/mappings/swdb-prow.mjs');
@@ -79,9 +79,32 @@ test('bmpSv: Actual swale with Invert DS ≥ US (slope ≤ 0) falls back to DOEE
   near(bmpSv(b, two), 893.36);
 });
 
+test('bmpSv: Type/Sub-Type not in PARAMS → null (no Sv written), even a blank Dry Swale sub-type', () => {
+  const pp = { name: 'PP-X', type: 'Permeable Pavement', subType: 'Standard', cdaId: null,
+               pp: { sa: 100, dReservoir: 1, dSump: 0, ksat: 0.5 } };
+  assert.equal(bmpSv(pp, two), null);
+  const bio = structuredClone(bmpOf(two, 'BMP-01-BIO-A')); bio.subType = 'Foo';
+  assert.equal(bmpSv(bio, two), null);
+  for (const sub of ['', null]) {
+    const sw = structuredClone(bmpOf(two, 'BMP-04-SW-ACT')); sw.subType = sub;
+    assert.equal(bmpSv(sw, two), null);
+  }
+});
+
+test('bmpParamWarnings: one warning per unmatched Type/Sub-Type; mappings surface it', () => {
+  const p = structuredClone(two);
+  p.bmps.find(b => b.name === 'BMP-03-SW-DOEE').subType = '';
+  const want = "BMP-03-SW-DOEE: Type/Sub-Type 'Dry Swale / ' not in PARAMS — no credit";
+  assert.deepEqual(bmpParamWarnings(p), [want]);
+  assert.deepEqual(bmpParamWarnings(two), []);
+  for (const m of [grMapping, swdbMapping, swmpMapping]) {
+    assert.ok(m.build(p, {}).warnings.includes(want), `${m.id} warning`);
+  }
+});
+
 test('bmpSv: PP Ksat defaults from the most restrictive HSG of its CDA', () => {
   const parsed = {
-    params: { bmpDesign: {}, ksatByHsg: { A: 4.8, B: 1, C: 0.2, D: 0.06 } },
+    params: { bmpDesign: { 'Permeable Pavement / Enhanced': { nReservoir: 0.4 } }, ksatByHsg: { A: 4.8, B: 1, C: 0.2, D: 0.06 } },
     cdaProposed: [
       { cdaId: 'CDA-9', landUse: 'Impervious Vehicular', hsg: 'B', areaIn: 500 },
       { cdaId: 'CDA-9', landUse: 'Compacted (Open Space)', hsg: 'C', areaIn: 100 },

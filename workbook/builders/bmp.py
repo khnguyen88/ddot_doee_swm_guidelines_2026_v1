@@ -339,10 +339,13 @@ def _populate_outputs(ws, r: int) -> None:
     # ── AO: Sv Total = K + AC + AG (+ wedge swap for Dry Swale "Actual") ──
     # AC already contains DOEE's pond term SAavg*dpond (= CB on swale rows).
     # In Actual mode the pond term is replaced by check-dam wedge storage:
-    # add (CC - CB).  Default "DOEE" mode adds nothing.
+    # add (CC - CB).  Default "DOEE" mode adds nothing.  ISNUMBER(AP): a
+    # Type/Sub-Type with no PARAMS_BMP row leaves AC at 0 (IFERROR), so the
+    # swap must not add CC - CB on its own — the row gets no credit.
     ao_formula = (
         f'=IFERROR(K{r}+AC{r}+AG{r}'
-        f'+IF(AND(D{r}="Dry Swale",CA{r}="Actual",ISNUMBER(CC{r})),CC{r}-CB{r},0),0)'
+        f'+IF(AND(D{r}="Dry Swale",CA{r}="Actual",ISNUMBER(AP{r}),ISNUMBER(CC{r})),'
+        f'CC{r}-CB{r},0),0)'
     )
     styles.calc_c(ws, r, 41, ao_formula)
 

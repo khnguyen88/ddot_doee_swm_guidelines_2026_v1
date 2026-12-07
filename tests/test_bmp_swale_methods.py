@@ -47,7 +47,9 @@ def test_cc_is_truncated_wedge(wb):
 
 def test_ao_swaps_pond_for_wedge_only_in_actual_mode(wb):
     f = _f(wb, 41)
-    assert 'AND(D6="DrySwale",CA6="Actual",ISNUMBER(CC6)),CC6-CB6,0)' in f
+    # ISNUMBER(AP6): an unmatched Type/Sub-Type (AP = "") gets no credit, so
+    # the wedge swap must not leave CC - CB behind once AC has errored to 0.
+    assert 'AND(D6="DrySwale",CA6="Actual",ISNUMBER(AP6),ISNUMBER(CC6)),CC6-CB6,0)' in f
 
 
 def test_ac_includes_topsoil_and_choker(wb):

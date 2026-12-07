@@ -18,18 +18,25 @@
 
 export const PP_TF_DAYS = 0.083;
 
-const DEFAULT_DESIGN = {
-  'Permeable Pavement': { nReservoir: 0.40 },
-  'Bioretention':       { nMedia: 0.25, nGravel: 0.40 },
-  'Dry Swale':          { nMedia: 0.25, nGravel: 0.40 },
-};
+// BMP types whose design values come from PARAMS_BMP (template J/S/Z/AP).
+const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale']);
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
+// Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
+// exactly (Dry / Wet Swale use sub-type "—"); no row → null, and the template
+// gives the BMP no Sv / Rv credit.
 function _design(bmp, parsed) {
   const d = parsed?.params?.bmpDesign || {};
-  return d[`${bmp.type} / ${bmp.subType}`] || DEFAULT_DESIGN[bmp.type] || {};
+  return d[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
+}
+
+// One warning per PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
+export function bmpParamWarnings(parsed) {
+  return (parsed?.bmps ?? [])
+    .filter(b => PARAM_BMP_TYPES.has(b.type) && !_design(b, parsed))
+    .map(b => `${b.name}: Type/Sub-Type '${b.type} / ${b.subType ?? ''}' not in PARAMS — no credit`);
 }
 
 // Template PP col I / Bio col AB default: for PP Enhanced / Underdrained
@@ -86,10 +93,12 @@ export function checkDamWedgeSv(s) {
 
 /**
  * DOEE Sv (CF) for one parsed BMP; null for BMP types without a storage
- * volume (trees, unsupported practices).
+ * volume (trees, unsupported practices) and for a Type / Sub-Type with no
+ * PARAMS_BMP row (template Sv = 0, no credit) — the cell is then not written.
  */
 export function bmpSv(bmp, parsed) {
   const design = _design(bmp, parsed);
+  if (!design) return null;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
     const Ap = _num(bmp.pp.sa), dp = _num(bmp.pp.dReservoir);
     return Ap * (dp * _num(design.nReservoir) + ksatFor(bmp, parsed) * PP_TF_DAYS);

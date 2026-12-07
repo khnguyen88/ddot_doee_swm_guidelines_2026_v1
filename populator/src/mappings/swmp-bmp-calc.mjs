@@ -76,7 +76,7 @@
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
 
-import { ksatFor } from './bmp-sv.mjs';
+import { ksatFor, bmpParamWarnings } from './bmp-sv.mjs';
 
 export const target = {
   id: 'swmp-bmp-calc',
@@ -110,7 +110,7 @@ export const target = {
   // build(parsed) generates fanOut entries dynamically — one per BMP.
   // The orchestrator detects fanOut[] and emits N outputs from one blank.
   build(parsed, _options) {
-    const warnings = [];
+    const warnings = [...bmpParamWarnings(parsed)];
     const fanOut = [];
 
     const typeToSheet = {
