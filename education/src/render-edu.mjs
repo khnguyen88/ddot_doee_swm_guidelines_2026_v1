@@ -561,13 +561,15 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
   });
 }
 
-// Per-end swale freeboard line (template col BZ); an end with no tops → —.
+// Per-end swale freeboard line (template col BZ); an end with no tops or a
+// blank invert → — (the template ignores that end).
 function _eduSwaleEndFb(label, inv, tops, H, head) {
   const t = tops.filter(([, v]) => v != null);
   if (!t.length) return `${label}: — (no top elevations given)`;
+  if (inv == null) return `${label}: — (invert blank)`;
   const minTop = Math.min(...t.map(([, v]) => v));
-  const v = minTop - ((inv || 0) + H + head);
-  return `${label}: min(${t.map(([n, x]) => `${n} ${x}`).join(', ')}) − (${inv ?? 0} + ${H} + ${head}) = ${_eduF(v)} ft`;
+  const v = minTop - (inv + H + head);
+  return `${label}: min(${t.map(([n, x]) => `${n} ${x}`).join(', ')}) − (${inv} + ${H} + ${head}) = ${_eduF(v)} ft`;
 }
 
 export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
@@ -645,8 +647,11 @@ export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
       sidewalkUs: s.sidewalkUs, sidewalkDs: s.sidewalkDs,
     });
     const H = s.checkDamHeight || 0, head = s.head15 || 0;
-    const freeboardLine = fb == null ? '' :
-      `<div class="cs-formula-line" style="margin-top:4px;">${_eduSwaleEndFb('US', s.invUs, [['top-bank', s.topBankUs], ['top-grade', s.topUs], ['curb-cut', s.curbCutUs], ['sidewalk', s.sidewalkUs]], H, head)}</div>` +
+    const anyTop = [s.topBankUs, s.topBankDs, s.topUs, s.topDs, s.curbCutUs, s.curbCutDs,
+      s.sidewalkUs, s.sidewalkDs].some(v => v != null);
+    const freeboardLine = fb == null
+      ? (anyTop ? '<div class="cs-note">Freeboard not checked — H_cd is blank, or no end has both an invert and a top elevation (template col BZ blank).</div>' : '')
+      : `<div class="cs-formula-line" style="margin-top:4px;">${_eduSwaleEndFb('US', s.invUs, [['top-bank', s.topBankUs], ['top-grade', s.topUs], ['curb-cut', s.curbCutUs], ['sidewalk', s.sidewalkUs]], H, head)}</div>` +
       `<div class="cs-formula-line">${_eduSwaleEndFb('DS', s.invDs, [['top-bank', s.topBankDs], ['top-grade', s.topDs], ['curb-cut', s.curbCutDs], ['sidewalk', s.sidewalkDs]], H, head)}</div>` +
       `<div class="cs-formula-line"><b>Freeboard (DDOT §33.14.5.5 min 6″): ${fb.toFixed(2)} ft (${(fb*12).toFixed(1)}″) ${fb >= 0.5 ? '✓' : '✗'}</b></div>`;
     return renderBlock(`${bmp.name} — Dry Swale (${svTrace.method})`, arith + notes + freeboardLine);

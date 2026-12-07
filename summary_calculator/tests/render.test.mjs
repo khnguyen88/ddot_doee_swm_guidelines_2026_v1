@@ -789,3 +789,18 @@ test('PP page: Underdrained Enhanced drawdown uses d_sump (DOEE Eq 3.3)', () => 
   assert.ok(html.includes('d_sump × η_r / Ksat'), 'drawdown formula names d_sump');
   assert.ok(html.includes('= 0.5 × 0.4 / 0.5 = 0.40 d'), '0.5 × 0.4 / 0.5 = 0.40 d, not dp 1.20 d');
 });
+
+test('Dry Swale page: freeboard not checked when H_cd blank; blank-invert end shows a dash', () => {
+  const base = { saTop: 400, saBot: 400, dMedia: 2, dGravel: 0.5, dPond: 1,
+    length: 100, bottomWidth: 4, invUs: 100, invDs: null, checkDamSpacing: 50,
+    topUs: 101.8, topDs: 101.5, head15: 0 };
+  const params = { bmpDesign: { 'Dry Swale / —': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 0.6 } }, treeCredits: {} };
+  const mk = (s) => renderBmpSheets(sampleProject,
+    [{ name: 'S-NC', sdaId: 'SDA-1', cdaId: null, type: 'Dry Swale', subType: '—', swale: s }], [], params)[0];
+  const noH = mk({ ...base, checkDamHeight: null });
+  assert.ok(noH.includes('Freeboard not checked'), 'blank H_cd → not checked');
+  const oneEnd = mk({ ...base, checkDamHeight: 1 });
+  assert.ok(oneEnd.includes('0.80'), 'US: 101.8 − (100 + 1 + 0) = 0.80');
+  assert.ok(/DS freeboard[^<]*—/.test(oneEnd), 'DS end with blank invert shows a dash');
+  assert.ok(!oneEnd.includes('101.50 − 1.00'), 'blank DS invert must not read as 0');
+});

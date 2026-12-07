@@ -312,15 +312,17 @@ export function bioFreeboardFt({ topElev, dPond, head15, overflowElev, sidewalkE
 // Dry swale freeboard (template col BZ), evaluated per end:
 //   US: MIN(top-bank, top-grade, curb-cut, sidewalk US) − (inv_US + H_cd + head)
 //   DS: likewise with the DS tops and inv_DS.
-// Blank tops are ignored; an end with no tops is ignored; neither → null.
-// Blank inverts / H_cd / head count as 0, as in the Excel formula.
+// Blank H_cd → null (BZ returns ""). Blank tops are ignored; an end with no
+// tops or a blank invert is ignored; both ends ignored → null. A blank
+// 15-yr head counts as 0, as in the Excel formula.
 export function drySwaleFreeboardFt({
   invUs, invDs, checkDamHeight, head15,
   topBankUs, topBankDs, topUs, topDs, curbCutUs, curbCutDs, sidewalkUs, sidewalkDs,
 }) {
+  if (checkDamHeight == null) return null;
   const end = (tops, inv) => {
     const t = tops.filter(v => v != null);
-    if (!t.length) return null;
+    if (!t.length || inv == null) return null;
     return Math.min(...t) - (_num(inv) + _num(checkDamHeight) + _num(head15));
   };
   const us = end([topBankUs, topUs, curbCutUs, sidewalkUs], invUs);

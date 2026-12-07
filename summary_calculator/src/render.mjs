@@ -395,17 +395,19 @@ function _renderBio(project, bmp, cda, params) {
 }
 
 // Per-end swale freeboard (template col BZ):
-//   min(tops at end) − (invert + H_cd + 15-yr head); an end with no tops shows —.
+//   min(tops at end) − (invert + H_cd + 15-yr head); an end with no tops or a
+//   blank invert shows — (the template ignores that end).
 function _scSwaleFreeboardLines(s) {
   const H = s.checkDamHeight || 0, head = s.head15 || 0;
   const end = (label, inv, tops) => {
     const t = tops.filter(([, v]) => v != null);
     if (!t.length) return { html: _scLine(`${label} freeboard = — (no top elevations given at this end)`), v: null };
+    if (inv == null) return { html: _scLine(`${label} freeboard = — (invert blank at this end)`), v: null };
     const minTop = Math.min(...t.map(([, v]) => v));
-    const ws = (inv || 0) + H + head;
+    const ws = inv + H + head;
     const v = minTop - ws;
     return { v, html: _scLine(
-      `${label} freeboard = min(${t.map(([n, x]) => `${n} ${x}`).join(', ')}) − (inv_${label} ${inv ?? 0} + H_cd ${H} + head ${head}) = ${_scF(minTop)} − ${_scF(ws)} = ${_scF(v)} ft`) };
+      `${label} freeboard = min(${t.map(([n, x]) => `${n} ${x}`).join(', ')}) − (inv_${label} ${inv} + H_cd ${H} + head ${head}) = ${_scF(minTop)} − ${_scF(ws)} = ${_scF(v)} ft`) };
   };
   const us = end('US', s.invUs, [['top-bank', s.topBankUs], ['top-grade', s.topUs], ['curb-cut', s.curbCutUs], ['sidewalk', s.sidewalkUs]]);
   const ds = end('DS', s.invDs, [['top-bank', s.topBankDs], ['top-grade', s.topDs], ['curb-cut', s.curbCutDs], ['sidewalk', s.sidewalkDs]]);
@@ -489,7 +491,13 @@ function _renderDrySwale(project, bmp, cda, params) {
     curbCutUs: s.curbCutUs, curbCutDs: s.curbCutDs,
     sidewalkUs: s.sidewalkUs, sidewalkDs: s.sidewalkDs,
   });
-  const freeboardBlock = fb == null ? '' : renderBlock('FREEBOARD (DDOT §33.14.5.5 min 6″)',
+  const anyFbInput = [s.topBankUs, s.topBankDs, s.topUs, s.topDs, s.curbCutUs, s.curbCutDs,
+    s.sidewalkUs, s.sidewalkDs].some(v => v != null);
+  const freeboardBlock = fb == null
+    ? (anyFbInput
+        ? renderNote('Freeboard not checked — H_cd is blank, or no end has both an invert and a top elevation (template col BZ blank; Sizing Check shows "⚠ Freeboard not checked").')
+        : '')
+    : renderBlock('FREEBOARD (DDOT §33.14.5.5 min 6″)',
     _scSwaleFreeboardLines(s) +
     _scLine(`Min freeboard = ${_scF(fb)} ft (${(fb * 12).toFixed(1)}″) ${fb >= 0.5 ? '✓' : '✗'}`, true));
 

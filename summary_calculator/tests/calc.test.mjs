@@ -412,6 +412,18 @@ test('drySwaleFreeboardFt: each end uses its own lowest top; blanks ignored', ()
   assert.equal(drySwaleFreeboardFt({ ...g }), null);
 });
 
+test('drySwaleFreeboardFt: template BZ blank handling (blank invert ignores that end; blank H_cd → null)', () => {
+  const tops = { topUs: 101.5, topDs: 100.5 };
+  // DS invert blank → DS end ignored; US = 101.5 − (100 + 0.5 + 0.25) = 0.75
+  approx(drySwaleFreeboardFt({ invUs: 100, invDs: null, checkDamHeight: 0.5, head15: 0.25, ...tops }), 0.75, 1e-9);
+  // both inverts blank → both ends ignored → null (template "")
+  assert.equal(drySwaleFreeboardFt({ invUs: null, invDs: null, checkDamHeight: 0.5, head15: 0.25, ...tops }), null);
+  // H_cd blank → null overall (template BZ: BU="" → "")
+  assert.equal(drySwaleFreeboardFt({ invUs: 100, invDs: 99, checkDamHeight: null, head15: 0.25, ...tops }), null);
+  // blank head counts as 0
+  approx(drySwaleFreeboardFt({ invUs: 100, invDs: 99, checkDamHeight: 0.5, head15: null, ...tops }), 1.0, 1e-9);
+});
+
 // ─── Default Ksat (most restrictive HSG in the BMP's CDA) ───────────────────
 
 test('defaultKsat: most restrictive HSG with area in the CDA', () => {
