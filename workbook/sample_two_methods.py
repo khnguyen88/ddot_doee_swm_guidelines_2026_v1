@@ -1,7 +1,8 @@
 """Generate a 4-BMP sample that exercises BOTH ponding-volume methods.
 
-Purpose: A targeted fixture for verifying the Dry Swale check-dam wedge toggle
-(CB "DOEE" capped wedge  vs.  CC "Actual" uncapped wedge, picked by col CA).
+Purpose: A targeted fixture for verifying the Dry Swale ponding-volume toggle
+(CB "Pond Sv DOEE" = DOEE Eq 3.23 ponding, SAavg x d_pond, vs. CC "Pond Sv
+Wedge" = truncated check-dam wedge, picked by col CA).
 Two identical-geometry Dry Swales are placed side by side — one with
 CA="DOEE" and one with CA="Actual" — so the only variable is the method.
 Two Bioretention cells round out the BMP set; bioretention has a single
@@ -30,7 +31,7 @@ PROJECT = {
     "MS4":             "MS4",
     "AWDZ":            "No",
     "DOEEReview":      "N/A (sample)",
-    "TotalLOD":        10000,     # 10,000 sf site
+    "TotalLOD":        15000,     # 15,000 sf site
     "RainfallRetention": 1.2,
     "RainfallEisa":      1.7,
     "Trigger":         "MLD",
@@ -41,10 +42,10 @@ PROJECT = {
 # One SDA, same footprint pre vs post, only land-cover composition shifts.
 # Tuple: (sda, in_prow, land_use, hsg, pre_in, post_in, out)
 SDA_ROWS = [
-    (1, "No", "Impervious Vehicular",   "",  7000, 9400, 0),
-    (1, "No", "Compacted (Open Space)", "C", 2000,    0, 0),
-    (1, "No", "Natural (Woods)",        "C", 1000,    0, 0),
-    (1, "No", "BMP",                    "",     0,  600, 0),
+    (1, "No", "Impervious Vehicular",   "", 11940, 14060, 0),
+    (1, "No", "Compacted (Open Space)", "C", 2000,     0, 0),
+    (1, "No", "Natural (Woods)",        "C", 1060,     0, 0),
+    (1, "No", "BMP",                    "",     0,   940, 0),   # 2x320 swale + 2x150 bio
 ]
 
 
@@ -56,31 +57,32 @@ SDA_ROWS = [
 # Each CDA's total footprint is impervious + BMP (which was impervious pre-dev).
 # Tuple: (cda_id, sda_id, land_use, hsg, area_within_lod)
 CDA_ROWS_PROPOSED = [
-    ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 1500),
-    ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 1500),
-    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 1200),
-    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 1200),
+    ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 3000),
+    ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 3000),
+    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 4000),
+    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 4000),
     # BMP footprints — pre-dev was impervious, post-dev is BMP land use.
+    # Bio 150 sf; swale 320 sf = 80 ft x 4 ft bottom.
     ("CDA-1", "SDA-1", "BMP", "", 150),
     ("CDA-2", "SDA-1", "BMP", "", 150),
-    ("CDA-3", "SDA-1", "BMP", "", 150),
-    ("CDA-4", "SDA-1", "BMP", "", 150),
+    ("CDA-3", "SDA-1", "BMP", "", 320),
+    ("CDA-4", "SDA-1", "BMP", "", 320),
 ]
 
 # CDA_Existing: same footprints but the BMP footprint was impervious pre-dev.
 # ("BMP" is not a valid land-use on CDA_Existing dropdown.)
 CDA_ROWS_EXISTING = [
-    ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 1650),   # 1500 + 150 (pre-dev imp)
-    ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 1650),
-    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 1350),
-    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 1350),
+    ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 3150),   # 3000 + 150 (pre-dev imp)
+    ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 3150),
+    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 4320),   # 4000 + 320
+    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 4320),
 ]
 
 
 # Swale geometry — IDENTICAL between the two swales so the only difference
-# is the CA method toggle. Numbers chosen so that H_cd/S (100 ft) exceeds
-# X_cd (40 ft), triggering the DOEE cap and producing a clean 2.5x spread
-# between "DOEE" (capped = 160 CF) and "Actual" (uncapped = 400 CF).
+# is the CA method toggle. Check dams are H_cd = 1.0 ft high every X_cd = 40 ft
+# on a 1% grade, so the truncated wedge (256 CF) differs from the DOEE Eq 3.23
+# ponding term SAavg x d_pond = 560 CF.
 SWALE_GEOM = {
     "length": 80.0,  "width":  4.0,
     "inv_us": 100.0, "inv_ds": 99.2,     # slope = 0.01 ft/ft
@@ -91,20 +93,20 @@ SWALE_GEOM = {
 # Tuple: (sda_num, bmp_name, bmp_type, sub_type, surface_sf, geom, cda_id, swale_method)
 BMPS = [
     (1, "BMP-01-BIO-A",   "Bioretention", "Enhanced", 150,
-     {"top_elev": 100.0, "sidewalk_elev": 100.75, "curb_cut_elev": 100.3},
+     {"top_elev": 100.0, "sidewalk_elev": 101.25, "curb_cut_elev": 101.0},
      "CDA-1", None),
     (1, "BMP-02-BIO-B",   "Bioretention", "Enhanced", 150,
-     {"top_elev": 100.0, "sidewalk_elev": 100.75, "curb_cut_elev": 100.3},
+     {"top_elev": 100.0, "sidewalk_elev": 101.25, "curb_cut_elev": 101.0},
      "CDA-2", None),
-    (1, "BMP-03-SW-DOEE", "Dry Swale",    "—",       4,  # SA_top = w_s
+    (1, "BMP-03-SW-DOEE", "Dry Swale",    "—",       800,  # SA_top = L x (w + 2*Z*d_pond)
      SWALE_GEOM, "CDA-3", "DOEE"),
-    (1, "BMP-04-SW-ACT",  "Dry Swale",    "—",       4,
+    (1, "BMP-04-SW-ACT",  "Dry Swale",    "—",       800,
      SWALE_GEOM, "CDA-4", "Actual"),
 ]
 
 
 BIO_D_MEDIA    = 2.0
-BIO_D_GRAVEL   = 0.5
+BIO_D_GRAVEL   = 1.0
 BIO_D_POND     = 0.5
 
 
@@ -169,7 +171,7 @@ def _fill_bmp(ws) -> None:
             ws.cell(row=row, column=53).value = geom["curb_cut_elev"] # BA
             ws.cell(row=row, column=57).value = 1                     # BE — cleanouts
         elif bmp_type == "Dry Swale":
-            ws.cell(row=row, column=14).value = surface_sf          # N — SA_top = w_s
+            ws.cell(row=row, column=14).value = surface_sf          # N — SA_top (top-of-ponding area)
             ws.cell(row=row, column=17).value = 0.167               # Q — d_topsoil
             ws.cell(row=row, column=18).value = BIO_D_MEDIA         # R — d_media
             ws.cell(row=row, column=20).value = 0.25                # T — d_choker
