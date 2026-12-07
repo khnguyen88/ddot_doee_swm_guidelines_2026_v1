@@ -361,3 +361,22 @@ Fix `workbook/sample.py`, `workbook/sample_trail.py`, `workbook/sample_two_metho
 
 ### Decision change (2026-12-07): A5 — SA_bot becomes user input
 User revised the SA_bot decision to the recommended option. Col O "SA bot (SF)" is a USER INPUT; **blank → assumed equal to SA_top (N)** (effective SA_bot = `IF(O="",N,O)` in P, AC, AT and every other consumer). The old CDA_Proposed "BMP" land-cover SUMIFS becomes a footprint check in AV (Bio + Dry Swale): `⚠ CDA BMP area ≠ SA top` when it differs from N by > 1 sf, `⚠ No BMP land cover in CDA` when absent. Folded into Task 1b. Parsers (Task 3) read O directly and apply the same blank → SA_top default; no SUMIFS fallback needed. Samples (Task 2b): set SA_bot explicitly where it differs from SA_top, and add CDA BMP land-cover rows equal to SA_top.
+
+## Addendum (2026-12-07, code-review fixes)
+
+**Correction to Task 5:** the PP Ksat is written to the official `'3.5 Permeable Pavement'!C61`, not C60. C60 is the fixed reservoir porosity ηr = 0.4 and is never written. Bioretention Ksat stays at C68.
+
+Review fixes made on `fix/bmp-sv-doee-parity` (template = source of truth; engine and populator match it):
+
+| # | Issue | Fix |
+|---|---|---|
+| R1 | Type/Sub-Type with no PARAMS_BMP row: template `_ifs_bmp_param` → "" → Sv = Rv = 0, but the engine (`aggregate.mjs` DEFAULT_*_DESIGN) and populator (`bmp-sv.mjs` DEFAULT_DESIGN) fell back to default porosities. | Defaults removed. Unmatched PP / Bio / Dry Swale → Sv 0, Rv 0 (populator: Sv cell not written); Wet Swale keeps Sv = pool + ED (template AG) with Rv 0; a tree credit on the row is kept. Warning `<name>: Type/Sub-Type '<t> / <s>' not in PARAMS — no credit` on the deck / education BMP pages and in the General Retention, SWDB and SWMP-BMP Calc warnings. Template AO adds `ISNUMBER(AP)` to the wedge swap so an Actual-mode Dry Swale with a blank sub-type gets 0 instead of CC − CB. |
+| R2 | PP drawdown used dp for Underdrained Enhanced. | Col L `=IFERROR(IF(I=0,"",IF(E="Underdrained Enhanced",H,G)*J/I),"")` (DOEE Eq 3.3; official C63 uses C59 = d_sump). `ppDrawdownDays({subType, dReservoir, dSump, …})`. |
+| R3 | `drySwaleFreeboardFt` read a blank invert / H_cd as 0. | Blank H_cd → null; an end with a blank invert is ignored; both ends ignored → null (template BZ). Pages show "—" per ignored end and "Freeboard not checked". |
+| R4 | A cleared Ksat cell parsed as null (HSG default) while Excel reads blank as 0. | Apps read with `sheetStubs: true`; absent / formula cell → null (default), blank cell with no formula → 0, typed number kept; stub cells read as blank elsewhere. SWMP-BMP Calc warns when C61 / C68 carries an HSG default instead of a measured Ksat. |
+| R5 | Bio C63 / C64 split applied to every bioretention. | Split only for `Enhanced w/ Underdrain` with Underdrain = Y; otherwise C63 = choker + gravel, C64 = 0. Official C67 unchanged. |
+| R6a | `_mergeCdaCompat` / `_mergeSdaCompat` overwrote duplicate-key rows. | Rows sharing a key are summed (existing and proposed), so the CDA total behind the 1.7″ cap equals Area_Summary col D. Same in the populator parser. |
+| R6b | Slope ≤ 0 (Invert DS ≥ US) fed the wedge formula. | CC guard `OR(BY="",BX="",BX<=0,BU="",BV="",BG="")`; Sizing Check swale branch adds `IF(AND(CA="Actual",ISNUMBER(BX),BX<=0),"⚠ Invert DS ≥ US (no wedge)",…)` before the slope-max check; engine / populator wedge → null. |
+| R6c | PP Sv cited as Eq 3.3. | Eq 3.4 (Eq 3.3 is drawdown). |
+| R6d | Actual-mode note did not state the wedge's channel assumption. | Adds: "The wedge assumes a rectangular channel of bottom width w_s (side slopes ignored), so it is conservative relative to the trapezoidal section." |
+| R6e | Populator did not parse Wet Swale volumes. | Parser reads `wetSwale {poolVol, edVol}`; `bmpSv` returns pool + ED (template AO = AG). |
