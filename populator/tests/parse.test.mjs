@@ -89,3 +89,19 @@ test('parse (81-col): Ksat is null unless typed; PARAMS_Ksat exposed', async () 
   ({ bmps } = parseWorkbook(wb));
   assert.equal(byName('BMP-03-A').pp.ksat, 0);
 });
+
+test('parse (81-col): Wet Swale pool / ED volumes read by header label', async () => {
+  const wb = await load(rootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx'));
+  const ws = wb.Sheets.BMP;
+  let r = 6;
+  while (ws[`A${r}`]?.v !== 'BMP-01-BIO-A') r++;
+  ws[`D${r}`] = { t: 's', v: 'Wet Swale' };
+  ws[`E${r}`] = { t: 's', v: '—' };
+  ws[`AE${r}`] = { t: 'n', v: 300 };
+  ws[`AF${r}`] = { t: 'n', v: 200 };
+  const parsed = parseWorkbook(wb);
+  const b = parsed.bmps.find(x => x.name === 'BMP-01-BIO-A');
+  assert.deepEqual(b.wetSwale, { poolVol: 300, edVol: 200 });
+  const { bmpSv } = await import('../src/mappings/bmp-sv.mjs');
+  assert.equal(bmpSv(b, parsed), 500, 'template AO = AG = pool + ED');
+});

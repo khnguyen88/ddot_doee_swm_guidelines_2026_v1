@@ -91,6 +91,12 @@ test('bmpSv: Type/Sub-Type not in PARAMS → null (no Sv written), even a blank 
   }
 });
 
+test('bmpSv: Wet Swale Sv = pool + ED even without a PARAMS row (template AG needs none)', () => {
+  const ws = { name: 'WS-X', type: 'Wet Swale', subType: null, wetSwale: { poolVol: 300, edVol: 200 } };
+  assert.equal(bmpSv(ws, two), 500);
+  assert.equal(bmpSv({ ...ws, subType: '—' }, two), 500);
+});
+
 test('bmpParamWarnings: one warning per unmatched Type/Sub-Type; mappings surface it', () => {
   const p = structuredClone(two);
   p.bmps.find(b => b.name === 'BMP-03-SW-DOEE').subType = '';

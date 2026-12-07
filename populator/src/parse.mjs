@@ -376,6 +376,11 @@ function _parseBmpNewRow(sheet, r, row, hdr) {
       method:          (typeof methodRaw === 'string' && methodRaw.trim() === 'Actual')
                          ? 'Actual' : 'DOEE',
     };
+  } else if (type === 'Wet Swale') {
+    row.wetSwale = {
+      poolVol: req('WS Pool Vol (CF)'),
+      edVol:   req('WS ED Vol (CF)'),
+    };
   } else if (type === 'Planted Trees' || type === 'Preserve Trees') {
     row.trees = Object.fromEntries(_TREE_LABELS.map(([k, label]) => [k, req(label)]));
   }

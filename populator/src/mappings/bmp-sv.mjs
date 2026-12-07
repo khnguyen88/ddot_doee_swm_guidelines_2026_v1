@@ -15,6 +15,7 @@
 //     'Actual' replaces SAavg·d_pond with the truncated check-dam wedge
 //     Ncd·w·(X ≥ H/S ? H²/(2S) : X·(H − S·X/2)), Ncd = floor(L/X),
 //     S = (inv_US − inv_DS)/L. Incomplete wedge geometry → DOEE value.
+//   Wet Swale: permanent pool + extended-detention volume (template AG = AE + AF).
 
 export const PP_TF_DAYS = 0.083;
 
@@ -93,10 +94,15 @@ export function checkDamWedgeSv(s) {
 
 /**
  * DOEE Sv (CF) for one parsed BMP; null for BMP types without a storage
- * volume (trees, unsupported practices) and for a Type / Sub-Type with no
- * PARAMS_BMP row (template Sv = 0, no credit) — the cell is then not written.
+ * volume (trees, unsupported practices) and for a PP / Bio / Dry Swale whose
+ * Type / Sub-Type has no PARAMS_BMP row (template Sv = 0, no credit) — the
+ * cell is then not written.
  */
 export function bmpSv(bmp, parsed) {
+  // Wet Swale Sv is template AG = pool + ED, which needs no PARAMS value.
+  if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
+    return _num(bmp.wetSwale.poolVol) + _num(bmp.wetSwale.edVol);
+  }
   const design = _design(bmp, parsed);
   if (!design) return null;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
