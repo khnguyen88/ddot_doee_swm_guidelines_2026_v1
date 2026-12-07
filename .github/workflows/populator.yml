@@ -25,4 +25,4 @@ jobs:
         run: npm install --ignore-scripts
       - name: Run unit tests
         working-directory: populator
-        run: node --test tests/xlsx-surgical.test.mjs tests/populate.test.mjs tests/mappings/*.test.mjs
+        run: node --test tests/*.test.mjs tests/mappings/*.test.mjs
