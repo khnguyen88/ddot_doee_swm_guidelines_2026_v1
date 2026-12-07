@@ -142,8 +142,8 @@ test('swmp-bmp-calc: BMP-01-BIO-A writes DOEE dmedia/dgravel/dsump/dponding', as
   assert.equal(c('C58'), 150);
   assert.equal(c('C59'), 150);
   near(c('C61'), 2.25, 1e-9);   // d_topsoil + d_media
-  near(c('C63'), 0.25, 1e-9);   // d_choker + d_gravel − d_sump
-  near(c('C64'), 1, 1e-9);      // d_sump (no underdrain → = d_gravel)
+  near(c('C63'), 1.25, 1e-9);   // d_choker + d_gravel (Enhanced, no underdrain: no split)
+  assert.equal(c('C64'), 0);    // d_sump only for Enhanced w/ Underdrain + underdrain Y
   near(c('C66'), 0.5, 1e-9);
   // Official C67: C59*((C61*C62)+((C63+C64)*C65))+C60*C66, C60=(C58+C59)/2, C62=0.25, C65=0.4
   const C60 = (c('C58') + c('C59')) / 2;
@@ -270,3 +270,31 @@ test('swmp-bmp-calc: HSG-default Ksat written to C61 / C68 carries a field-verif
   assert.ok(b.warnings.includes(
     'BMP-09-B: Ksat 1 ft/d is the HSG B default, not a field-verified value — replace with the measured Ksat in the official calc.'));
 });
+
+// ---------- (g) Bioretention gravel / sump split (C63 / C64) ----------
+
+function bioParsed(subType, underdrain, dSump) {
+  const p = ppParsed('Enhanced', null);
+  p.bmps = [{ name: 'BMP-09-B', sdaId: 'SDA-9', cdaId: 'CDA-9', type: 'Bioretention', subType,
+    bio: { saTop: 100, saBot: 80, dTopsoil: 0.25, dMedia: 2, dChoker: 0.25, dGravel: 1.5,
+           underdrain, dSump, dPond: 0.5, ksat: 0.7 } }];
+  return p;
+}
+const officialC67 = (c) => c.C59 * (c.C61 * 0.25 + (c.C63 + c.C64) * 0.4) + (c.C58 + c.C59) / 2 * c.C66;
+
+test('swmp-bmp-calc: Bio Enhanced w/ Underdrain + underdrain Y splits gravel into C63 / C64', () => {
+  const c = cellsOf(swmpMapping.build(bioParsed('Enhanced w/ Underdrain', 'Y', 0.5)));
+  near(c.C63, 1.25, 1e-9);   // 0.25 + 1.5 − 0.5
+  near(c.C64, 0.5, 1e-9);
+  near(officialC67(c), 80 * (2.25 * 0.25 + 1.75 * 0.4) + 90 * 0.5);
+});
+
+for (const [sub, ud] of [['Standard', 'N'], ['Enhanced', 'N'], ['Enhanced w/ Underdrain', 'N'],
+                         ['Enhanced', 'Y'], ['Standard', null]]) {
+  test(`swmp-bmp-calc: Bio ${sub} / underdrain ${ud} writes C63 = choker + gravel, C64 = 0; C67 unchanged`, () => {
+    const c = cellsOf(swmpMapping.build(bioParsed(sub, ud, ud === 'Y' ? 0.5 : 1.5)));
+    near(c.C63, 1.75, 1e-9);
+    assert.equal(c.C64, 0);
+    near(officialC67(c), 80 * (2.25 * 0.25 + 1.75 * 0.4) + 90 * 0.5);
+  });
+}

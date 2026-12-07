@@ -28,8 +28,9 @@
 //     C59 = SAbottom (ft²)
 //     C61 = dmedia (ft)   = d_topsoil + d_media   (DOEE dmedia includes mulch/topsoil)
 //     C63 = dgravel (ft)  = d_choker + d_gravel − d_sump
-//     C64 = dsump (ft)    = d_sump (gravel below the underdrain; = d_gravel
-//                           when there is no underdrain)
+//     C64 = dsump (ft)    = d_sump (gravel below the underdrain)
+//       — split only for 'Enhanced w/ Underdrain' with Underdrain = Y;
+//         otherwise C63 = d_choker + d_gravel and C64 = 0.
 //     C66 = dponding (ft)
 //     C68 = Ksat (ft/day) — as for PP; written only when > 0. An HSG default
 //           (not a typed value) in C61 / C68 adds a warning to replace it
@@ -161,9 +162,12 @@ export const target = {
         if (!bmp.bio) { warnings.push(`${bmp.name}: missing bio sub-object; skipped.`); continue; }
         const b = bmp.bio;
         // DOEE dmedia includes the mulch/topsoil layer; dgravel includes the
-        // choker stone. The sheet adds dsump to dgravel (C63 + C64), so C63
-        // carries the stone above the sump.
-        const dSump = _n(b.dSump);
+        // choker stone. The sheet adds dsump to dgravel (C63 + C64). Only an
+        // Enhanced w/ Underdrain cell with an underdrain has a sump below the
+        // pipe: C63 carries the stone above it, C64 the sump. Otherwise all
+        // stone goes in C63 and C64 = 0 (official Sv C67 is the same either way).
+        const split = _bioSubType(bmp.subType) === 'Enhanced with Underdrain' && b.underdrain === 'Y';
+        const dSump = split ? _n(b.dSump) : 0;
         cells.push(
           { sheet, ref: 'C57', value: _bioSubType(bmp.subType) },
           { sheet, ref: 'C58', value: b.saTop },
