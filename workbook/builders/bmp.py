@@ -439,7 +439,8 @@ def _sizing_check_formula(r: int) -> str:
         + '))))))'
     )
 
-    # Dry Swale: SA:CDA, H_cd≈d_pond, media, gravel, freeboard (BZ), cleanouts (BW), slope
+    # Dry Swale: SA:CDA, H_cd≈d_pond, media, gravel, freeboard (BZ), cleanouts (BW),
+    # Actual mode with slope ≤ 0 (no wedge), slope > max
     swale_check = (
         f'IF(AU{r}<{sa_cda_min},"✗ SA:CDA below min",'
         f'IF(AU{r}>{sa_cda_max},"✗ SA:CDA above max",'
@@ -449,7 +450,9 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(AND(ISNUMBER(BZ{r}),BZ{r}<{min_fb}),"✗ Freeboard < 3 in",'
         + footprint(f'IF(NOT(ISNUMBER(BZ{r})),"⚠ Freeboard not checked",'
                     f'IF(BW{r}<{min_cln},"⚠ No cleanout/obs well",'
-                    f'IF(BX{r}>{max_slope},"⚠ Slope > max","✓")))')
+                    f'IF(AND(CA{r}="Actual",ISNUMBER(BX{r}),BX{r}<=0),'
+                    f'"⚠ Invert DS ≥ US (no wedge)",'
+                    f'IF(BX{r}>{max_slope},"⚠ Slope > max","✓"))))')
         + '))))))'
     )
 
@@ -598,10 +601,10 @@ def _populate_swale_method(ws, r: int) -> None:
     # dam and falls to 0 at H/S upstream.  If spacing X >= H/S the full
     # triangle fits: area = H^2/(2S).  If X < H/S the wedge is truncated by
     # the next dam upstream: trapezoid with depths H and H-S*X, area
-    # X*(H - S*X/2).
+    # X*(H - S*X/2).  S <= 0 (Invert DS >= US) has no wedge → "".
     styles.calc_c(ws, r, 81,
         f'=IFERROR(IF(D{r}<>"Dry Swale","",'
-        f'IF(OR(BY{r}="",BX{r}="",BX{r}=0,BU{r}="",BV{r}="",BG{r}=""),"",'
+        f'IF(OR(BY{r}="",BX{r}="",BX{r}<=0,BU{r}="",BV{r}="",BG{r}=""),"",'
         f'BY{r}*BG{r}*IF(BV{r}>=BU{r}/BX{r},BU{r}^2/(2*BX{r}),'
         f'BV{r}*(BU{r}-BX{r}*BV{r}/2)))),"")')
 

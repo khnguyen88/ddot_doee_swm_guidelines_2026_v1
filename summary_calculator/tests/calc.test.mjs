@@ -329,6 +329,16 @@ test('checkDamWedgeSv: full triangle H²/(2S) when X > H/S', () => {
   assert.equal(r.truncated, false);
 });
 
+test('checkDamWedgeSv: null when slope is negative (Invert DS ≥ US; template CC guard BX<=0)', () => {
+  assert.equal(checkDamWedgeSv({ nDams: 2, bottomWidth: 4, checkDamHeight: 1, checkDamSpacing: 40, slope: -0.01 }).value, null);
+  const sv = drySwaleSizingSv({ saTop: 800, saBot: 320, dTopsoil: 0.167, dMedia: 2, nMedia: 0.25,
+    dChoker: 0.25, dGravel: 1, nGravel: 0.4, dPond: 1, method: 'Actual',
+    length: 80, bottomWidth: 4, invUs: 99.2, invDs: 100, checkDamHeight: 1, checkDamSpacing: 40 });
+  approx(sv.value, 893.36, 1e-6);   // falls back to DOEE pond, like AO when CC = ""
+  assert.equal(sv.pondModel, 'doee');
+  assert.deepEqual(sv.warnings, ['Invert DS ≥ US (slope ≤ 0): no check-dam wedge; DOEE ponding used']);
+});
+
 test('checkDamWedgeSv: null when slope is 0 or geometry missing', () => {
   assert.equal(checkDamWedgeSv({ nDams: 1, bottomWidth: 4, checkDamHeight: 1, checkDamSpacing: 40, slope: 0 }).value, null);
   assert.equal(checkDamWedgeSv({ nDams: 1, bottomWidth: null, checkDamHeight: 1, checkDamSpacing: 40, slope: 0.01 }).value, null);

@@ -95,3 +95,10 @@ def test_aq_keeps_tree_credit_when_multiplier_blank(wb):
     f = _f(wb, 43).replace(" ", "")
     assert "AO6*N(AP6)" in f
     assert f.endswith("+IFERROR(AN6,0)")
+
+
+def test_cc_blank_when_slope_not_positive(wb):
+    # Invert DS >= US gives S <= 0: no wedge geometry (H/S would be negative
+    # or divide by zero), so CC is blank and AO keeps the DOEE pond term.
+    f = _f(wb, 81)
+    assert 'OR(BY6="",BX6="",BX6<=0,BU6="",BV6="",BG6="")' in f

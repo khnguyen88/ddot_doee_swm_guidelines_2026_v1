@@ -71,6 +71,14 @@ test('bmpSv: Actual swale with incomplete wedge geometry falls back to DOEE', ()
   near(bmpSv(b, two), 893.36);
 });
 
+test('bmpSv: Actual swale with Invert DS ≥ US (slope ≤ 0) falls back to DOEE', () => {
+  const b = structuredClone(bmpOf(two, 'BMP-04-SW-ACT'));
+  [b.swale.invUs, b.swale.invDs] = [b.swale.invDs, b.swale.invUs];
+  near(bmpSv(b, two), 893.36);
+  b.swale.invDs = b.swale.invUs;
+  near(bmpSv(b, two), 893.36);
+});
+
 test('bmpSv: PP Ksat defaults from the most restrictive HSG of its CDA', () => {
   const parsed = {
     params: { bmpDesign: {}, ksatByHsg: { A: 4.8, B: 1, C: 0.2, D: 0.06 } },

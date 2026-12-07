@@ -72,12 +72,13 @@ function _bioParts(g, design) {
   return { mediaGravel, pondDoee: saAvg * _num(g.dPond) };
 }
 
-// Check-dam ponding wedge for a dry swale; null when geometry is incomplete.
+// Check-dam ponding wedge for a dry swale; null when geometry is incomplete
+// or S ≤ 0 (Invert DS ≥ US has no wedge; template CC guard BX<=0).
 export function checkDamWedgeSv(s) {
   const { length: L, bottomWidth: w, invUs, invDs, checkDamHeight: H, checkDamSpacing: X } = s;
   if (![L, w, invUs, invDs, H, X].every(_isNum) || L === 0 || X === 0) return null;
   const S = (invUs - invDs) / L;
-  if (S === 0) return null;
+  if (!(S > 0)) return null;
   const N = Math.floor(L / X);
   const area = X >= H / S ? H * H / (2 * S) : X * (H - S * X / 2);
   return N * w * area;

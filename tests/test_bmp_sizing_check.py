@@ -1,3 +1,4 @@
+import re
 import pytest
 import openpyxl
 from workbook.builders import params, project, sda, cda, bmp
@@ -113,3 +114,21 @@ def test_sizing_check_flags_unchecked_freeboard(wb):
     assert "AND(ISNUMBER(BD6),BD6<" in f
     assert "AND(ISNUMBER(BZ6),BZ6<" in f
     assert f.count("⚠Freeboardnotchecked") == 2
+
+
+def test_swale_flags_non_positive_slope_in_actual_mode(wb):
+    """Actual mode with Invert DS >= US has no wedge; warn alongside the
+    other swale warnings (after the freeboard-not-checked warning)."""
+    f = wb["BMP"].cell(row=6, column=48).value
+    body = f.split('IF(D6="Dry Swale"', 1)[1].split('IF(D6="Permeable Pavement"', 1)[0]
+    flat = body.replace(" ", "")
+    assert 'IF(AND(CA6="Actual",ISNUMBER(BX6),BX6<=0),"⚠InvertDS≥US(nowedge)"' in flat
+    assert body.index("⚠ Freeboard not checked") < body.index("⚠ Invert DS ≥ US (no wedge)")
+    assert "⚠ Invert DS ≥ US (no wedge)" not in f.split('IF(D6="Dry Swale"', 1)[0]
+
+
+def test_sizing_check_formula_fits_excel_limit(wb):
+    """Excel's formula limit is 8192 characters; no IFS (Excel 2016)."""
+    f = wb["BMP"].cell(row=6, column=48).value
+    assert len(f) < 8192
+    assert not re.search(r"(?<![A-Z])IFS\(", f)

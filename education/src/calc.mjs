@@ -212,10 +212,11 @@ export function bioSizingSv({ saTop, saBot, dTopsoil = 0, dMedia, nMedia, dChoke
 // depth H at the dam falling to 0 at H/S upstream. If X ≥ H/S the full
 // triangle fits (H²/(2S)); otherwise the next dam truncates it to a
 // trapezoid with area X·(H − S·X/2). Volume = N_cd · w · area.
-// value = null when any input is missing or S = 0 (template returns "").
+// value = null when any input is missing or S ≤ 0 — Invert DS ≥ US has no
+// wedge (template CC returns "").
 export function checkDamWedgeSv({ nDams, bottomWidth, checkDamHeight, checkDamSpacing, slope }) {
   const ok = [nDams, bottomWidth, checkDamHeight, checkDamSpacing, slope]
-    .every(v => typeof v === 'number' && Number.isFinite(v)) && slope !== 0;
+    .every(v => typeof v === 'number' && Number.isFinite(v)) && slope > 0;
   if (!ok) {
     return { value: null, truncated: null, units: 'cf',
              steps: [{ expr: 'Wedge Sv — geometry incomplete', sub: '', eval: '', result: null }] };
@@ -265,7 +266,9 @@ export function drySwaleSizingSv({
   let value = mediaGravelSv + pondDoee;
   if (method === 'Actual') {
     if (pondWedge == null) {
-      warnings.push('wedge geometry incomplete; DOEE ponding used');
+      warnings.push(slope != null && slope <= 0
+        ? 'Invert DS ≥ US (slope ≤ 0): no check-dam wedge; DOEE ponding used'
+        : 'wedge geometry incomplete; DOEE ponding used');
     } else {
       pondModel = 'wedge';
       value = mediaGravelSv + pondWedge;
