@@ -128,9 +128,13 @@ HAND_CALCS = [
         'source': 'docs/DOEE Stormwater Management Guidebook January 2020.pdf, Appendix A §A.3 Step 5.2',
         'module': 'summary_calculator/src/calc.mjs',
         'function': 'bioSizingSv',
-        # saBot, saTop, saPondTop, dMedia, nMedia, dGravel, nGravel, dPond
-        # saPondTop = 2·SA_avg − SA_top = 2·907 − 1000 = 814
-        'args': [814, 1000, 814, 1.5, 0.25, 0.75, 0.40, 0.5],
+        # DOEE Eq 3.5: Sv = SA_bot·(d_media·η_media + d_gravel·η_gravel)
+        #                  + SA_avg·d_pond, SA_avg = (SA_top + SA_bot)/2.
+        # Guidebook Step 5.2: SA_top 1000, SA_bot 814 (SA_avg 907),
+        # d_media 1.5 (η 0.25), d_gravel 0.75 (η 0.40), d_pond 0.5:
+        # 814·(0.375 + 0.30) + 907·0.5 = 549.45 + 453.5 = 1002.95.
+        'args': [{'saTop': 1000, 'saBot': 814, 'dMedia': 1.5, 'nMedia': 0.25,
+                  'dGravel': 0.75, 'nGravel': 0.40, 'dPond': 0.5}],
         'expected': 1003,
         'atol': 2,
     },

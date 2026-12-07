@@ -19,10 +19,9 @@ Formulas covered (per spec §6):
      S_adj = 5 * (P + 2Q - sqrt(Q*(4Q + 5P)))
      CN    = 1000 / (S_adj + 10)
 
-  3. Bio Sv (three-layer)
-     Sv = SA_bot*d_media*n_media
-        + SA_bot*d_gravel*n_gravel
-        + trapezoid_frustum(SA_top, SA_pond_top, d_pond)
+  3. Bio Sv (three-layer, DOEE Eq 3.5)
+     Sv = SA_bot*((d_topsoil + d_media)*n_media + (d_choker + d_gravel)*n_gravel)
+        + SA_avg*d_pond,   SA_avg = (SA_top + SA_bot)/2
 
   4. EISA Direct runoff depth
      max(0, P - depression_storage - horton_integral(f_max, f_min, k, 24))
@@ -120,7 +119,9 @@ CANONICAL_FORMULAS = [
         'name': 'Bio Sv (three-layer storage: media + gravel + pond)',
         'citation': (
             'DOEE Stormwater Management Guidebook Equation 3.5 / SWMP-BMP '
-            "Calc Spreadsheet '3.6 Bioretention'!C73 (trapezoid-pond variant)."
+            "Calc Spreadsheet '3.6 Bioretention'!C73: "
+            'SA_bot*((d_topsoil+d_media)*n_media + (d_choker+d_gravel)*n_gravel) '
+            '+ SA_avg*d_pond.'
         ),
         'implementations': [
             {
@@ -128,13 +129,14 @@ CANONICAL_FORMULAS = [
                 'symbol': r'export function bioSizingSv\b',
                 'end_pattern': r'^\}',
                 'expected_tokens_in_order': [
-                    'saBot', 'saTop', 'saPondTop',
+                    'saTop', 'saBot', 'dTopsoil',
                     'dMedia', 'nMedia',
-                    'dGravel', 'nGravel',
+                    'dChoker', 'dGravel', 'nGravel',
                     'dPond',
-                    'saBot * (dMedia * nMedia + dGravel * nGravel)',
-                    '0.5 * (saTop + saPondTop) * dPond',
-                    'saBot * dPond',
+                    '(top + bot) / 2',
+                    'bot * ((_num(dTopsoil) + _num(dMedia)) * _num(nMedia)',
+                    '+ (_num(dChoker) + _num(dGravel)) * _num(nGravel))',
+                    'saAvg * _num(dPond)',
                 ],
             },
             # Python mirror: the workbook builder writes the Excel formula

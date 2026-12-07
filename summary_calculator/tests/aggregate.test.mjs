@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, areaSummaryRollup, peakDischargeRollup } from '../src/aggregate.mjs';
+import { parseWorkbook } from '../src/parse.mjs';
+
+const approx = (a, b, tol = 1e-3) =>
+  assert.ok(Math.abs(a - b) < tol, `${a} !≈ ${b} (tol ${tol})`);
 
 const params = {
   bmpDesign: {
@@ -120,62 +127,102 @@ test('swrvComplianceTableRows: shortStatus=true returns bare ✓/✗ per row', (
   assert.equal(perRow[0].status, '✓');
 });
 
-test('rvProvidedPerSda: Bio with saPondTop uses trapezoid pond (higher Rv than vertical fallback)', () => {
+test('rvProvidedPerSda: Bio pond uses SAavg·d_pond (DOEE Eq 3.5)', () => {
   const bmps = [
     { name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
-      bio: { saBot: 210, saTop: 210, saPondTop: 294,
-             dMedia: 2.0, dGravel: 0.5, dPond: 0.5 } },
+      bio: { saBot: 210, saTop: 294, dMedia: 2.0, dGravel: 0.5, dPond: 0.5 } },
   ];
-  const cdas = []; // no cap
-  const result = rvProvidedPerSda(bmps, cdas, params);
-  // media_gravel = 210 × 1.0 = 210; pond trap = 0.5 × (210 + 294) × 0.5 = 126
-  // Sv = 336, Rv = 336 × 1.0 = 336
+  const result = rvProvidedPerSda(bmps, [], params);
+  // media_gravel = 210 × (2·0.4 + 0.5·0.4) = 210; pond = (210+294)/2 × 0.5 = 126
   assert.equal(result['SDA-1'], 336);
 });
 
-test('rvProvidedPerSda: Bio without saPondTop uses vertical fallback (backward-compat)', () => {
-  const bmps = [
-    { name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
-      bio: { saBot: 210, saTop: 210, saPondTop: null,
-             dMedia: 2.0, dGravel: 0.5, dPond: 0.5 } },
-  ];
-  const result = rvProvidedPerSda(bmps, [], params);
-  // media_gravel = 210; pond vertical = 210 × 0.5 = 105; Sv = 315
-  assert.equal(result['SDA-1'], 315);
-});
-
-test('rvProvidedPerSda: Dry Swale with full geometry uses wedge pond', () => {
+test('rvProvidedPerSda: Dry Swale defaults to DOEE ponding', () => {
   const bmps = [
     { name: 'S-1', sdaId: 'SDA-1', cdaId: null, type: 'Dry Swale', subType: '—',
       swale: {
-        saBot: 400, dMedia: 2.0, dGravel: 0.5, dPond: 1.0,
+        saTop: 400, saBot: 400, dMedia: 2.0, dGravel: 0.5, dPond: 1.0,
         length: 100, bottomWidth: 4, invUs: 100.0, invDs: 98.0,
         checkDamHeight: 1.0, checkDamSpacing: 50,
       } },
   ];
-  const result = rvProvidedPerSda(bmps, [], {
-    bmpDesign: { 'Dry Swale / —': { nMedia: 0.40, nGravel: 0.40, retMultiplier: 1.0 } },
-    treeCredits: {},
-  });
-  // media_gravel = 400 × 1.0 = 400; wedge pond = 2 × 100 = 200; Sv = 600; Rv = 600
-  assert.equal(result['SDA-1'], 600);
+  const p = { bmpDesign: { 'Dry Swale / —': { nMedia: 0.40, nGravel: 0.40, retMultiplier: 1.0 } },
+              treeCredits: {} };
+  // media_gravel = 400; DOEE pond = 400 × 1.0 = 400; Sv = 800
+  assert.equal(rvProvidedPerSda(bmps, [], p)['SDA-1'], 800);
+  // Actual: wedge S=0.02, H/S=50 = X → full triangle 1/(0.04)=25 × 4 × 2 dams = 200
+  bmps[0].swale.method = 'Actual';
+  assert.equal(rvProvidedPerSda(bmps, [], p)['SDA-1'], 600);
 });
 
-test('rvProvidedPerSda: Dry Swale without geometry falls back to flat-pond formula', () => {
+test('rvProvidedPerBmp: tree credit is added even on a structural row', () => {
   const bmps = [
-    { name: 'S-1', sdaId: 'SDA-1', cdaId: null, type: 'Dry Swale', subType: '—',
-      swale: {
-        saBot: 400, dMedia: 2.0, dGravel: 0.5, dPond: 1.0,
-        length: null, bottomWidth: null, invUs: null, invDs: null,
-        checkDamHeight: null, checkDamSpacing: null,
-      } },
+    { name: 'B-1', sdaId: 'SDA-1', cdaId: null, type: 'Bioretention', subType: 'Enhanced',
+      bio: { saBot: 100, saTop: 100, dMedia: 2, dGravel: 0.5, dPond: 0.5 },
+      trees: { plantedLarge: 1 } },
   ];
-  const result = rvProvidedPerSda(bmps, [], {
-    bmpDesign: { 'Dry Swale / —': { nMedia: 0.40, nGravel: 0.40, retMultiplier: 1.0 } },
-    treeCredits: {},
-  });
-  // media_gravel = 400; flat pond = 400 × 1.0 = 400; Sv = 800
-  assert.equal(result['SDA-1'], 800);
+  assert.equal(rvProvidedPerBmp(bmps, [], params)[0].rvCf, 160);
+});
+
+test('rvProvidedPerBmp: CDA cap uses the CDA total post area across land-cover rows', () => {
+  const bmps = [
+    { name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement',
+      subType: 'Enhanced', pp: { sa: 1000, dReservoir: 1, ksat: 0 } },
+  ];
+  const cdas = [
+    { cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 2000 },
+    { cdaId: 'CDA-1', landUse: 'BMP', postIn: 1000 },
+  ];
+  // Sv = 400; cap = 3000 × 1.7/12 = 425 → not capped (first row alone would cap at 283.3)
+  assert.equal(rvProvidedPerBmp(bmps, cdas, params)[0].rvCf, 400);
+});
+
+test('rvProvidedPerBmp: PP Ksat null → default from CDA HSG; typed 0 is an override', () => {
+  const p = { ...params, ksatByHsg: { A: 4.8, B: 1.0, C: 0.2, D: 0.06 } };
+  const cdas = [{ cdaId: 'CDA-1', hsg: 'B', postIn: 100000 }];
+  const mk = (ksat) => [{ name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement',
+    subType: 'Enhanced', pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat } }];
+  approx(rvProvidedPerBmp(mk(null), cdas, p)[0].rvCf, 1000 * (0.4 + 1.0 * 0.083));
+  approx(rvProvidedPerBmp(mk(0), cdas, p)[0].rvCf, 400);
+});
+
+// ─── Sample workbooks vs REAL-EXCEL recalculated values (authoritative) ─────
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const XLSX = new Function(
+  (await readFile(join(__dirname, '..', 'lib', 'sheetjs-bundle.js'), 'utf8')) + '; return XLSX;')();
+async function parseRootSample(name) {
+  const bytes = await readFile(join(__dirname, '..', '..', name));
+  return parseWorkbook(XLSX.read(new Uint8Array(bytes), { type: 'array' }));
+}
+
+test('Excel parity: TwoMethods per-BMP Sv and Rv applied', async () => {
+  const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx');
+  const per = Object.fromEntries(rvProvidedPerBmp(d.bmps, d.cdas, d.params).map(b => [b.name, b]));
+  approx(per['BMP-01-BIO-A'].rvCf, 234.375);
+  approx(per['BMP-02-BIO-B'].rvCf, 234.375);
+  approx(per['BMP-03-SW-DOEE'].svCf, 893.36);
+  approx(per['BMP-03-SW-DOEE'].rvCf, 536.016);
+  approx(per['BMP-04-SW-ACT'].svCf, 589.36);
+  approx(per['BMP-04-SW-ACT'].rvCf, 353.616);
+});
+
+test('Excel parity: MinnesotaAve per-BMP Rv applied (col AS) and per-SDA totals', async () => {
+  const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
+  const expected = [
+    ['BMP-02-A', 328.125], ['BMP-02-B', 60], ['BMP-03-A', 516], ['BMP-04-A', 372],
+    ['BMP-04-T', 20], ['BMP-05-A', 529.8333], ['BMP-05-S', 115.005], ['BMP-05-T', 120],
+    ['BMP-06-A', 351.5625], ['BMP-06-T', 20], ['BMP-07-A', 343.75], ['BMP-07-T', 10],
+    ['BMP-08-A', 1513.7083], ['BMP-08-T', 30], ['BMP-09-T', 30], ['BMP-10-T', 20],
+  ];
+  const per = rvProvidedPerBmp(d.bmps, d.cdas, d.params);
+  assert.deepEqual(per.map(b => b.name), expected.map(e => e[0]), 'sheet order');
+  per.forEach((b, i) => approx(b.rvCf, expected[i][1]));
+  const sda = rvProvidedPerSda(d.bmps, d.cdas, d.params);
+  const expSda = { 'SDA-2': 388.125, 'SDA-3': 516, 'SDA-4': 392, 'SDA-5': 764.8383,
+    'SDA-6': 371.5625, 'SDA-7': 353.75, 'SDA-8': 1543.7083, 'SDA-9': 30, 'SDA-10': 20 };
+  assert.deepEqual(Object.keys(sda).sort(), Object.keys(expSda).sort());
+  for (const [k, v] of Object.entries(expSda)) approx(sda[k], v);
 });
 
 // ─── areaSummaryRollup ───────────────────────────────────────────────────────

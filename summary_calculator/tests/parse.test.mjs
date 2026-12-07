@@ -235,7 +235,7 @@ test('parse (81-col): TwoMethods bioretention reads by header label', async () =
   assert.equal(b.bio.curbCutElev, 101);
   assert.equal(b.bio.saPondTop, null);
   assert.equal(b.bio.overflowElev, null);
-  assert.equal(b.bio.ksat, 0, 'formula Ksat with no cached value reads as 0');
+  assert.equal(b.bio.ksat, null, 'formula Ksat with no cached value reads as null (engine default applies)');
 });
 
 test('parse (81-col): TwoMethods dry swales read by header label', async () => {
@@ -277,11 +277,32 @@ test('parse (81-col): MinnesotaAve trees, PP and swale 15-yr head read by label'
   assert.equal(pp.pp.sa, 1290);
   assert.equal(pp.pp.dReservoir, 1);
   assert.equal(pp.pp.dSump, 0);
-  assert.equal(pp.pp.ksat, 0);
+  assert.equal(pp.pp.ksat, null, 'formula Ksat with no cached value reads as null');
   const sw = byName['BMP-05-S'];
   assert.equal(sw.swale.head15, 0.25, 'swale 15-yr head is the occurrence after Swale L_s');
   assert.equal(sw.swale.length, 50);
   assert.equal(sw.swale.checkDamSpacing, 25);
+});
+
+test('parse (81-col): PARAMS_Ksat exposed as ksatByHsg', async () => {
+  const twb = await loadRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx');
+  const { params } = parseWorkbook(twb);
+  assert.deepEqual(params.ksatByHsg, { A: 4.8, B: 1.0, C: 0.2, D: 0.06 });
+});
+
+test('parse (81-col): a typed Ksat number (incl. 0 = liner) is an override', async () => {
+  const twb = await loadRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx');
+  const sh = twb.Sheets['BMP'];
+  sh['AB6'] = { t: 'n', v: 0 };       // BMP-01-BIO-A bio Ksat typed 0 (liner)
+  // BMP-02-BIO-B: an Excel-saved formula keeps its cached value; that is
+  // still the template default, not an override.
+  sh['AB7'] = { t: 'n', v: 0.2, f: 'IFERROR(1,0)' };
+  let { bmps } = parseWorkbook(twb);
+  assert.equal(bmps[0].bio.ksat, 0);
+  assert.equal(bmps[1].bio.ksat, null);
+  sh['AB7'] = { t: 'n', v: 0.5 };     // typed 0.5
+  ({ bmps } = parseWorkbook(twb));
+  assert.equal(bmps[1].bio.ksat, 0.5);
 });
 
 test('parse (old schema): new BMP fields get neutral defaults', () => {

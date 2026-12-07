@@ -100,20 +100,6 @@ import {
   treeRetentionCredit,
 } from '../src/calc.mjs';
 
-test('ppSizingSv: SA × d_reservoir × n_reservoir', () => {
-  const r = ppSizingSv(150, 1.0, 0.40);
-  // 150 × 1.0 × 0.40 = 60 CF
-  approx(r.value, 60);
-  assert.ok(r.steps.length >= 1);
-  assert.equal(r.units, 'cf');
-});
-
-test('bioSizingSv: vertical-wall (saPondTop=null) SA_bot × (d_media·n_media + d_gravel·n_gravel + d_pond)', () => {
-  const r = bioSizingSv(210, 210, null, 2.0, 0.40, 0.5, 0.40, 0.5);
-  // 210 × (2.0·0.40 + 0.5·0.40 + 0.5) = 210 × 1.5 = 315 CF
-  approx(r.value, 315);
-});
-
 test('rvFromSv: applies retention multiplier', () => {
   const r = rvFromSv(252, 1.0);  // Enhanced bio multiplier = 1.0
   approx(r.value, 252);
@@ -260,143 +246,185 @@ test('tr55VolumeTraceCf: emits a formatted top-level steps[0] with TR-55 formula
 });
 
 import {
-  bioSizingSv as bioSizingSvNew, drySwaleSizingSv, bioFreeboardFt, drySwaleFreeboardFt,
+  PP_TF_DAYS, ppDrawdownDays, ppRetentionValue, checkDamWedgeSv,
+  drySwaleSizingSv, bioFreeboardFt, drySwaleFreeboardFt, defaultKsat,
 } from '../src/calc.mjs';
 
-// ─── bioSizingSv — new signature ─────────────────────────────────────────────
+// ─── Permeable pavement (DOEE Eq 3.3 / SWMP-BMP Calc 3.5) ───────────────────
 
-test('bioSizingSv: vertical-wall fallback when saPondTop is null', () => {
-  const r = bioSizingSvNew(210, 210, null, 2.0, 0.40, 0.5, 0.40, 0.5);
-  // media_gravel = 210 × (2.0 × 0.40 + 0.5 × 0.40) = 210 × 1.0 = 210
-  // pond (fallback) = 210 × 0.5 = 105
-  // total = 315
-  assert.equal(r.value, 315);
-  assert.equal(r.pondModel, 'vertical');
-  assert.equal(r.components.mediaGravelSv, 210);
-  assert.equal(r.components.pondSv, 105);
+test('ppSizingSv: Ap·(dp·ηr + Ksat·tf), tf = 0.083 d', () => {
+  assert.equal(PP_TF_DAYS, 0.083);
+  const r = ppSizingSv({ sa: 1000, dReservoir: 1, nReservoir: 0.4, ksat: 0.5 });
+  approx(r.value, 441.5, 1e-9);
+  assert.equal(r.units, 'cf');
+  assert.ok(r.steps.length >= 1);
 });
 
-test('bioSizingSv: trapezoid pond when saPondTop provided', () => {
-  const r = bioSizingSvNew(210, 210, 294, 2.0, 0.40, 0.5, 0.40, 0.5);
-  // media_gravel = 210 (as above)
-  // pond (trapezoid) = 0.5 × (210 + 294) × 0.5 = 126
-  // total = 336
-  assert.equal(r.value, 336);
-  assert.equal(r.pondModel, 'trapezoid');
-  assert.equal(r.components.pondSv, 126);
+test('ppSizingSv: Ksat defaults to 0 (Sv = Ap·dp·ηr)', () => {
+  approx(ppSizingSv({ sa: 150, dReservoir: 1, nReservoir: 0.4 }).value, 60, 1e-9);
 });
 
-test('bioSizingSv: trapezoid collapses to vertical when saPondTop === saTop', () => {
-  const r = bioSizingSvNew(210, 210, 210, 2.0, 0.40, 0.5, 0.40, 0.5);
-  // pond (trapezoid) = 0.5 × (210 + 210) × 0.5 = 105 — same as vertical
-  assert.equal(r.components.pondSv, 105);
+test('ppDrawdownDays: dp·ηr / Ksat; null when Ksat = 0', () => {
+  approx(ppDrawdownDays({ dReservoir: 1, nReservoir: 0.4, ksat: 0.5 }).value, 0.8, 1e-9);
+  assert.equal(ppDrawdownDays({ dReservoir: 1, nReservoir: 0.4, ksat: 0 }).value, null);
 });
 
-// ─── drySwaleSizingSv — new ───────────────────────────────────────────────────
+test('ppRetentionValue: Underdrained Enhanced = Ap·(dsump·ηr + Ksat·tf) + 5·Ap/100', () => {
+  const r = ppRetentionValue({ subType: 'Underdrained Enhanced', sa: 1000, dSump: 0.5,
+    nReservoir: 0.4, ksat: 0.5, sv: 441.5, retMultiplier: 0.6 });
+  approx(r.value, 291.5, 1e-9);
+});
 
-test('drySwaleSizingSv: full geometry → wedge pond', () => {
-  const r = drySwaleSizingSv({
-    saBot: 400, dMedia: 2.0, nMedia: 0.40, dGravel: 0.5, nGravel: 0.40, dPond: 1.0,
-    length: 100, bottomWidth: 4, invUs: 100.0, invDs: 98.0,
-    checkDamHeight: 1.0, checkDamSpacing: 50,
-  });
-  // slope = (100 - 98)/100 = 0.02
-  // fullWedgeBase = 1.0 / 0.02 = 50
-  // effectiveBase = min(50, 50) = 50
-  // wedgePerDam = 0.5 × 50 × 1.0 × 4 = 100
-  // nDams = floor(100 / 50) = 2
-  // pond = 2 × 100 = 200
-  // media_gravel = 400 × (2.0×0.40 + 0.5×0.40) = 400 × 1.0 = 400
-  // total = 600
-  assert.equal(r.value, 600);
+test('ppRetentionValue: Enhanced = Sv × multiplier', () => {
+  const r = ppRetentionValue({ subType: 'Enhanced', sa: 1000, dSump: 0.5,
+    nReservoir: 0.4, ksat: 0.5, sv: 441.5, retMultiplier: 1.0 });
+  approx(r.value, 441.5, 1e-9);
+});
+
+// ─── Bioretention (DOEE Eq 3.5) ─────────────────────────────────────────────
+
+test('bioSizingSv: SAbot·((dtopsoil+dmedia)·ηm + (dchoker+dgravel)·ηg) + SAavg·dpond', () => {
+  const r = bioSizingSv({ saTop: 150, saBot: 150, dTopsoil: 0.25, dMedia: 2, nMedia: 0.25,
+    dChoker: 0.25, dGravel: 1, nGravel: 0.4, dPond: 0.5 });
+  assert.equal(r.value, 234.375);
+  assert.equal(r.units, 'cf');
+  approx(r.components.mediaGravelSv, 159.375, 1e-9);
+  approx(r.components.pondSv, 75, 1e-9);
+  assert.ok(r.steps.length >= 1);
+});
+
+test('bioSizingSv: pond uses SAavg = (SAtop + SAbot)/2', () => {
+  const r = bioSizingSv({ saTop: 1000, saBot: 814, dMedia: 1.5, nMedia: 0.25,
+    dGravel: 0.75, nGravel: 0.4, dPond: 0.5 });
+  // 814·(1.5·0.25 + 0.75·0.4) + 907·0.5 = 549.45 + 453.5
+  approx(r.value, 1002.95, 1e-9);
+});
+
+// ─── Dry swale: check-dam wedge + two methods ───────────────────────────────
+
+test('checkDamWedgeSv: truncated wedge when X < H/S', () => {
+  const r = checkDamWedgeSv({ nDams: 2, bottomWidth: 4, checkDamHeight: 1, checkDamSpacing: 40, slope: 0.01 });
+  approx(r.value, 256, 1e-9);
+  assert.equal(r.truncated, true);
+});
+
+test('checkDamWedgeSv: full triangle when X = H/S', () => {
+  const r = checkDamWedgeSv({ nDams: 10, bottomWidth: 4, checkDamHeight: 0.5, checkDamSpacing: 12.5, slope: 0.04 });
+  approx(r.value, 125, 1e-9);
+  assert.equal(r.truncated, false);
+});
+
+test('checkDamWedgeSv: full triangle H²/(2S) when X > H/S', () => {
+  const r = checkDamWedgeSv({ nDams: 1, bottomWidth: 4, checkDamHeight: 1, checkDamSpacing: 150, slope: 0.01 });
+  approx(r.value, 200, 1e-9);
+  assert.equal(r.truncated, false);
+});
+
+test('checkDamWedgeSv: null when slope is 0 or geometry missing', () => {
+  assert.equal(checkDamWedgeSv({ nDams: 1, bottomWidth: 4, checkDamHeight: 1, checkDamSpacing: 40, slope: 0 }).value, null);
+  assert.equal(checkDamWedgeSv({ nDams: 1, bottomWidth: null, checkDamHeight: 1, checkDamSpacing: 40, slope: 0.01 }).value, null);
+});
+
+const TWO_METHODS_SWALE = {
+  saTop: 800, saBot: 320, dTopsoil: 0.167, dMedia: 2, nMedia: 0.25,
+  dChoker: 0.25, dGravel: 1, nGravel: 0.4, dPond: 1,
+  length: 80, bottomWidth: 4, invUs: 100, invDs: 99.2,
+  checkDamHeight: 1, checkDamSpacing: 40,
+};
+
+test('drySwaleSizingSv: DOEE method (Eq 3.23) — SAavg·dpond pond', () => {
+  const r = drySwaleSizingSv({ ...TWO_METHODS_SWALE, method: 'DOEE' });
+  approx(r.value, 893.36, 1e-6);
+  approx(r.components.mediaGravelSv, 333.36, 1e-6);
+  approx(r.components.pondDoee, 560, 1e-9);
+  approx(r.components.pondWedge, 256, 1e-9);
+  assert.equal(r.pondModel, 'doee');
+  assert.deepEqual(r.warnings, []);
+});
+
+test('drySwaleSizingSv: default method is DOEE', () => {
+  approx(drySwaleSizingSv(TWO_METHODS_SWALE).value, 893.36, 1e-6);
+});
+
+test('drySwaleSizingSv: Actual method swaps pond for check-dam wedge', () => {
+  const r = drySwaleSizingSv({ ...TWO_METHODS_SWALE, method: 'Actual' });
+  approx(r.value, 589.36, 1e-6);
+  approx(r.components.pondDoee, 560, 1e-9);
+  approx(r.components.pondWedge, 256, 1e-9);
   assert.equal(r.pondModel, 'wedge');
-  assert.equal(r.components.pondSv, 200);
-  assert.equal(r.pondTrace.nDams, 2);
-  assert.equal(r.pondTrace.wedgePerDam, 100);
 });
 
-test('drySwaleSizingSv: wedge capped at H/S when spacing exceeds it', () => {
-  const r = drySwaleSizingSv({
-    saBot: 400, dMedia: 2.0, nMedia: 0.40, dGravel: 0.5, nGravel: 0.40, dPond: 1.0,
-    length: 200, bottomWidth: 4, invUs: 100.0, invDs: 98.0,
-    checkDamHeight: 0.5, checkDamSpacing: 100,  // H/S = 0.5/0.01 = 50 < 100 spacing
-  });
-  // slope = 0.01, fullWedgeBase = 50, effectiveBase = min(100, 50) = 50
-  // wedgePerDam = 0.5 × 50 × 0.5 × 4 = 50
-  // nDams = 2
-  // pond = 100
-  assert.equal(r.components.pondSv, 100);
-  assert.equal(r.pondTrace.effectiveBase, 50);
+test('drySwaleSizingSv: Actual with incomplete geometry → DOEE value + warning', () => {
+  const r = drySwaleSizingSv({ ...TWO_METHODS_SWALE, method: 'Actual', invDs: null });
+  approx(r.value, 893.36, 1e-6);
+  assert.equal(r.components.pondWedge, null);
+  assert.equal(r.pondModel, 'doee');
+  assert.deepEqual(r.warnings, ['wedge geometry incomplete; DOEE ponding used']);
 });
 
-test('drySwaleSizingSv: spacing < H/S truncates wedge', () => {
-  const r = drySwaleSizingSv({
-    saBot: 400, dMedia: 2.0, nMedia: 0.40, dGravel: 0.5, nGravel: 0.40, dPond: 1.0,
-    length: 100, bottomWidth: 4, invUs: 100.0, invDs: 98.0,
-    checkDamHeight: 2.0, checkDamSpacing: 25,  // H/S = 2/0.02 = 100 > 25 spacing
-  });
-  // slope = 0.02, fullWedgeBase = 100, effectiveBase = min(25, 100) = 25
-  // wedgePerDam = 0.5 × 25 × 2.0 × 4 = 100
-  // nDams = floor(100/25) = 4
-  // pond = 400
-  assert.equal(r.components.pondSv, 400);
-  assert.equal(r.pondTrace.effectiveBase, 25);
+// ─── Freeboard ──────────────────────────────────────────────────────────────
+
+test('bioFreeboardFt: MIN(sidewalk, curb-cut) − (top + d_pond + 15-yr head)', () => {
+  const fb = bioFreeboardFt({ topElev: 100, dPond: 0.5, head15: 0.25,
+    sidewalkElev: 101.25, curbCutElev: 101 });
+  approx(fb, 0.25, 1e-9);
 });
 
-test('drySwaleSizingSv: missing geometry → flat-pond fallback', () => {
-  const r = drySwaleSizingSv({
-    saBot: 400, dMedia: 2.0, nMedia: 0.40, dGravel: 0.5, nGravel: 0.40, dPond: 1.0,
-    length: null, bottomWidth: null, invUs: null, invDs: null,
-    checkDamHeight: null, checkDamSpacing: null,
-  });
-  // pond fallback = 400 × 1.0 = 400
-  assert.equal(r.components.pondSv, 400);
-  assert.equal(r.pondModel, 'flat-fallback');
+test('bioFreeboardFt: blank head counts as 0; one containment is enough', () => {
+  approx(bioFreeboardFt({ topElev: 100, dPond: 0.5, head15: null,
+    sidewalkElev: null, curbCutElev: 101 }), 0.5, 1e-9);
 });
 
-test('drySwaleSizingSv: zero slope does not divide-by-zero', () => {
-  const r = drySwaleSizingSv({
-    saBot: 400, dMedia: 2.0, nMedia: 0.40, dGravel: 0.5, nGravel: 0.40, dPond: 1.0,
-    length: 100, bottomWidth: 4, invUs: 100.0, invDs: 100.0,  // flat → slope 0
-    checkDamHeight: 1.0, checkDamSpacing: 50,
-  });
-  // slope guarded at 1e-6, fullWedgeBase = 1e6 → effectiveBase = min(50, 1e6) = 50
-  // wedge = 0.5 × 50 × 1.0 × 4 = 100, nDams = 2, pond = 200
-  assert.equal(r.components.pondSv, 200);
+test('bioFreeboardFt: null without surface elev or containment', () => {
+  assert.equal(bioFreeboardFt({ topElev: null, dPond: 0.5, sidewalkElev: 101 }), null);
+  assert.equal(bioFreeboardFt({ topElev: 100, dPond: 0.5, sidewalkElev: null, curbCutElev: null }), null);
 });
 
-// ─── Freeboard helpers ───────────────────────────────────────────────────────
-
-test('bioFreeboardFt: computes min(containment) − design water surface', () => {
-  const fb = bioFreeboardFt({
-    topElev: 100.0, dPond: 0.5,
-    overflowElev: 100.75, sidewalkElev: 100.80, curbCutElev: null,
-  });
-  // design WS = 100.5; min containment = min(100.75, 100.80) = 100.75; fb = 0.25
-  assert.equal(fb, 0.25);
+test('drySwaleFreeboardFt: TwoMethods geometry = 1.0 ft', () => {
+  const fb = drySwaleFreeboardFt({ invUs: 100, invDs: 99.2, checkDamHeight: 1, head15: null,
+    topUs: 102, topDs: 101.2 });
+  approx(fb, 1.0, 1e-9);
 });
 
-test('bioFreeboardFt: returns null when any critical input missing', () => {
-  assert.equal(bioFreeboardFt({ topElev: null, dPond: 0.5,
-    overflowElev: 100.75, sidewalkElev: null, curbCutElev: null }), null);
-  assert.equal(bioFreeboardFt({ topElev: 100.0, dPond: null,
-    overflowElev: 100.75, sidewalkElev: null, curbCutElev: null }), null);
-  assert.equal(bioFreeboardFt({ topElev: 100.0, dPond: 0.5,
-    overflowElev: null, sidewalkElev: null, curbCutElev: null }), null);
+test('drySwaleFreeboardFt: MinnesotaAve-style per-end check with 15-yr head', () => {
+  const fb = drySwaleFreeboardFt({ invUs: 100, invDs: 99, checkDamHeight: 0.5, head15: 0.25,
+    topUs: 101.5, topDs: 100.5 });
+  approx(fb, 0.75, 1e-9);
 });
 
-test('drySwaleFreeboardFt: min of US/DS freeboard', () => {
-  const fb = drySwaleFreeboardFt({
-    invUs: 100.0, invDs: 98.0, topUs: 102.0, topDs: 100.0, checkDamHeight: 1.0,
-  });
-  // US ws = 101.0, DS ws = 99.0; US fb = 1.0, DS fb = 1.0; min = 1.0
-  assert.equal(fb, 1.0);
+test('drySwaleFreeboardFt: each end uses its own lowest top; blanks ignored', () => {
+  const g = { invUs: 100, invDs: 99, checkDamHeight: 0.5, head15: 0.25 };
+  // US min(101.5, 101.2) − 100.75 = 0.45; DS min(100.5, 100.4) − 99.75 = 0.65
+  approx(drySwaleFreeboardFt({ ...g, topUs: 101.5, curbCutUs: 101.2,
+    topDs: 100.5, sidewalkDs: 100.4 }), 0.45, 1e-9);
+  // DS end with no tops is ignored
+  approx(drySwaleFreeboardFt({ ...g, topBankUs: 101.5 }), 0.75, 1e-9);
+  // no tops at either end
+  assert.equal(drySwaleFreeboardFt({ ...g }), null);
 });
 
-test('drySwaleFreeboardFt: returns null when any input missing', () => {
-  assert.equal(drySwaleFreeboardFt({
-    invUs: 100.0, invDs: null, topUs: 102.0, topDs: 100.0, checkDamHeight: 1.0,
-  }), null);
+// ─── Default Ksat (most restrictive HSG in the BMP's CDA) ───────────────────
+
+test('defaultKsat: most restrictive HSG with area in the CDA', () => {
+  const ksatTable = { A: 4.8, B: 1.0, C: 0.2, D: 0.06 };
+  const cdaRows = [
+    { cdaId: 'CDA-1', hsg: 'B', areaIn: 100 },
+    { cdaId: 'CDA-1', hsg: 'C', areaIn: 50 },
+    { cdaId: 'CDA-1', hsg: 'D', areaIn: 0 },
+    { cdaId: 'CDA-2', hsg: 'D', areaIn: 10 },
+  ];
+  const k = (bmpType, subType, cdaId = 'CDA-1') =>
+    defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable });
+  assert.equal(k('Bioretention', 'Enhanced'), 0.2);
+  assert.equal(k('Bioretention', 'Enhanced w/ Underdrain'), 0.2);
+  assert.equal(k('Bioretention', 'Standard'), 0);
+  assert.equal(k('Permeable Pavement', 'Enhanced'), 0.2);
+  assert.equal(k('Permeable Pavement', 'Underdrained Enhanced', 'CDA-2'), 0.06);
+  assert.equal(k('Dry Swale', '—'), 0);
+  assert.equal(k('Bioretention', 'Enhanced', 'CDA-9'), 0, 'no HSG in CDA → 0');
+  // merged compat rows carry postIn instead of areaIn
+  assert.equal(defaultKsat({ bmpType: 'Bioretention', subType: 'Enhanced', cdaId: 'X',
+    cdaRows: [{ cdaId: 'X', hsg: 'A', postIn: 5 }], ksatTable }), 4.8);
 });
 
 // ─── Time of Concentration (NRCS TR-55) ──────────────────────────────────────

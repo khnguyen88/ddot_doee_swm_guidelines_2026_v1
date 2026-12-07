@@ -207,11 +207,32 @@ function _numOrNull(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
+// A number the user typed into an "AUTO + USER OK" cell. A formula cell
+// (no cached value from openpyxl, or a cached value after an Excel save) is
+// the template default, not an override → null; the engine then applies the
+// same default the template formula computes.
+function _typedNumOrNull(sheet, r, c) {
+  if (c == null) return null;
+  const x = sheet[`${colToLetters(c)}${r}`];
+  if (x == null || x.f != null) return null;
+  return _numOrNull(x.v);
+}
+
+const _TREE_LABELS = [
+  ['plantedSmall',      '# Planted Small'],
+  ['plantedLarge',      '# Planted Large'],
+  ['preservedSmall',    '# Preserved Small'],
+  ['preservedLarge',    '# Preserved Large'],
+  ['preservedSpecial',  '# Preserved Special'],
+  ['preservedHeritage', '# Preserved Heritage'],
+];
+
 function _parseBmpNewRow(sheet, r, row, hdr) {
   const col = (label, nth = 0) => (hdr.get(label) || [])[nth] ?? null;
   const raw = (c) => (c == null ? null : cell(sheet, r, c));
   const opt = (label, nth) => _numOrNull(raw(col(label, nth)));
   const req = (label, nth) => opt(label, nth) ?? 0;
+  const typed = (label) => _typedNumOrNull(sheet, r, col(label));
   // The swale's "15-yr head (ft)" is the occurrence AFTER "Swale L_s (ft)".
   const swaleStart = col('Swale L_s (ft)');
   const swaleHeadCol = (hdr.get('15-yr head (ft)') || [])
@@ -223,7 +244,7 @@ function _parseBmpNewRow(sheet, r, row, hdr) {
       sa:         req('PP SA Aₚ (SF)'),
       dReservoir: req('PP dp (ft)'),
       dSump:      req('PP d_sump (ft)'),
-      ksat:       req('PP Ksat (ft/d)'),
+      ksat:       typed('PP Ksat (ft/d)'),
     };
   } else if (type === 'Bioretention') {
     const saTop = req('SA top (SF)');
@@ -248,7 +269,7 @@ function _parseBmpNewRow(sheet, r, row, hdr) {
       udHeadspace,
       dSump,
       dPond:        req('d_pond (ft)'),
-      ksat:         req('Ksat (ft/d)'),
+      ksat:         typed('Ksat (ft/d)'),
       // No source column on the 81-col template.
       saPondTop:    null,
       overflowElev: null,
@@ -287,16 +308,17 @@ function _parseBmpNewRow(sheet, r, row, hdr) {
       method:          (typeof methodRaw === 'string' && methodRaw.trim() === 'Actual')
                          ? 'Actual' : 'DOEE',
     };
-  } else if (type === 'Planted Trees' || type === 'Preserve Trees') {
-    row.trees = {
-      plantedSmall:      req('# Planted Small'),
-      plantedLarge:      req('# Planted Large'),
-      preservedSmall:    req('# Preserved Small'),
-      preservedLarge:    req('# Preserved Large'),
-      preservedSpecial:  req('# Preserved Special'),
-      preservedHeritage: req('# Preserved Heritage'),
+  } else if (type === 'Wet Swale') {
+    row.wetSwale = {
+      poolVol: req('WS Pool Vol (CF)'),
+      edVol:   req('WS ED Vol (CF)'),
     };
   }
+  // Tree counts: tree rows always; any other row only when it has counts
+  // (the template adds col AN tree credit to every row's Rv).
+  const trees = Object.fromEntries(_TREE_LABELS.map(([k, label]) => [k, req(label)]));
+  const isTreeRow = type === 'Planted Trees' || type === 'Preserve Trees';
+  if (isTreeRow || Object.values(trees).some(n => n > 0)) row.trees = trees;
 }
 
 // Old 66-col schema: fixed positions. New fields get neutral defaults so
@@ -471,7 +493,15 @@ function parseParams(sheet) {
     if (fMax != null && fMin != null && k != null) horton[hsg] = { fMax, fMin, k };
   }
 
-  return { rv, cn, bmpDesign, treeCredits, detention, detentionCn, tr55, horton };
+  // Default Ksat by HSG (PARAMS_Ksat): rows 68-71, A = HSG, B = ft/day.
+  const ksatByHsg = {};
+  for (let r = 68; r <= 71; r++) {
+    const hsg = cell(sheet, r, 1);
+    const k = cell(sheet, r, 2);
+    if (typeof hsg === 'string' && typeof k === 'number') ksatByHsg[hsg.trim()] = k;
+  }
+
+  return { rv, cn, bmpDesign, treeCredits, detention, detentionCn, tr55, horton, ksatByHsg };
 }
 
 /**

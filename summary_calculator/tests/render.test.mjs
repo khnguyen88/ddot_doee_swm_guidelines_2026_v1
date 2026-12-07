@@ -109,10 +109,10 @@ test('renderBmpSheets: one page per BMP with 3-step math', () => {
   assert.ok(pages[0].includes('STEP 3'));
 });
 
-test('renderBmpSheets: Bio page shows [trapezoid] tag + freeboard when geometry provided', () => {
+test('renderBmpSheets: Bio page shows SA_avg pond (DOEE Eq 3.5) + freeboard when geometry provided', () => {
   const bmps = [{
     name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
-    bio: { saBot: 210, saTop: 210, saPondTop: 294,
+    bio: { saBot: 210, saTop: 294,
            dMedia: 2.0, dGravel: 0.5, dPond: 0.5,
            topElev: 100.0, overflowElev: 100.75,
            sidewalkElev: 100.80, curbCutElev: 100.3 },
@@ -120,9 +120,9 @@ test('renderBmpSheets: Bio page shows [trapezoid] tag + freeboard when geometry 
   const cdas = [{ cdaId: 'CDA-1', postIn: 2000 }];
   const params = { bmpDesign: { 'Bioretention / Enhanced': { nMedia: 0.4, nGravel: 0.4, retMultiplier: 1.0 } }, treeCredits: {} };
   const html = renderBmpSheets(sampleProject, bmps, cdas, params)[0];
-  assert.ok(html.includes('trapezoid'), 'should show trapezoid tag');
+  assert.ok(html.includes('SA_avg'), 'pond term uses SA_avg');
   assert.ok(html.includes('FREEBOARD'), 'should show freeboard block');
-  assert.ok(html.includes('126'), 'should show pond_Sv = 126 cf');
+  assert.ok(html.includes('126'), 'should show pond_Sv = (210+294)/2 × 0.5 = 126 cf');
 });
 
 test('renderBmpSheets: Dry Swale page shows channel geometry + wedge + freeboard', () => {
@@ -133,11 +133,13 @@ test('renderBmpSheets: Dry Swale page shows channel geometry + wedge + freeboard
       dMedia: 2.0, dGravel: 0.5, dPond: 1.0,
       length: 100, bottomWidth: 4,
       invUs: 100.0, invDs: 98.0, topUs: 102.0, topDs: 100.0,
-      checkDamHeight: 1.0, checkDamSpacing: 50,
+      checkDamHeight: 1.0, checkDamSpacing: 50, method: 'Actual',
     },
   }];
   const params = { bmpDesign: { 'Dry Swale / —': { nMedia: 0.40, nGravel: 0.40, retMultiplier: 1.0 } }, treeCredits: {} };
   const html = renderBmpSheets(sampleProject, bmps, [], params)[0];
+  // Wedge geometry is shown in "Actual" mode: S = 0.02, H/S = 50 = X → full
+  // triangle 1²/(2·0.02) = 25 sf × w 4 × N_cd 2 = 200 cf
   assert.ok(html.includes('CHANNEL GEOMETRY'));
   assert.ok(html.includes('wedge'));
   assert.ok(html.includes('FREEBOARD'));
@@ -162,7 +164,7 @@ test('renderBmpSheets: Dry Swale page falls back to flat-pond when geometry abse
   assert.ok(!html.includes('FREEBOARD'));
 });
 
-test('renderBmpSheets: Bio page shows [vertical] tag + omits freeboard when geometry absent', () => {
+test('renderBmpSheets: Bio page shows SA_avg pond + omits freeboard when geometry absent', () => {
   const bmps = [{
     name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
     bio: { saBot: 210, saTop: 210, saPondTop: null,
@@ -173,7 +175,7 @@ test('renderBmpSheets: Bio page shows [vertical] tag + omits freeboard when geom
   const params = { bmpDesign: { 'Bioretention / Enhanced': { nMedia: 0.4, nGravel: 0.4, retMultiplier: 1.0 } }, treeCredits: {} };
   const html = renderBmpSheets(sampleProject, bmps, cdas, params)[0];
   assert.ok(!html.includes('FREEBOARD'), 'no freeboard block without elevations');
-  assert.ok(html.includes('vertical'), 'should show vertical tag');
+  assert.ok(html.includes('SA_avg'), 'pond term uses SA_avg');
 });
 
 import { renderMepSheet } from '../src/render.mjs';

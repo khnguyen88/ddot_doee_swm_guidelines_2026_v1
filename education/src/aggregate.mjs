@@ -3,8 +3,8 @@
 // so Rv-applied is computed in exactly one place.
 
 import {
-  ppSizingSv, bioSizingSv, drySwaleSizingSv, rvFromSv,
-  maxBmpCredit, treeRetentionCredit,
+  ppSizingSv, ppRetentionValue, bioSizingSv, drySwaleSizingSv, rvFromSv,
+  maxBmpCredit, treeRetentionCredit, defaultKsat,
   compositeCn, scsRunoffDepth, tr55UnitPeakDischarge, tr55PeakDischargeCfs, tcFinalMin,
   LAND_USE_TO_DETENTION_KEY, SQFT_PER_SQMI, DEFAULT_TC_HR,
   detentionBmpAdjustedQ, detentionBmpAdjustedCn, detentionBmpRequired,
@@ -14,56 +14,98 @@ import {
 const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 
 const DEFAULT_PP_DESIGN  = { nReservoir: 0.40, retMultiplier: 1.0 };
-const DEFAULT_BIO_DESIGN = { nMedia: 0.40, nGravel: 0.40, retMultiplier: 1.0 };
+const DEFAULT_BIO_DESIGN = { nMedia: 0.25, nGravel: 0.40, retMultiplier: 1.0 };
+const DEFAULT_DRY_SWALE_DESIGN = { nMedia: 0.25, nGravel: 0.40, retMultiplier: 0.6 };
+const DEFAULT_WET_SWALE_DESIGN = { retMultiplier: 0.1 };
 
-// Raw storage volume (CF) for a BMP. Trees carry no Sv — only tree Rv credit.
-function _svForBmp(bmp, params) {
+
+function _designFor(bmp, params) {
+  const d = params.bmpDesign || {};
+  const key = `${bmp.type} / ${bmp.subType}`;
+  if (bmp.type === 'Permeable Pavement') return d[key] || DEFAULT_PP_DESIGN;
+  if (bmp.type === 'Bioretention') return d[key] || DEFAULT_BIO_DESIGN;
+  if (bmp.type === 'Dry Swale') return d[key] || DEFAULT_DRY_SWALE_DESIGN;
+  if (bmp.type === 'Wet Swale') return d[key] || DEFAULT_WET_SWALE_DESIGN;
+  return null;
+}
+
+// Ksat used by the template: the typed value, else the HSG default (cols I / AB).
+function _ksatFor(bmp, sub, cdaRows, params) {
+  if (sub && typeof sub.ksat === 'number') return sub.ksat;
+  return defaultKsat({
+    bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId ?? null,
+    cdaRows, ksatTable: params.ksatByHsg,
+  });
+}
+
+// Raw storage volume (CF) for a BMP — template col AO (Sv Total).
+// Trees carry no Sv — only tree Rv credit.
+function _svForBmp(bmp, params, cdaRows = []) {
+  const design = _designFor(bmp, params);
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
-    const design = params.bmpDesign[`Permeable Pavement / ${bmp.subType}`] || DEFAULT_PP_DESIGN;
-    return ppSizingSv(bmp.pp.sa, bmp.pp.dReservoir, design.nReservoir).value;
+    return ppSizingSv({
+      sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir, nReservoir: design.nReservoir,
+      ksat: _ksatFor(bmp, bmp.pp, cdaRows, params),
+    }).value;
   }
   if (bmp.type === 'Bioretention' && bmp.bio) {
-    const design = params.bmpDesign[`Bioretention / ${bmp.subType}`] || DEFAULT_BIO_DESIGN;
-    return bioSizingSv(
-      bmp.bio.saBot, bmp.bio.saTop, bmp.bio.saPondTop,
-      bmp.bio.dMedia, design.nMedia,
-      bmp.bio.dGravel, design.nGravel, bmp.bio.dPond,
-    ).value;
+    const b = bmp.bio;
+    return bioSizingSv({
+      saTop: b.saTop, saBot: b.saBot, dTopsoil: b.dTopsoil, dMedia: b.dMedia,
+      nMedia: design.nMedia, dChoker: b.dChoker, dGravel: b.dGravel,
+      nGravel: design.nGravel, dPond: b.dPond,
+    }).value;
   }
   if (bmp.type === 'Dry Swale' && bmp.swale) {
-    const design = params.bmpDesign[`Dry Swale / ${bmp.subType}`] || DEFAULT_BIO_DESIGN;
+    const s = bmp.swale;
     return drySwaleSizingSv({
-      saBot: bmp.swale.saBot,
-      dMedia: bmp.swale.dMedia, nMedia: design.nMedia,
-      dGravel: bmp.swale.dGravel, nGravel: design.nGravel,
-      dPond: bmp.swale.dPond,
-      length: bmp.swale.length, bottomWidth: bmp.swale.bottomWidth,
-      invUs: bmp.swale.invUs, invDs: bmp.swale.invDs,
-      checkDamHeight: bmp.swale.checkDamHeight,
-      checkDamSpacing: bmp.swale.checkDamSpacing,
+      saTop: s.saTop, saBot: s.saBot, dTopsoil: s.dTopsoil, dMedia: s.dMedia,
+      nMedia: design.nMedia, dChoker: s.dChoker, dGravel: s.dGravel,
+      nGravel: design.nGravel, dPond: s.dPond, method: s.method,
+      length: s.length, bottomWidth: s.bottomWidth, invUs: s.invUs, invDs: s.invDs,
+      checkDamHeight: s.checkDamHeight, checkDamSpacing: s.checkDamSpacing,
     }).value;
+  }
+  if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
+    return (bmp.wetSwale.poolVol || 0) + (bmp.wetSwale.edVol || 0);
   }
   return 0;
 }
 
-function _rvForBmp(bmp, cdas, params) {
-  if ((bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') && bmp.trees) {
-    return treeRetentionCredit(bmp.trees, params.treeCredits).value;
-  }
-  let design;
+// CDA total post area (Area_Summary col D): every CDA row with this id.
+function _cdaPostTotal(cdas, cdaId) {
+  if (!cdaId) return null;
+  const rows = (cdas || []).filter(c => c.cdaId === cdaId);
+  if (!rows.length) return null;
+  return rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0);
+}
+
+// Template cols AO..AS for one BMP row.
+function _bmpOutputs(bmp, cdas, params) {
+  const design = _designFor(bmp, params);
+  const sv = _svForBmp(bmp, params, cdas);
+  const treeRv = bmp.trees ? treeRetentionCredit(bmp.trees, params.treeCredits || {}).value : 0;
+  let structuralRv = 0;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
-    design = params.bmpDesign[`Permeable Pavement / ${bmp.subType}`] || DEFAULT_PP_DESIGN;
-  } else if (bmp.type === 'Bioretention' && bmp.bio) {
-    design = params.bmpDesign[`Bioretention / ${bmp.subType}`] || DEFAULT_BIO_DESIGN;
-  } else if (bmp.type === 'Dry Swale' && bmp.swale) {
-    design = params.bmpDesign[`Dry Swale / ${bmp.subType}`] || DEFAULT_BIO_DESIGN;
-  } else {
-    return 0;
+    structuralRv = ppRetentionValue({
+      subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
+      nReservoir: design.nReservoir, ksat: _ksatFor(bmp, bmp.pp, cdas, params),
+      sv, retMultiplier: design.retMultiplier,
+    }).value;
+  } else if (design) {
+    structuralRv = rvFromSv(sv, design.retMultiplier || 0).value;
   }
-  const sv = _svForBmp(bmp, params);
-  const rv = rvFromSv(sv, design.retMultiplier).value;
-  const cda = cdas.find(c => c.cdaId === bmp.cdaId);
-  return cda ? Math.min(rv, maxBmpCredit(cda.postIn).value) : rv;
+  // AQ: structural Rv + tree credit (tree credit kept even with no multiplier).
+  const rvUncapped = structuralRv + treeRv;
+  // AR/AS: cap at the CDA Max BMP Credit when the CDA has one.
+  const cdaArea = _cdaPostTotal(cdas, bmp.cdaId);
+  const maxCredit = cdaArea == null ? 0 : maxBmpCredit(cdaArea).value;
+  const rvApplied = maxCredit === 0 ? rvUncapped : Math.min(rvUncapped, maxCredit);
+  return { sv, structuralRv, treeRv, rvUncapped, maxCredit, rvApplied };
+}
+
+function _rvForBmp(bmp, cdas, params) {
+  return _bmpOutputs(bmp, cdas, params).rvApplied;
 }
 
 export function rvProvidedPerSda(bmps, cdas, params) {
@@ -77,14 +119,20 @@ export function rvProvidedPerSda(bmps, cdas, params) {
 }
 
 export function rvProvidedPerBmp(bmps, cdas, params) {
-  return bmps.map(bmp => ({
-    name: bmp.name,
-    type: bmp.type,
-    subType: bmp.subType,
-    sdaId: bmp.sdaId,
-    cdaId: bmp.cdaId,
-    rvCf: _rvForBmp(bmp, cdas, params),
-  }));
+  return bmps.map(bmp => {
+    const o = _bmpOutputs(bmp, cdas, params);
+    return {
+      name: bmp.name,
+      type: bmp.type,
+      subType: bmp.subType,
+      sdaId: bmp.sdaId,
+      cdaId: bmp.cdaId,
+      svCf: o.sv,
+      rvUncappedCf: o.rvUncapped,
+      maxCreditCf: o.maxCredit,
+      rvCf: o.rvApplied,
+    };
+  });
 }
 
 // Build SWRv-compliance table rows (SDA + totals) from compliance rows.
@@ -306,7 +354,7 @@ export function detentionBmpRollup(cdaExisting, cdaProposed, bmps, params) {
     const daSf     = postRows.reduce((s, r) => s + (r.areaIn || 0), 0);
     // BMP Sv sums every BMP assigned to this CDA (matching SUMIFS over BMP col AO).
     const cdaBmps  = (bmps || []).filter(b => b.cdaId === cdaId);
-    const bmpSvCf  = cdaBmps.reduce((s, b) => s + _svForBmp(b, params), 0);
+    const bmpSvCf  = cdaBmps.reduce((s, b) => s + _svForBmp(b, params, cdaProposed), 0);
     const bmpName  = cdaBmps.length ? cdaBmps[0].name : '';   // builder uses first MATCH
 
     const stormRows = storms.map(s => {

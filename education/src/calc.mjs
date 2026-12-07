@@ -117,101 +117,231 @@ export function eisaDirectTotalVolumeCf(rows, P) {
 }
 
 // ─── BMP sizing ──────────────────────────────────────────────────────────────
+// Mirrors the BMP sheet of the template (workbook/builders/bmp.py), which in
+// turn follows the official DOEE SWMP-BMP Calc spreadsheet. The DOEE
+// spreadsheet remains the authoritative compliance source.
 
-export function ppSizingSv(sa, dReservoir, nReservoir) {
-  const value = sa * dReservoir * nReservoir;
+// DOEE PP storage term: infiltration during the design storm, tf = 0.083 d.
+export const PP_TF_DAYS = 0.083;
+
+const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+// PP Sv (template col K; DOEE Eq 3.3): Ap·(dp·ηr + Ksat·tf).
+export function ppSizingSv({ sa, dReservoir, nReservoir, ksat = 0 }) {
+  const Ap = _num(sa), dp = _num(dReservoir), nr = _num(nReservoir), k = _num(ksat);
+  const value = Ap * (dp * nr + k * PP_TF_DAYS);
   return {
     value,
     units: 'cf',
     steps: [
-      { expr:   'Sv = SA × d_reservoir × n_reservoir',
-        sub:    `${sa} × ${dReservoir} × ${nReservoir}`,
-        eval:   `${sa * dReservoir} × ${nReservoir}`,
+      { expr:   'Sv = Ap × (dp × ηr + Ksat × tf),  tf = 0.083 d',
+        sub:    `${Ap} × (${dp} × ${nr} + ${k} × ${PP_TF_DAYS})`,
+        eval:   `${Ap} × ${fmt(dp * nr + k * PP_TF_DAYS, 4)}`,
         result: value },
     ],
   };
 }
 
-export function bioSizingSv(saBot, saTop, saPondTop, dMedia, nMedia, dGravel, nGravel, dPond) {
-  const mediaGravelSv = saBot * (dMedia * nMedia + dGravel * nGravel);
-  const useTrapezoid = saPondTop != null && saPondTop > 0;
-  const pondSv = useTrapezoid
-    ? 0.5 * (saTop + saPondTop) * dPond
-    : saBot * dPond;
+// PP drawdown (template col L): td = dp·ηr / Ksat; null when Ksat = 0.
+export function ppDrawdownDays({ dReservoir, nReservoir, ksat }) {
+  const k = _num(ksat);
+  const value = k > 0 ? _num(dReservoir) * _num(nReservoir) / k : null;
+  return {
+    value,
+    units: 'd',
+    steps: [
+      { expr:   'td = dp × ηr / Ksat   (≤ 2 d)',
+        sub:    `${_num(dReservoir)} × ${_num(nReservoir)} / ${k}`,
+        eval:   value == null ? 'Ksat = 0 → no drawdown check' : fmt(value, 3),
+        result: value },
+    ],
+  };
+}
+
+// PP Rv (template col AQ, structural part). Underdrained Enhanced uses the
+// DOEE form Ap·(dsump·ηr + Ksat·tf) + 5·Ap/100; other sub-types Sv × multiplier.
+export function ppRetentionValue({ subType, sa, dSump = 0, nReservoir, ksat = 0, sv, retMultiplier }) {
+  if (subType === 'Underdrained Enhanced') {
+    const Ap = _num(sa), ds = _num(dSump), nr = _num(nReservoir), k = _num(ksat);
+    const value = Ap * (ds * nr + k * PP_TF_DAYS) + 5 * Ap / 100;
+    return {
+      value,
+      units: 'cf',
+      steps: [
+        { expr:   'Rv = Ap × (d_sump × ηr + Ksat × tf) + 5 × Ap / 100',
+          sub:    `${Ap} × (${ds} × ${nr} + ${k} × ${PP_TF_DAYS}) + 5 × ${Ap} / 100`,
+          eval:   `${fmt(Ap * (ds * nr + k * PP_TF_DAYS))} + ${fmt(5 * Ap / 100)}`,
+          result: value },
+      ],
+    };
+  }
+  return rvFromSv(_num(sv), _num(retMultiplier));
+}
+
+// Bio Sv (template col AC; DOEE Eq 3.5):
+//   SAbot·((d_topsoil + d_media)·ηmedia + (d_choker + d_gravel)·ηgravel) + SAavg·d_pond
+//   SAavg = (SAtop + SAbot)/2. A blank SAbot means SAbot = SAtop.
+export function bioSizingSv({ saTop, saBot, dTopsoil = 0, dMedia, nMedia, dChoker = 0, dGravel, nGravel, dPond }) {
+  const top = _num(saTop);
+  const bot = saBot == null ? top : _num(saBot);
+  const saAvg = (top + bot) / 2;
+  const mediaGravelSv = bot * ((_num(dTopsoil) + _num(dMedia)) * _num(nMedia)
+                              + (_num(dChoker) + _num(dGravel)) * _num(nGravel));
+  const pondSv = saAvg * _num(dPond);
   const value = mediaGravelSv + pondSv;
-  const subs = useTrapezoid
-    ? `${saBot}·(${dMedia}·${nMedia} + ${dGravel}·${nGravel}) + ½·(${saTop} + ${saPondTop})·${dPond}`
-    : `${saBot}·(${dMedia}·${nMedia} + ${dGravel}·${nGravel} + ${dPond})`;
   return {
     value,
     units: 'cf',
-    components: { mediaGravelSv, pondSv },
-    pondModel: useTrapezoid ? 'trapezoid' : 'vertical',
+    components: { mediaGravelSv, pondSv, saAvg },
     steps: [{
-      expr: useTrapezoid
-        ? 'Sv = SA_bot·(d_media·n_media + d_gravel·n_gravel) + ½·(SA_top + SA_pond_top)·d_pond'
-        : 'Sv = SA_bot·(d_media·n_media + d_gravel·n_gravel + d_pond)',
-      sub: subs,
+      expr: 'Sv = SA_bot·((d_topsoil + d_media)·η_media + (d_choker + d_gravel)·η_gravel) + SA_avg·d_pond',
+      sub:  `${bot}·((${_num(dTopsoil)} + ${_num(dMedia)})·${_num(nMedia)} + (${_num(dChoker)} + ${_num(dGravel)})·${_num(nGravel)}) + ${fmt(saAvg)}·${_num(dPond)}`,
       eval: `${mediaGravelSv.toFixed(2)} + ${pondSv.toFixed(2)}`,
       result: value,
     }],
   };
 }
 
-export function drySwaleSizingSv({
-  saBot, dMedia, nMedia, dGravel, nGravel, dPond,
-  length, bottomWidth, invUs, invDs,
-  checkDamHeight, checkDamSpacing,
-}) {
-  const mediaGravelSv = saBot * (dMedia * nMedia + dGravel * nGravel);
-  const haveGeom = length > 0 && bottomWidth > 0
-                && invUs != null && invDs != null
-                && checkDamHeight > 0 && checkDamSpacing > 0;
-  let pondSv, pondModel, pondTrace;
-  if (haveGeom) {
-    const slope = Math.max(1e-6, (invUs - invDs) / length);
-    const nDams = Math.max(0, Math.floor(length / checkDamSpacing));
-    const fullWedgeBase = checkDamHeight / slope;
-    const effectiveBase = Math.min(checkDamSpacing, fullWedgeBase);
-    const wedgePerDam = 0.5 * effectiveBase * checkDamHeight * bottomWidth;
-    pondSv = nDams * wedgePerDam;
-    pondModel = 'wedge';
-    pondTrace = { slope, nDams, fullWedgeBase, effectiveBase, wedgePerDam };
-  } else {
-    pondSv = saBot * (dPond || 0);
-    pondModel = 'flat-fallback';
-    pondTrace = null;
+// Check-dam ponding wedge (template col CC). Water is level at the dam crest:
+// depth H at the dam falling to 0 at H/S upstream. If X ≥ H/S the full
+// triangle fits (H²/(2S)); otherwise the next dam truncates it to a
+// trapezoid with area X·(H − S·X/2). Volume = N_cd · w · area.
+// value = null when any input is missing or S = 0 (template returns "").
+export function checkDamWedgeSv({ nDams, bottomWidth, checkDamHeight, checkDamSpacing, slope }) {
+  const ok = [nDams, bottomWidth, checkDamHeight, checkDamSpacing, slope]
+    .every(v => typeof v === 'number' && Number.isFinite(v)) && slope !== 0;
+  if (!ok) {
+    return { value: null, truncated: null, units: 'cf',
+             steps: [{ expr: 'Wedge Sv — geometry incomplete', sub: '', eval: '', result: null }] };
   }
-  const value = mediaGravelSv + pondSv;
+  const H = checkDamHeight, X = checkDamSpacing, S = slope, w = bottomWidth, N = nDams;
+  const fullBase = H / S;
+  const truncated = !(X >= fullBase);
+  const area = truncated ? X * (H - S * X / 2) : H * H / (2 * S);
+  const value = N * w * area;
+  return {
+    value,
+    truncated,
+    units: 'cf',
+    steps: [{
+      expr: truncated
+        ? 'Sv_wedge = N_cd · w · X·(H − S·X/2)   [X < H/S: truncated wedge]'
+        : 'Sv_wedge = N_cd · w · H²/(2S)   [X ≥ H/S: full wedge]',
+      sub: truncated
+        ? `${N} · ${w} · ${X}·(${H} − ${fmt(S, 4)}·${X}/2)`
+        : `${N} · ${w} · ${H}²/(2·${fmt(S, 4)})`,
+      eval: `${N} · ${w} · ${fmt(area, 3)}`,
+      result: value,
+    }],
+  };
+}
+
+// Dry swale Sv (template cols AC, CB, CC, AO).
+//   DOEE (default, Eq 3.23): media/gravel + SAavg·d_pond.
+//   Actual: media/gravel + check-dam wedge (user-approved deviation; the
+//   template adds CC − CB to AO). Incomplete wedge geometry → DOEE value.
+export function drySwaleSizingSv({
+  saTop, saBot, dTopsoil = 0, dMedia, nMedia, dChoker = 0, dGravel, nGravel, dPond,
+  method = 'DOEE', length, bottomWidth, invUs, invDs, checkDamHeight, checkDamSpacing,
+}) {
+  const bio = bioSizingSv({ saTop, saBot, dTopsoil, dMedia, nMedia, dChoker, dGravel, nGravel, dPond });
+  const mediaGravelSv = bio.components.mediaGravelSv;
+  const pondDoee = bio.components.pondSv;
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const slope = (isNum(length) && isNum(invUs) && isNum(invDs) && length !== 0)
+    ? (invUs - invDs) / length : null;
+  const nDams = (isNum(length) && isNum(checkDamSpacing) && checkDamSpacing !== 0)
+    ? Math.floor(length / checkDamSpacing) : null;
+  const wedge = checkDamWedgeSv({ nDams, bottomWidth, checkDamHeight, checkDamSpacing, slope });
+  const pondWedge = wedge.value;
+  const warnings = [];
+  let pondModel = 'doee';
+  let value = mediaGravelSv + pondDoee;
+  if (method === 'Actual') {
+    if (pondWedge == null) {
+      warnings.push('wedge geometry incomplete; DOEE ponding used');
+    } else {
+      pondModel = 'wedge';
+      value = mediaGravelSv + pondWedge;
+    }
+  }
+  const pondTrace = pondWedge == null ? null : {
+    slope, nDams, fullWedgeBase: checkDamHeight / slope,
+    effectiveBase: Math.min(checkDamSpacing, checkDamHeight / slope),
+    truncated: wedge.truncated,
+  };
   return {
     value,
     units: 'cf',
-    components: { mediaGravelSv, pondSv },
+    method: method === 'Actual' ? 'Actual' : 'DOEE',
+    components: { mediaGravelSv, pondDoee, pondWedge, saAvg: bio.components.saAvg },
     pondModel,
     pondTrace,
-    steps: [{
-      expr: haveGeom
-        ? 'Sv = SA_bot·(d_media·n_media + d_gravel·n_gravel) + N_cd · ½·min(X_cd, H_cd/S)·H_cd·w_s'
-        : 'Sv = SA_bot·(d_media·n_media + d_gravel·n_gravel + d_pond)',
-      sub: haveGeom
-        ? `${saBot}·(${dMedia}·${nMedia} + ${dGravel}·${nGravel}) + ${pondTrace.nDams}·½·${pondTrace.effectiveBase}·${checkDamHeight}·${bottomWidth}`
-        : `${saBot}·(${dMedia}·${nMedia} + ${dGravel}·${nGravel} + ${dPond})`,
-      eval: `${mediaGravelSv.toFixed(2)} + ${pondSv.toFixed(2)}`,
-      result: value,
-    }],
+    warnings,
+    steps: [
+      ...bio.steps.map(s => ({ ...s, expr: s.expr + '   [DOEE Eq 3.23]' })),
+      ...(pondWedge == null ? [] : wedge.steps),
+      { expr: pondModel === 'wedge'
+          ? 'Sv = media/gravel + Sv_wedge   [Actual]'
+          : 'Sv = media/gravel + SA_avg·d_pond   [DOEE]',
+        sub:  `${mediaGravelSv.toFixed(2)} + ${(pondModel === 'wedge' ? pondWedge : pondDoee).toFixed(2)}`,
+        eval: `${value.toFixed(2)}`,
+        result: value },
+    ],
   };
 }
 
-export function bioFreeboardFt({ topElev, dPond, overflowElev, sidewalkElev, curbCutElev }) {
-  if (topElev == null || dPond == null) return null;
+// Bio freeboard (template col BD):
+//   MIN(sidewalk, curb-cut) − (surface elev + d_pond + 15-yr head)
+// Blank head = 0. Returns null when the surface elevation is blank or no
+// containment elevation is given (the template yields a 9E9 sentinel there).
+// overflowElev only exists on old-schema workbooks; it joins the MIN when set.
+export function bioFreeboardFt({ topElev, dPond, head15, overflowElev, sidewalkElev, curbCutElev }) {
+  if (topElev == null) return null;
   const containments = [overflowElev, sidewalkElev, curbCutElev].filter(e => e != null);
   if (!containments.length) return null;
-  return Math.min(...containments) - (topElev + dPond);
+  return Math.min(...containments) - (topElev + _num(dPond) + _num(head15));
 }
 
-export function drySwaleFreeboardFt({ invUs, invDs, topUs, topDs, checkDamHeight }) {
-  if (invUs == null || invDs == null || topUs == null || topDs == null || !checkDamHeight) return null;
-  return Math.min(topUs - (invUs + checkDamHeight), topDs - (invDs + checkDamHeight));
+// Dry swale freeboard (template col BZ), evaluated per end:
+//   US: MIN(top-bank, top-grade, curb-cut, sidewalk US) − (inv_US + H_cd + head)
+//   DS: likewise with the DS tops and inv_DS.
+// Blank tops are ignored; an end with no tops is ignored; neither → null.
+// Blank inverts / H_cd / head count as 0, as in the Excel formula.
+export function drySwaleFreeboardFt({
+  invUs, invDs, checkDamHeight, head15,
+  topBankUs, topBankDs, topUs, topDs, curbCutUs, curbCutDs, sidewalkUs, sidewalkDs,
+}) {
+  const end = (tops, inv) => {
+    const t = tops.filter(v => v != null);
+    if (!t.length) return null;
+    return Math.min(...t) - (_num(inv) + _num(checkDamHeight) + _num(head15));
+  };
+  const us = end([topBankUs, topUs, curbCutUs, sidewalkUs], invUs);
+  const ds = end([topBankDs, topDs, curbCutDs, sidewalkDs], invDs);
+  const ends = [us, ds].filter(v => v != null);
+  return ends.length ? Math.min(...ends) : null;
+}
+
+// Default Ksat (template PP col I / Bio col AB): for PP Enhanced /
+// Underdrained Enhanced and Bio Enhanced / Enhanced w/ Underdrain, the
+// PARAMS_Ksat value of the most restrictive HSG (D > C > B > A) with area in
+// the BMP's CDA on CDA_Proposed; no HSG or any other sub-type → 0.
+const KSAT_SUBTYPES = {
+  'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
+  'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
+};
+export function defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable }) {
+  if (!(KSAT_SUBTYPES[bmpType] || []).includes(subType)) return 0;
+  const areaByHsg = { A: 0, B: 0, C: 0, D: 0 };
+  for (const r of cdaRows || []) {
+    if (cdaId !== undefined && r.cdaId !== cdaId) continue;
+    if (!(r.hsg in areaByHsg)) continue;
+    areaByHsg[r.hsg] += _num(r.postIn ?? r.areaIn);
+  }
+  const hsg = ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0);
+  if (!hsg) return 0;
+  return _num(ksatTable?.[hsg]);
 }
 
 export function rvFromSv(sv, retMultiplier) {

@@ -5,7 +5,7 @@
 
 import { renderOverview, renderWhy, renderFormula, renderWorked } from './narrative.mjs';
 import {
-  ppSizingSv, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
+  ppSizingSv, ppRetentionValue, defaultKsat, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt,
   eisaDirectRunoffDepth, HORTON_INFIL_LOSS_B, HORTON_INFIL_LOSS_C,
   tr55RunoffDepth, CN as CN_TABLE,
@@ -393,8 +393,12 @@ export function renderBmpCatalogPage(project, bmps) {
   });
 }
 
+// CDA total post area (Area_Summary col D) — every CDA row with this id.
+// `rows` feeds the default-Ksat HSG lookup.
 function _cdaFor(bmp, cdas) {
-  return cdas.find(c => c.cdaId === bmp.cdaId);
+  const rows = (cdas || []).filter(c => c.cdaId === bmp.cdaId);
+  if (!bmp.cdaId || !rows.length) return null;
+  return { cdaId: bmp.cdaId, postIn: rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0), rows };
 }
 
 export function renderPpSizingPage(project, bmps, cdas, params) {
@@ -413,10 +417,16 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
   const traces = ppBmps.map(bmp => {
     const design = params.bmpDesign[`Permeable Pavement / ${bmp.subType}`]
       || { nReservoir: 0.40, retMultiplier: 1.0 };
-    const svTrace = ppSizingSv(bmp.pp.sa, bmp.pp.dReservoir, design.nReservoir);
-    const rvTrace = rvFromSv(svTrace.value, design.retMultiplier);
     const cda = _cdaFor(bmp, cdas);
-    const cap = cda ? maxBmpCredit(cda.postIn).value : Infinity;
+    const ksat = typeof bmp.pp.ksat === 'number' ? bmp.pp.ksat : defaultKsat({
+      bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
+      cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
+    });
+    const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
+      nReservoir: design.nReservoir, ksat });
+    const rvTrace = ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
+      nReservoir: design.nReservoir, ksat, sv: svTrace.value, retMultiplier: design.retMultiplier });
+    const cap = cda && cda.postIn > 0 ? maxBmpCredit(cda.postIn).value : Infinity;
     const applied = Math.min(rvTrace.value, cap);
     return renderBlock(`${bmp.name} (${bmp.subType})`, renderKvTable([
       ['SA (sf)',             fmtN(bmp.pp.sa)],
@@ -456,27 +466,30 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
   `);
   const traces = bioBmps.map(bmp => {
     const design = params.bmpDesign[`${bmp.type} / ${bmp.subType}`]
-      || { nMedia: 0.40, nGravel: 0.40, retMultiplier: 1.0 };
-    const svTrace = bioSizingSv(
-      bmp.bio.saBot, bmp.bio.saTop, bmp.bio.saPondTop,
-      bmp.bio.dMedia, design.nMedia,
-      bmp.bio.dGravel, design.nGravel, bmp.bio.dPond,
-    );
+      || { nMedia: 0.25, nGravel: 0.40, retMultiplier: 1.0 };
+    const svTrace = bioSizingSv({
+      saTop: bmp.bio.saTop, saBot: bmp.bio.saBot,
+      dTopsoil: bmp.bio.dTopsoil, dMedia: bmp.bio.dMedia, nMedia: design.nMedia,
+      dChoker: bmp.bio.dChoker, dGravel: bmp.bio.dGravel, nGravel: design.nGravel,
+      dPond: bmp.bio.dPond,
+    });
     const rvTrace = rvFromSv(svTrace.value, design.retMultiplier);
     const cda = _cdaFor(bmp, cdas);
-    const cap = cda ? maxBmpCredit(cda.postIn).value : Infinity;
+    const cap = cda && cda.postIn > 0 ? maxBmpCredit(cda.postIn).value : Infinity;
     const applied = Math.min(rvTrace.value, cap);
-    const mediaSv  = bmp.bio.saBot * bmp.bio.dMedia  * design.nMedia;
-    const gravelSv = bmp.bio.saBot * bmp.bio.dGravel * design.nGravel;
+    const dMediaTot  = (bmp.bio.dTopsoil || 0) + (bmp.bio.dMedia || 0);
+    const dGravelTot = (bmp.bio.dChoker || 0) + (bmp.bio.dGravel || 0);
+    const mediaSv  = bmp.bio.saBot * dMediaTot  * design.nMedia;
+    const gravelSv = bmp.bio.saBot * dGravelTot * design.nGravel;
     const arith = renderArithmeticTrace([
-      { label: `${bmp.name} — media_Sv`,  formula: 'SA_bot × d_media × n_media',  substitution: `${bmp.bio.saBot} × ${bmp.bio.dMedia} × ${design.nMedia}`, result: `${fmtN(mediaSv, 0)} cf` },
-      { label: `${bmp.name} — gravel_Sv`, formula: 'SA_bot × d_gravel × n_gravel', substitution: `${bmp.bio.saBot} × ${bmp.bio.dGravel} × ${design.nGravel}`, result: `${fmtN(gravelSv, 0)} cf` },
-      { label: `${bmp.name} — pond_Sv [${svTrace.pondModel}]`, formula: svTrace.pondModel === 'trapezoid' ? '½ × (SA_top + SA_pond_top) × d_pond' : 'SA_bot × d_pond', substitution: svTrace.pondModel === 'trapezoid' ? `½ × (${bmp.bio.saTop} + ${bmp.bio.saPondTop}) × ${bmp.bio.dPond}` : `${bmp.bio.saBot} × ${bmp.bio.dPond}`, result: `${fmtN(svTrace.components.pondSv, 0)} cf` },
+      { label: `${bmp.name} — media_Sv`,  formula: 'SA_bot × (d_topsoil + d_media) × n_media',  substitution: `${bmp.bio.saBot} × ${dMediaTot} × ${design.nMedia}`, result: `${fmtN(mediaSv, 0)} cf` },
+      { label: `${bmp.name} — gravel_Sv`, formula: 'SA_bot × (d_choker + d_gravel) × n_gravel', substitution: `${bmp.bio.saBot} × ${dGravelTot} × ${design.nGravel}`, result: `${fmtN(gravelSv, 0)} cf` },
+      { label: `${bmp.name} — pond_Sv`, formula: 'SA_avg × d_pond', substitution: `${fmtN(svTrace.components.saAvg)} × ${bmp.bio.dPond}`, result: `${fmtN(svTrace.components.pondSv, 0)} cf` },
       { label: `${bmp.name} — Sv_total`, formula: 'media_Sv + gravel_Sv + pond_Sv', substitution: `${fmtN(mediaSv, 0)} + ${fmtN(gravelSv, 0)} + ${fmtN(svTrace.components.pondSv, 0)}`, result: `${fmtN(svTrace.value, 0)} cf` },
       { label: `${bmp.name} — Rv_applied`, formula: 'min(Rv, CDA_area × 1.7 / 12)', substitution: cda ? `min(${fmtN(rvTrace.value, 0)}, ${fmtN(cap, 0)})` : `${fmtN(rvTrace.value, 0)} (no CDA cap)`, result: `${fmtN(applied, 0)} cf` },
     ]);
     const fb = bioFreeboardFt({
-      topElev: bmp.bio.topElev, dPond: bmp.bio.dPond,
+      topElev: bmp.bio.topElev, dPond: bmp.bio.dPond, head15: bmp.bio.head15,
       overflowElev: bmp.bio.overflowElev,
       sidewalkElev: bmp.bio.sidewalkElev,
       curbCutElev: bmp.bio.curbCutElev,
@@ -513,12 +526,12 @@ export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
   `);
   const traces = swaleBmps.map(bmp => {
     const design = params.bmpDesign[`Dry Swale / ${bmp.subType}`]
-      || { nMedia: 0.40, nGravel: 0.40, retMultiplier: 1.0 };
+      || { nMedia: 0.25, nGravel: 0.40, retMultiplier: 0.6 };
     const svTrace = drySwaleSizingSv({
-      saBot: bmp.swale.saBot,
-      dMedia: bmp.swale.dMedia, nMedia: design.nMedia,
-      dGravel: bmp.swale.dGravel, nGravel: design.nGravel,
-      dPond: bmp.swale.dPond,
+      saTop: bmp.swale.saTop, saBot: bmp.swale.saBot,
+      dTopsoil: bmp.swale.dTopsoil, dMedia: bmp.swale.dMedia, nMedia: design.nMedia,
+      dChoker: bmp.swale.dChoker, dGravel: bmp.swale.dGravel, nGravel: design.nGravel,
+      dPond: bmp.swale.dPond, method: bmp.swale.method,
       length: bmp.swale.length, bottomWidth: bmp.swale.bottomWidth,
       invUs: bmp.swale.invUs, invDs: bmp.swale.invDs,
       checkDamHeight: bmp.swale.checkDamHeight,
@@ -526,8 +539,9 @@ export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
     });
     const rvTrace = rvFromSv(svTrace.value, design.retMultiplier);
     const cda = _cdaFor(bmp, cdas);
-    const cap = cda ? maxBmpCredit(cda.postIn).value : Infinity;
+    const cap = cda && cda.postIn > 0 ? maxBmpCredit(cda.postIn).value : Infinity;
     const applied = Math.min(rvTrace.value, cap);
+    const pondSv = svTrace.pondModel === 'wedge' ? svTrace.components.pondWedge : svTrace.components.pondDoee;
     const steps = [];
     if (svTrace.pondModel === 'wedge') {
       const t = svTrace.pondTrace;
@@ -535,23 +549,24 @@ export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
         { label: `${bmp.name} — Longitudinal slope`, formula: 'S = (inv_US − inv_DS) / L_s', substitution: `(${bmp.swale.invUs} − ${bmp.swale.invDs}) / ${bmp.swale.length}`, result: `${t.slope.toFixed(4)} ft/ft` },
         { label: `${bmp.name} — Dam count`, formula: 'N_cd = floor(L_s / X_cd)', substitution: `floor(${bmp.swale.length} / ${bmp.swale.checkDamSpacing})`, result: `${t.nDams} dams` },
         { label: `${bmp.name} — Full wedge upstream length`, formula: 'H_cd / S', substitution: `${bmp.swale.checkDamHeight} / ${t.slope.toFixed(4)}`, result: `${t.fullWedgeBase.toFixed(1)} ft` },
-        { label: `${bmp.name} — Effective base per dam`, formula: 'min(X_cd, H_cd/S)', substitution: `min(${bmp.swale.checkDamSpacing}, ${t.fullWedgeBase.toFixed(1)})`, result: `${t.effectiveBase.toFixed(1)} ft` },
-        { label: `${bmp.name} — Wedge Sv per dam`, formula: '½ × base × H_cd × w_s', substitution: `½ × ${t.effectiveBase.toFixed(1)} × ${bmp.swale.checkDamHeight} × ${bmp.swale.bottomWidth}`, result: `${t.wedgePerDam.toFixed(0)} cf` },
-        { label: `${bmp.name} — Total pond Sv`, formula: 'N_cd × wedge Sv per dam', substitution: `${t.nDams} × ${t.wedgePerDam.toFixed(0)}`, result: `${fmtN(svTrace.components.pondSv, 0)} cf` },
+        { label: `${bmp.name} — Total pond Sv (wedge)`, formula: t.truncated ? 'N_cd × w_s × X·(H − S·X/2)' : 'N_cd × w_s × H²/(2S)', substitution: `${t.nDams} × ${bmp.swale.bottomWidth} × …`, result: `${fmtN(pondSv, 0)} cf` },
       );
     } else {
-      steps.push({ label: `${bmp.name} — Pond Sv (flat fallback)`, formula: 'SA_bot × d_pond', substitution: `${bmp.swale.saBot} × ${bmp.swale.dPond}`, result: `${fmtN(svTrace.components.pondSv, 0)} cf` });
+      steps.push({ label: `${bmp.name} — Pond Sv (DOEE)`, formula: 'SA_avg × d_pond', substitution: `${fmtN(svTrace.components.saAvg)} × ${bmp.swale.dPond}`, result: `${fmtN(pondSv, 0)} cf` });
     }
     steps.push(
-      { label: `${bmp.name} — Media + Gravel subsurface Sv`, formula: 'SA_bot × (d_media·n_media + d_gravel·n_gravel)', substitution: `${bmp.swale.saBot} × (${bmp.swale.dMedia}·${design.nMedia} + ${bmp.swale.dGravel}·${design.nGravel})`, result: `${fmtN(svTrace.components.mediaGravelSv, 0)} cf` },
-      { label: `${bmp.name} — Sv total`, formula: 'media_gravel_Sv + pond_Sv', substitution: `${fmtN(svTrace.components.mediaGravelSv, 0)} + ${fmtN(svTrace.components.pondSv, 0)}`, result: `${fmtN(svTrace.value, 0)} cf` },
+      { label: `${bmp.name} — Media + Gravel subsurface Sv`, formula: 'SA_bot × ((d_topsoil + d_media)·n_media + (d_choker + d_gravel)·n_gravel)', substitution: `${bmp.swale.saBot} × ((${bmp.swale.dTopsoil || 0} + ${bmp.swale.dMedia})·${design.nMedia} + (${bmp.swale.dChoker || 0} + ${bmp.swale.dGravel})·${design.nGravel})`, result: `${fmtN(svTrace.components.mediaGravelSv, 0)} cf` },
+      { label: `${bmp.name} — Sv total`, formula: 'media_gravel_Sv + pond_Sv', substitution: `${fmtN(svTrace.components.mediaGravelSv, 0)} + ${fmtN(pondSv, 0)}`, result: `${fmtN(svTrace.value, 0)} cf` },
       { label: `${bmp.name} — Rv_applied`, formula: 'min(Rv, CDA_area × 1.7 / 12)', substitution: cda ? `min(${fmtN(rvTrace.value, 0)}, ${fmtN(cap, 0)})` : `${fmtN(rvTrace.value, 0)} (no CDA cap)`, result: `${fmtN(applied, 0)} cf` },
     );
     const arith = renderArithmeticTrace(steps);
     const fb = drySwaleFreeboardFt({
       invUs: bmp.swale.invUs, invDs: bmp.swale.invDs,
+      checkDamHeight: bmp.swale.checkDamHeight, head15: bmp.swale.head15,
+      topBankUs: bmp.swale.topBankUs, topBankDs: bmp.swale.topBankDs,
       topUs: bmp.swale.topUs, topDs: bmp.swale.topDs,
-      checkDamHeight: bmp.swale.checkDamHeight,
+      curbCutUs: bmp.swale.curbCutUs, curbCutDs: bmp.swale.curbCutDs,
+      sidewalkUs: bmp.swale.sidewalkUs, sidewalkDs: bmp.swale.sidewalkDs,
     });
     const freeboardLine = fb == null ? '' :
       `<div class="cs-formula-line" style="margin-top:4px;"><b>Freeboard (DDOT §33.14.5.5 min 6″): ${fb.toFixed(2)} ft (${(fb*12).toFixed(1)}″) ${fb >= 0.5 ? '✓' : '✗'}</b></div>`;

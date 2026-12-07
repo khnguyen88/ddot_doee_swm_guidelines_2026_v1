@@ -77,3 +77,15 @@ test('parse (old schema): Minnesota Ave fixture keeps fixed-position reads', asy
   assert.equal(byName['BMP-05-S'].swale.length, 100);
   assert.equal(byName['BMP-05-S'].swale.method, 'DOEE');
 });
+
+test('parse (81-col): Ksat is null unless typed; PARAMS_Ksat exposed', async () => {
+  const wb = await load(rootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx'));
+  let { bmps, params } = parseWorkbook(wb);
+  const byName = (n) => bmps.find(b => b.name === n);
+  assert.equal(byName('BMP-03-A').pp.ksat, null, 'formula Ksat → null (template default applies)');
+  assert.equal(byName('BMP-02-A').bio.ksat, null);
+  assert.deepEqual(params.ksatByHsg, { A: 4.8, B: 1.0, C: 0.2, D: 0.06 });
+  wb.Sheets['BMP']['I8'] = { t: 'n', v: 0 };   // BMP-03-A PP Ksat typed 0 (liner)
+  ({ bmps } = parseWorkbook(wb));
+  assert.equal(byName('BMP-03-A').pp.ksat, 0);
+});
