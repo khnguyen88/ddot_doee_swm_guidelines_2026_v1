@@ -146,12 +146,19 @@ function parseCdaSheet(sheet) {
 
 // Build a compatibility merged array for downstream consumers that still use
 // the old preIn/preOut/postIn/postOut field names.  SDA_Existing = pre,
-// SDA_Proposed = post.  Rows are keyed by (sdaId, landUse); missing counterpart
-// rows contribute zero area.
+// SDA_Proposed = post.  Rows are keyed by (sdaId, landUse); rows sharing a key
+// are summed (as the template's SUMIFS would); missing counterpart rows
+// contribute zero area.
 function _mergeSdaCompat(existing, proposed) {
   const map = new Map();
   for (const row of existing) {
     const key = `${row.sdaId}|${row.landUse}`;
+    if (map.has(key)) {
+      const entry = map.get(key);
+      entry.preIn  += row.areaIn  || 0;
+      entry.preOut += row.areaOut || 0;
+      continue;
+    }
     map.set(key, {
       sdaId:   row.sdaId,
       inProw:  row.inProw,
@@ -167,8 +174,8 @@ function _mergeSdaCompat(existing, proposed) {
     const key = `${row.sdaId}|${row.landUse}`;
     if (map.has(key)) {
       const entry = map.get(key);
-      entry.postIn  = row.areaIn  || 0;
-      entry.postOut = row.areaOut || 0;
+      entry.postIn  += row.areaIn  || 0;
+      entry.postOut += row.areaOut || 0;
       // prefer proposed inProw/hsg if existing was blank
       if (entry.inProw == null) entry.inProw = row.inProw;
       if (entry.hsg === 'D' && row.hsg) entry.hsg = row.hsg;
@@ -193,6 +200,12 @@ function _mergeCdaCompat(existing, proposed) {
   const map = new Map();
   for (const row of existing) {
     const key = `${row.cdaId}|${row.landUse}`;
+    if (map.has(key)) {
+      const entry = map.get(key);
+      entry.preIn  += row.areaIn  || 0;
+      entry.preOut += row.areaOut || 0;
+      continue;
+    }
     map.set(key, {
       cdaId:   row.cdaId,
       sdaId:   row.sdaId,
@@ -208,8 +221,8 @@ function _mergeCdaCompat(existing, proposed) {
     const key = `${row.cdaId}|${row.landUse}`;
     if (map.has(key)) {
       const entry = map.get(key);
-      entry.postIn  = row.areaIn  || 0;
-      entry.postOut = row.areaOut || 0;
+      entry.postIn  += row.areaIn  || 0;
+      entry.postOut += row.areaOut || 0;
       if (entry.sdaId == null) entry.sdaId = row.sdaId;
       if (entry.hsg === 'D' && row.hsg) entry.hsg = row.hsg;
     } else {

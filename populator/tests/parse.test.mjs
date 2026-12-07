@@ -119,3 +119,26 @@ test('parse (81-col): cleared Ksat cell (stub / empty string, no formula) → 0;
   const stubs = parseWorkbook(XLSX.read(new Uint8Array(bytes), { type: 'array', sheetStubs: true }));
   assert.deepEqual(stubs, plain, 'sheetStubs read leaves every field unchanged');
 });
+
+test('parse: duplicate CDA / SDA rows are summed in the merged cdas / sdas, not overwritten', async () => {
+  const wb = await load(rootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx'));
+  const dup = (sheetName) => {
+    const sh = wb.Sheets[sheetName];
+    let last = 4;
+    while (sh[`A${last + 1}`] && sh[`A${last + 1}`].v != null) last++;
+    for (const col of ['A', 'B', 'C', 'D', 'E', 'F']) {
+      if (sh[`${col}4`]) sh[`${col}${last + 1}`] = { ...sh[`${col}4`] };
+    }
+  };
+  for (const n of ['CDA_Existing', 'CDA_Proposed', 'SDA_Existing', 'SDA_Proposed']) dup(n);
+  const p = parseWorkbook(wb);
+  const sum = (rows, key, id, f) => rows.filter(r => r[key] === id).reduce((s, r) => s + (r[f] || 0), 0);
+  for (const id of new Set(p.cdaProposed.map(r => r.cdaId))) {
+    assert.equal(sum(p.cdas, 'cdaId', id, 'postIn'), sum(p.cdaProposed, 'cdaId', id, 'areaIn'), id);
+    assert.equal(sum(p.cdas, 'cdaId', id, 'preIn'), sum(p.cdaExisting, 'cdaId', id, 'areaIn'), id);
+  }
+  for (const id of new Set(p.sdaProposed.map(r => r.sdaId))) {
+    assert.equal(sum(p.sdas, 'sdaId', id, 'postIn'), sum(p.sdaProposed, 'sdaId', id, 'areaIn'), id);
+    assert.equal(sum(p.sdas, 'sdaId', id, 'preIn'), sum(p.sdaExisting, 'sdaId', id, 'areaIn'), id);
+  }
+});

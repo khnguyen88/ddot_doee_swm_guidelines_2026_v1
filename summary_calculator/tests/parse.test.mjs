@@ -354,3 +354,29 @@ test('all three apps read the user template with sheetStubs: true (cleared Ksat 
     for (const r of reads) assert.ok(r.includes('sheetStubs: true'), `${app}: ${r}`);
   }
 });
+
+test('parse: duplicate CDA / SDA rows (same id + land use + HSG) are summed, not overwritten', async () => {
+  const bytes = await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx'));
+  const twb = XLSX.read(new Uint8Array(bytes), { type: 'array', sheetStubs: true });
+  const dup = (sheetName) => {
+    const sh = twb.Sheets[sheetName];
+    let last = 4;
+    while (sh[`A${last + 1}`] && sh[`A${last + 1}`].v != null && sh[`A${last + 1}`].t !== 'z') last++;
+    for (const col of ['A', 'B', 'C', 'D', 'E', 'F']) {
+      if (sh[`${col}4`]) sh[`${col}${last + 1}`] = { ...sh[`${col}4`] };
+    }
+  };
+  for (const n of ['CDA_Existing', 'CDA_Proposed', 'SDA_Existing', 'SDA_Proposed']) dup(n);
+  const p = parseWorkbook(twb);
+  const sum = (rows, key, id, f) => rows.filter(r => r[key] === id).reduce((s, r) => s + (r[f] || 0), 0);
+  const cdaId = p.cdaProposed[0].cdaId;
+  assert.equal(p.cdaProposed.filter(r => r.cdaId === cdaId && r.landUse === p.cdaProposed[0].landUse
+    && r.hsg === p.cdaProposed[0].hsg).length >= 2, true, 'fixture has the duplicate');
+  // Area_Summary col D (CDA total post) = SUMIFS over every CDA_Proposed row
+  assert.equal(sum(p.cdas, 'cdaId', cdaId, 'postIn'), sum(p.cdaProposed, 'cdaId', cdaId, 'areaIn'));
+  assert.equal(sum(p.cdas, 'cdaId', cdaId, 'preIn'), sum(p.cdaExisting, 'cdaId', cdaId, 'areaIn'));
+  assert.equal(sum(p.cdas, 'cdaId', cdaId, 'postOut'), sum(p.cdaProposed, 'cdaId', cdaId, 'areaOut'));
+  const sdaId = p.sdaProposed[0].sdaId;
+  assert.equal(sum(p.sdas, 'sdaId', sdaId, 'postIn'), sum(p.sdaProposed, 'sdaId', sdaId, 'areaIn'));
+  assert.equal(sum(p.sdas, 'sdaId', sdaId, 'preIn'), sum(p.sdaExisting, 'sdaId', sdaId, 'areaIn'));
+});

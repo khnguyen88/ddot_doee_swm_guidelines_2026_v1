@@ -543,15 +543,20 @@ function parseParams(sheet) {
  */
 // Merge the Existing + Proposed arrays into the pre-split {preIn, preOut,
 // postIn, postOut} shape so downstream consumers (render.mjs, ui.mjs, calc)
-// don't need rewiring for the schema change.
+// don't need rewiring for the schema change. Rows sharing a key are summed,
+// as the template's SUMIFS (Area_Summary) would.
 function _mergeSdaCompat(existing, proposed) {
   const key = (r) => `${r.sdaId}|${r.landUse}|${r.hsg || ''}`;
   const byKey = new Map();
   for (const r of existing) {
-    byKey.set(key(r), {
+    const k = key(r);
+    const row = byKey.get(k) || {
       sdaId: r.sdaId, inProw: r.inProw, landUse: r.landUse, hsg: r.hsg,
-      preIn: r.areaIn || 0, preOut: r.areaOut || 0, postIn: 0, postOut: 0,
-    });
+      preIn: 0, preOut: 0, postIn: 0, postOut: 0,
+    };
+    row.preIn += r.areaIn || 0;
+    row.preOut += r.areaOut || 0;
+    byKey.set(k, row);
   }
   for (const r of proposed) {
     const k = key(r);
@@ -559,8 +564,8 @@ function _mergeSdaCompat(existing, proposed) {
       sdaId: r.sdaId, inProw: r.inProw, landUse: r.landUse, hsg: r.hsg,
       preIn: 0, preOut: 0, postIn: 0, postOut: 0,
     };
-    row.postIn = r.areaIn || 0;
-    row.postOut = r.areaOut || 0;
+    row.postIn += r.areaIn || 0;
+    row.postOut += r.areaOut || 0;
     byKey.set(k, row);
   }
   return [...byKey.values()];
@@ -570,10 +575,14 @@ function _mergeCdaCompat(existing, proposed) {
   const key = (r) => `${r.cdaId}|${r.landUse}|${r.hsg || ''}`;
   const byKey = new Map();
   for (const r of existing) {
-    byKey.set(key(r), {
+    const k = key(r);
+    const row = byKey.get(k) || {
       cdaId: r.cdaId, sdaId: r.sdaId, landUse: r.landUse, hsg: r.hsg,
-      preIn: r.areaIn || 0, preOut: r.areaOut || 0, postIn: 0, postOut: 0,
-    });
+      preIn: 0, preOut: 0, postIn: 0, postOut: 0,
+    };
+    row.preIn += r.areaIn || 0;
+    row.preOut += r.areaOut || 0;
+    byKey.set(k, row);
   }
   for (const r of proposed) {
     const k = key(r);
@@ -581,8 +590,8 @@ function _mergeCdaCompat(existing, proposed) {
       cdaId: r.cdaId, sdaId: r.sdaId, landUse: r.landUse, hsg: r.hsg,
       preIn: 0, preOut: 0, postIn: 0, postOut: 0,
     };
-    row.postIn = r.areaIn || 0;
-    row.postOut = r.areaOut || 0;
+    row.postIn += r.areaIn || 0;
+    row.postOut += r.areaOut || 0;
     byKey.set(k, row);
   }
   return [...byKey.values()];
