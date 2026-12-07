@@ -238,13 +238,14 @@ def test_bmp_sheet_has_dry_swale_geometry_columns():
 # Task 4 TDD tests — PP + Bio/Swale stack formulas
 # ---------------------------------------------------------------------------
 
-def test_bio_sa_bot_auto_pulled_from_cda(wb):
+def test_bio_sa_bot_is_user_input(wb):
+    """SA bot is a user input (blank = SA top); the CDA "BMP" land-cover
+    SUMIFS moved to a footprint check in the Sizing Check (AV)."""
     ws = wb["BMP"]
     o6 = ws.cell(row=6, column=15).value
-    assert o6.startswith("=")
-    assert "CDA_Proposed" in o6
-    assert '"BMP"' in o6
-    assert "B6" in o6 and "C6" in o6
+    assert o6 is None
+    av6 = ws.cell(row=6, column=48).value
+    assert "CDA_Proposed" in av6 and '"BMP"' in av6
 
 
 def test_bio_reservoir_portion_formula(wb):

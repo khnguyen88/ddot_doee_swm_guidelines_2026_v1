@@ -145,7 +145,7 @@ ROW5_TAGS = [
     # F-M (PP)
     "USER", "USER", "USER", "AUTO + USER OK", "AUTO ← PARAMS", "AUTO", "AUTO", "AUTO",
     # N-AD (Bio/Swale stack)
-    "USER", "AUTO ← CDA", "AUTO",
+    "USER", "USER", "AUTO",
     "USER", "USER", "AUTO ← PARAMS",
     "USER", "USER",
     "DROPDOWN", "USER", "USER",
@@ -195,6 +195,21 @@ def _apply_sub_header_tag(ws, row: int, col: int, tag: str) -> None:
     cell.border = styles.bord()
 
 
+def _sa_bot(r: int) -> str:
+    """Effective SA_bot: user input O, or SA_top (N) when O is blank."""
+    return f'IF(O{r}="",N{r},O{r})'
+
+
+def _cda_bmp_area(r: int) -> str:
+    """CDA_Proposed "BMP" land-cover area for this BMP's SDA (B) + CDA (C)."""
+    return (
+        f"SUMIFS('CDA_Proposed'!$E${CDA_D1}:$E${CDA_DL},"
+        f"'CDA_Proposed'!$C${CDA_D1}:$C${CDA_DL},\"BMP\","
+        f"'CDA_Proposed'!$B${CDA_D1}:$B${CDA_DL},B{r},"
+        f"'CDA_Proposed'!$A${CDA_D1}:$A${CDA_DL},C{r})"
+    )
+
+
 def _populate_pp_bio_stack(ws, r: int) -> None:
     """Populate PP (F-M) and Bio/Swale stack (N-AD) for row r."""
     # ── A-E: ID input cells ──
@@ -221,28 +236,21 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     # ── K: PP Sv = Ap*(dp*eta_r + Ksat*tf), tf = 0.083 d (DOEE) ──
     styles.calc_c(ws, r, 11, f"=IFERROR(F{r}*(G{r}*J{r}+I{r}*0.083),0)")
 
-    # ── L: PP Drawdown = G/I ──
-    styles.calc_c(ws, r, 12, f'=IFERROR(IF(I{r}=0,"",G{r}/I{r}),"")')
+    # ── L: PP Drawdown td = dp*eta_r/Ksat (DOEE Eq 3.3) ──
+    styles.calc_c(ws, r, 12, f'=IFERROR(IF(I{r}=0,"",G{r}*J{r}/I{r}),"")')
 
-    # ── M: PP Drawdown ≤ 2? ──
+    # ── M: PP Drawdown ≤ 2? (numeric L only; "" when Ksat = 0) ──
     styles.calc_c(ws, r, 13,
-        f'=IFERROR(IF(L{r}="","",IF(L{r}<=2,"✓","✗")),"")')
+        f'=IFERROR(IF(NOT(ISNUMBER(L{r})),"",IF(L{r}<=2,"✓","✗")),"")')
 
     # ── N: SA top — USER ──
     styles.inp(ws, r, 14)
 
-    # ── O: SA bot — AUTO ← CDA (SUMIFS by SDA + CDA + "BMP") ──
-    o_formula = (
-        f"=SUMIFS('CDA_Proposed'!$E${CDA_D1}:$E${CDA_DL},"
-        f"'CDA_Proposed'!$C${CDA_D1}:$C${CDA_DL},\"BMP\","
-        f"'CDA_Proposed'!$B${CDA_D1}:$B${CDA_DL},B{r},"
-        f"'CDA_Proposed'!$A${CDA_D1}:$A${CDA_DL},C{r})"
-    )
-    styles.calc_c(ws, r, 15, o_formula)
-    ws.cell(row=r, column=15).fill = styles.fill(styles.CDA_TINT)
+    # ── O: SA bot — USER (blank → SA_bot = SA_top; see _sa_bot) ──
+    styles.inp(ws, r, 15)
 
-    # ── P: SA avg = (N+O)/2 ──
-    styles.calc_c(ws, r, 16, f"=IFERROR((N{r}+O{r})/2,0)")
+    # ── P: SA avg = (N + SA_bot)/2 ──
+    styles.calc_c(ws, r, 16, f"=IFERROR((N{r}+{_sa_bot(r)})/2,0)")
 
     # ── Q: d_topsoil — USER ──
     styles.inp(ws, r, 17)
@@ -291,7 +299,7 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     # ── AC: Bio / Dry Swale Sv (DOEE Eq 3.5 / 3.23) ──
     # SAbot*(dmedia*eta_media + dgravel*eta_gravel) + SAavg*dpond, where
     # dmedia includes topsoil/mulch (Q+R) and dgravel includes choker (T+U).
-    ac_formula = (f"=IFERROR(O{r}*((Q{r}+R{r})*S{r}+(T{r}+U{r})*Z{r})"
+    ac_formula = (f"=IFERROR(IF(O{r}=\"\",N{r},O{r})*((Q{r}+R{r})*S{r}+(T{r}+U{r})*Z{r})"
                   f"+P{r}*AA{r},0)")
     styles.calc_c(ws, r, 29, ac_formula)
 
@@ -357,8 +365,8 @@ def _populate_outputs(ws, r: int) -> None:
     styles.calc_c(ws, r, 45,
         f"=IFERROR(IF(AR{r}=0,AQ{r},MIN(AQ{r},AR{r})),0)")
 
-    # ── AT: Rv Reservoir = Y * Z * O (EISA-only credit) ──
-    styles.calc_c(ws, r, 46, f"=IFERROR(Y{r}*Z{r}*O{r},0)")
+    # ── AT: Rv Reservoir = Y * Z * SA_bot (EISA-only credit) ──
+    styles.calc_c(ws, r, 46, f"=IFERROR(Y{r}*Z{r}*{_sa_bot(r)},0)")
 
 
 def _sa_cda_pct_formula(r: int) -> str:
@@ -404,6 +412,14 @@ def _sizing_check_formula(r: int) -> str:
     max_slope  = rule(8)
     min_cln    = rule(9)
 
+    # Footprint: CDA_Proposed "BMP" land cover should equal SA top (N), the
+    # plan footprint. Warning only; placed after the ✗ checks.
+    bmp_area = _cda_bmp_area(r)
+
+    def footprint(rest: str) -> str:
+        return (f'IF({bmp_area}=0,"⚠ No BMP land cover in CDA",'
+                f'IF(ABS({bmp_area}-N{r})>1,"⚠ CDA BMP area ≠ SA top",{rest}))')
+
     # Bio checks: SA:CDA, pond, media, gravel, freeboard (BD), cleanouts (BE)
     bio_check = (
         f'IF(AU{r}<{sa_cda_min},"✗ SA:CDA below min",'
@@ -412,7 +428,8 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(R{r}<{min_media},"✗ d_media < min",'
         f'IF(U{r}<{min_gravel},"✗ d_gravel < min",'
         f'IF(BD{r}<{min_fb},"✗ Freeboard < 3 in",'
-        f'IF(BE{r}<{min_cln},"⚠ No cleanout/obs well","✓")))))))'
+        + footprint(f'IF(BE{r}<{min_cln},"⚠ No cleanout/obs well","✓")')
+        + '))))))'
     )
 
     # Dry Swale: SA:CDA, H_cd≈d_pond, media, gravel, freeboard (BZ), cleanouts (BW), slope
@@ -423,14 +440,16 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(R{r}<{min_media},"✗ d_media < min",'
         f'IF(U{r}<{min_gravel},"✗ d_gravel < min",'
         f'IF(BZ{r}<{min_fb},"✗ Freeboard < 3 in",'
-        f'IF(BW{r}<{min_cln},"⚠ No cleanout/obs well",'
-        f'IF(BX{r}>{max_slope},"⚠ Slope > max","✓"))))))))'
+        + footprint(f'IF(BW{r}<{min_cln},"⚠ No cleanout/obs well",'
+                    f'IF(BX{r}>{max_slope},"⚠ Slope > max","✓"))')
+        + '))))))'
     )
 
-    # PP: drawdown (L) and min gravel (U ≥ 1.0)
+    # PP: drawdown (L, numeric only — "" > 2 is TRUE in Excel) and min
+    # reservoir depth dp (G ≥ 1.0 ft)
     pp_check = (
-        f'IF(L{r}>2,"✗ Drawdown > 2 d",'
-        f'IF(U{r}<{min_gravel},"✗ d_gravel < 1 ft","✓"))'
+        f'IF(AND(ISNUMBER(L{r}),L{r}>2),"✗ Drawdown > 2 d",'
+        f'IF(G{r}<{min_gravel},"✗ d_gravel < 1 ft","✓"))'
     )
 
     # Top-level: pick branch by BMP Type; Wet Swale and Trees → "—"
@@ -528,18 +547,24 @@ def _populate_swale_supp(ws, r: int) -> None:
         f'=IFERROR(IF(OR(D{r}<>"Dry Swale",BF{r}="",BV{r}="",BV{r}=0),"",'
         f'FLOOR(BF{r}/BV{r},1)),"")')
 
-    # BZ: Freeboard = MIN(all 8 top elevs) - (inv_US + H_cd + 15-yr head)
-    min_tops = (
-        f'MIN('
-        f'IF(BI{r}="",9E9,BI{r}),IF(BJ{r}="",9E9,BJ{r}),'
-        f'IF(BK{r}="",9E9,BK{r}),IF(BL{r}="",9E9,BL{r}),'
-        f'IF(BM{r}="",9E9,BM{r}),IF(BN{r}="",9E9,BN{r}),'
-        f'IF(BO{r}="",9E9,BO{r}),IF(BP{r}="",9E9,BP{r})'
-        f')'
-    )
+    # BZ: Freeboard, evaluated per end — each end's tops against that end's
+    # water level (invert + H_cd + 15-yr head):
+    #   US: MIN(BI,BK,BM,BO) - (BQ + BU + head)
+    #   DS: MIN(BJ,BL,BN,BP) - (BR + BU + head)
+    # Blank tops are ignored (9E9); an end with no tops is ignored; if
+    # neither end has tops → "".
+    head = f'IF(BT{r}="",0,BT{r})'
+
+    def _min_tops(cols):
+        return 'MIN(' + ','.join(f'IF({c}{r}="",9E9,{c}{r})' for c in cols) + ')'
+
+    us_tops = _min_tops(["BI", "BK", "BM", "BO"])
+    ds_tops = _min_tops(["BJ", "BL", "BN", "BP"])
+    us_fb = f'IF({us_tops}=9E9,9E9,{us_tops}-(BQ{r}+BU{r}+{head}))'
+    ds_fb = f'IF({ds_tops}=9E9,9E9,{ds_tops}-(BR{r}+BU{r}+{head}))'
     styles.calc_c(ws, r, 78,
         f'=IFERROR(IF(D{r}<>"Dry Swale","",'
-        f'{min_tops}-(BQ{r}+BU{r}+IF(BT{r}="",0,BT{r}))'
+        f'IF(MIN({us_fb},{ds_fb})=9E9,"",MIN({us_fb},{ds_fb}))'
         f'),"")')
 
 

@@ -8,6 +8,7 @@ silently desynchronize the check.
 
 Layout:
     Row 1       : workbook-wide banner
+    Row 2       : Existing-ID coverage checks (SDA in A2, CDA in G2)
     Row 3       : SDA section banner (merged A3:L3)
     Row 4       : SDA section column headers
     Rows 5..24  : SDA summary data rows (N_SUMMARY_ROWS = 20)
@@ -16,7 +17,9 @@ Layout:
     Rows 28..47 : CDA summary data rows
 
 SDA section columns (A..L):
-    A: SDA_ID (placeholder)
+    A: SDA_ID (auto-listed: distinct IDs used on SDA_Proposed, first-
+       appearance order, "" when exhausted; every other column is blank
+       on an empty slot)
     B..D: Pre Imp / Comp / Nat totals Within LOD  (from SDA_Existing)
     E:   Pre Total Within        (= B + C + D)
     F..I: Post Imp / Comp / Nat / BMP totals Within LOD  (from SDA_Proposed)
@@ -25,7 +28,7 @@ SDA section columns (A..L):
     L:   Area Match? (OK vs. MISMATCH, ±1 SF tolerance)
 
 CDA section columns (A..F):
-    A: CDA_ID (placeholder)
+    A: CDA_ID (auto-listed from CDA_Proposed, same rules as SDA)
     B: SDA_ID (INDEX/MATCH into CDA_Proposed inputs)
     C: Pre Total Within          (from CDA_Existing)
     D: Post Total Within         (from CDA_Proposed)
@@ -72,6 +75,37 @@ def _sumifs_sda(exist_or_prop: str, land_use: str, r: int, input_sheet: str) -> 
     )
 
 
+def _distinct_id_formula(input_sheet: str, header_row: int, r: int) -> str:
+    """Distinct non-blank IDs from '<input_sheet>'!A4:A103 in first-appearance
+    order; "" once exhausted. Non-CSE (INDEX(...,0) forces array evaluation)
+    so it works in Excel 2010/2016 without dynamic arrays."""
+    rng = f"'{input_sheet}'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW}"
+    return (
+        f"=IFERROR(INDEX({rng},MATCH(0,INDEX("
+        f"COUNTIF($A${header_row}:A{r - 1},{rng})+({rng}=\"\"),0),0)),\"\")"
+    )
+
+
+def _guard(r: int, body: str) -> str:
+    """Blank the cell when the auto-listed ID slot in col A is empty, so a
+    SUMIFS on criterion "" cannot sum blank-ID input rows and Area Match
+    cannot flag an unused slot."""
+    return f'=IF($A{r}="","",{body})'
+
+
+def _missing_ids_check(kind: str) -> str:
+    """COUNTIF check: rows on <kind>_Existing whose ID never appears on
+    <kind>_Proposed get no Area_Summary row (the summary lists Proposed IDs)."""
+    ex = f"'{kind}_Existing'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW}"
+    pr = f"'{kind}_Proposed'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW}"
+    n = f"SUMPRODUCT(({ex}<>\"\")*(COUNTIF({pr},{ex})=0))"
+    return (
+        f'=IF({n}>0,"⚠ "&{n}&" {kind}_Existing row(s) use a {kind}_ID not on '
+        f'{kind}_Proposed — excluded from this summary",'
+        f'"✓ All {kind}_Existing IDs appear on {kind}_Proposed")'
+    )
+
+
 def build_area_summary(wb: Workbook) -> None:
     ws = wb.create_sheet("Area_Summary")
     ws.sheet_view.showGridLines = False
@@ -85,6 +119,14 @@ def build_area_summary(wb: Workbook) -> None:
                "Area_Summary — SDA + CDA rollups and Area Match checks",
                styles.BH, span=SDA_LAST_COL)
     ws.row_dimensions[1].height = 24
+
+    # Row 2: Existing-vs-Proposed ID coverage checks (IDs listed below come
+    # from the Proposed sheets only).
+    styles.calc_c(ws, 2, 1, _missing_ids_check("SDA"))
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=6)
+    styles.calc_c(ws, 2, 7, _missing_ids_check("CDA"))
+    ws.merge_cells(start_row=2, start_column=7, end_row=2, end_column=12)
+    ws.row_dimensions[2].height = 20
 
     # ── SDA section ──
     styles.hdr(ws, SDA_BANNER_ROW, 1,
@@ -106,42 +148,44 @@ def build_area_summary(wb: Workbook) -> None:
 
     for i in range(N_SUMMARY_ROWS):
         r = SDA_FIRST_DATA_ROW + i
-        styles.lbl(ws, r, 1, f"SDA-{i+1}", styles.BL, bold=True)
+        styles.calc_c(ws, r, 1, _distinct_id_formula("SDA_Proposed", SDA_HEADER_ROW, r))
+        ws.cell(row=r, column=1).font = styles.fnt(bold=True)
+        ws.cell(row=r, column=1).fill = styles.fill(styles.BL)
 
         # Pre: SDA_Existing cols B/C/D
         imp_pre = (
             _sumifs_sda("Pre", "Impervious Vehicular", r, "SDA_Existing")
             + "+" + _sumifs_sda("Pre", "Impervious Non-Vehicular", r, "SDA_Existing")
         )
-        styles.calc_c(ws, r, 2, f"={imp_pre}")
+        styles.calc_c(ws, r, 2, _guard(r, imp_pre))
         styles.calc_c(ws, r, 3,
-            "=" + _sumifs_sda("Pre", "Compacted (Open Space)", r, "SDA_Existing"))
+            _guard(r, _sumifs_sda("Pre", "Compacted (Open Space)", r, "SDA_Existing")))
         styles.calc_c(ws, r, 4,
-            "=" + _sumifs_sda("Pre", "Natural (Woods)", r, "SDA_Existing"))
-        styles.calc_c(ws, r, 5, f"=B{r}+C{r}+D{r}")
+            _guard(r, _sumifs_sda("Pre", "Natural (Woods)", r, "SDA_Existing")))
+        styles.calc_c(ws, r, 5, _guard(r, f"B{r}+C{r}+D{r}"))
 
         # Post: SDA_Proposed cols F/G/H/I
         imp_post = (
             _sumifs_sda("Post", "Impervious Vehicular", r, "SDA_Proposed")
             + "+" + _sumifs_sda("Post", "Impervious Non-Vehicular", r, "SDA_Proposed")
         )
-        styles.calc_c(ws, r, 6, f"={imp_post}")
+        styles.calc_c(ws, r, 6, _guard(r, imp_post))
         styles.calc_c(ws, r, 7,
-            "=" + _sumifs_sda("Post", "Compacted (Open Space)", r, "SDA_Proposed"))
+            _guard(r, _sumifs_sda("Post", "Compacted (Open Space)", r, "SDA_Proposed")))
         styles.calc_c(ws, r, 8,
-            "=" + _sumifs_sda("Post", "Natural (Woods)", r, "SDA_Proposed"))
+            _guard(r, _sumifs_sda("Post", "Natural (Woods)", r, "SDA_Proposed")))
         styles.calc_c(ws, r, 9,
-            "=" + _sumifs_sda("Post", "BMP", r, "SDA_Proposed"))
-        styles.calc_c(ws, r, 10, f"=F{r}+G{r}+H{r}+I{r}")
+            _guard(r, _sumifs_sda("Post", "BMP", r, "SDA_Proposed")))
+        styles.calc_c(ws, r, 10, _guard(r, f"F{r}+G{r}+H{r}+I{r}"))
 
         # SWRv Required (CF) — SUMIFS on SDA_Proposed col I (SWRv Within)
-        styles.calc_c(ws, r, 11,
-            f"=SUMIFS('SDA_Proposed'!$I${INPUT_FIRST_ROW}:$I${INPUT_LAST_ROW},"
-            f"'SDA_Proposed'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW},A{r})")
+        styles.calc_c(ws, r, 11, _guard(r,
+            f"SUMIFS('SDA_Proposed'!$I${INPUT_FIRST_ROW}:$I${INPUT_LAST_ROW},"
+            f"'SDA_Proposed'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW},A{r})"))
 
         # Area Match? — Pre vs. Post totals (±1 SF)
         styles.calc_c(ws, r, 12,
-            f'=IF(ABS(J{r}-E{r})<=1,"OK","⚠ MISMATCH")')
+            _guard(r, f'IF(ABS(J{r}-E{r})<=1,"OK","⚠ MISMATCH")'))
 
     # ── CDA section ──
     styles.hdr(ws, CDA_BANNER_ROW, 1,
@@ -159,29 +203,31 @@ def build_area_summary(wb: Workbook) -> None:
 
     for i in range(N_SUMMARY_ROWS):
         r = CDA_FIRST_DATA_ROW + i
-        styles.lbl(ws, r, 1, f"CDA-{i+1}", styles.BL, bold=True)
+        styles.calc_c(ws, r, 1, _distinct_id_formula("CDA_Proposed", CDA_HEADER_ROW, r))
+        ws.cell(row=r, column=1).font = styles.fnt(bold=True)
+        ws.cell(row=r, column=1).fill = styles.fill(styles.BL)
 
         # SDA_ID — INDEX/MATCH into CDA_Proposed inputs (col B = SDA_ID)
-        styles.calc_c(ws, r, 2,
-            f"=IFERROR(INDEX('CDA_Proposed'!$B${INPUT_FIRST_ROW}:$B${INPUT_LAST_ROW},"
-            f"MATCH(A{r},'CDA_Proposed'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW},0)),\"\")")
+        styles.calc_c(ws, r, 2, _guard(r,
+            f"IFERROR(INDEX('CDA_Proposed'!$B${INPUT_FIRST_ROW}:$B${INPUT_LAST_ROW},"
+            f"MATCH(A{r},'CDA_Proposed'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW},0)),\"\")"))
 
         # Pre Total Within — SUMIFS CDA_Existing col E
-        styles.calc_c(ws, r, 3,
-            f"=SUMIFS('CDA_Existing'!$E${INPUT_FIRST_ROW}:$E${INPUT_LAST_ROW},"
-            f"'CDA_Existing'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW},A{r})")
+        styles.calc_c(ws, r, 3, _guard(r,
+            f"SUMIFS('CDA_Existing'!$E${INPUT_FIRST_ROW}:$E${INPUT_LAST_ROW},"
+            f"'CDA_Existing'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW},A{r})"))
 
         # Post Total Within — SUMIFS CDA_Proposed col E
-        styles.calc_c(ws, r, 4,
-            f"=SUMIFS('CDA_Proposed'!$E${INPUT_FIRST_ROW}:$E${INPUT_LAST_ROW},"
-            f"'CDA_Proposed'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW},A{r})")
+        styles.calc_c(ws, r, 4, _guard(r,
+            f"SUMIFS('CDA_Proposed'!$E${INPUT_FIRST_ROW}:$E${INPUT_LAST_ROW},"
+            f"'CDA_Proposed'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW},A{r})"))
 
         # Max BMP Credit — DOEE 1.7″ hardcoded ceiling
-        styles.calc_c(ws, r, 5, f"=D{r}*1.7/12")
+        styles.calc_c(ws, r, 5, _guard(r, f"D{r}*1.7/12"))
 
         # Area Match? — Pre vs. Post totals (±1 SF); IFERROR→"—" if no match
-        styles.calc_c(ws, r, 6,
-            f'=IFERROR(IF(ABS(D{r}-C{r})<=1,"OK","⚠ MISMATCH"),"—")')
+        styles.calc_c(ws, r, 6, _guard(r,
+            f'IFERROR(IF(ABS(D{r}-C{r})<=1,"OK","⚠ MISMATCH"),"—")'))
 
     # Defined names: point SDA_IDs/CDA_IDs at the new summary sections so
     # dropdowns on BMP sheet and anywhere else keep working.

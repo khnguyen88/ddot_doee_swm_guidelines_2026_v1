@@ -51,7 +51,7 @@ def test_ao_swaps_pond_for_wedge_only_in_actual_mode(wb):
 
 
 def test_ac_includes_topsoil_and_choker(wb):
-    assert "O6*((Q6+R6)*S6+(T6+U6)*Z6)+P6*AA6" in _f(wb, 29)
+    assert 'IF(O6="",N6,O6)*((Q6+R6)*S6+(T6+U6)*Z6)+P6*AA6' in _f(wb, 29)
 
 
 def test_pp_sv_includes_ksat_term(wb):

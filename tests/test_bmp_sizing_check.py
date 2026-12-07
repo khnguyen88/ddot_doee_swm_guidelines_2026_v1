@@ -57,3 +57,37 @@ def test_sizing_check_checks_cleanouts(wb):
     f = wb["BMP"].cell(row=6, column=48).value
     # Bio cleanouts col BE (col 57), swale cleanouts col BW (col 75)
     assert "BE6" in f or "BW6" in f
+
+
+def _pp_branch(f):
+    f = f.replace(" ", "")
+    return f.split('IF(D6="PermeablePavement"', 1)[1]
+
+
+def test_pp_gravel_check_tests_reservoir_depth_g(wb):
+    """PP min-gravel rule applies to the PP reservoir depth dp (G), not the
+    bioretention d_gravel column (U)."""
+    br = _pp_branch(wb["BMP"].cell(row=6, column=48).value)
+    assert "G6<" in br
+    assert "U6<" not in br
+
+
+def test_pp_drawdown_check_guards_non_numeric(wb):
+    """L is "" when Ksat = 0; text > number is TRUE in Excel, so the
+    drawdown branch must test ISNUMBER first."""
+    f = wb["BMP"].cell(row=6, column=48).value.replace(" ", "")
+    assert "AND(ISNUMBER(L6),L6>2)" in f
+
+
+def test_footprint_check_messages(wb):
+    """A5: CDA_Proposed BMP land cover must match SA top (N) for Bio / Dry
+    Swale -- flagged after the hard checks, before the cleanout warning."""
+    f = wb["BMP"].cell(row=6, column=48).value
+    assert "⚠ CDA BMP area ≠ SA top" in f
+    assert "⚠ No BMP land cover in CDA" in f
+    for branch in ('IF(D6="Bioretention"', 'IF(D6="Dry Swale"'):
+        body = f.split(branch, 1)[1]
+        i_fp = body.index("⚠ No BMP land cover in CDA")
+        i_cln = body.index("⚠ No cleanout/obs well")
+        i_fb = body.index("✗ Freeboard < 3 in")
+        assert i_fb < i_fp < i_cln

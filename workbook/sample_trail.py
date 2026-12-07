@@ -206,7 +206,7 @@ def _fill_bmp(ws) -> None:
             # I (Ksat) is AUTO.
         elif bmp_type == "Bioretention":
             ws.cell(row=row, column=14).value = surface_sf    # N — SA_top
-            # O (SA_bot) is AUTO ← CDA SUMIFS; do not overwrite.
+            # O (SA_bot) user input; left blank → SA_bot = SA_top.
             ws.cell(row=row, column=17).value = 0.25          # Q — d_topsoil
             ws.cell(row=row, column=18).value = BIO_D_MEDIA   # R — d_media
             ws.cell(row=row, column=20).value = 0.25          # T — d_choker

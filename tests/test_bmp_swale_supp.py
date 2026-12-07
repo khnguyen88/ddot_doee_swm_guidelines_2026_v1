@@ -43,3 +43,14 @@ def test_swale_freeboard_deducts_inv_head_damheight(wb):
     f = wb["BMP"].cell(row=6, column=78).value
     for ref in ["BQ6", "BU6", "BT6"]:   # inv US, H_cd, 15-yr head
         assert ref in f
+
+
+def test_swale_freeboard_per_end(wb):
+    """Upstream tops vs upstream water level (BQ), downstream tops vs
+    downstream water level (BR) -- separate MIN groups."""
+    f = wb["BMP"].cell(row=6, column=78).value.replace(" ", "")
+    us = "MIN(IF(BI6=\"\",9E9,BI6),IF(BK6=\"\",9E9,BK6),IF(BM6=\"\",9E9,BM6),IF(BO6=\"\",9E9,BO6))"
+    ds = "MIN(IF(BJ6=\"\",9E9,BJ6),IF(BL6=\"\",9E9,BL6),IF(BN6=\"\",9E9,BN6),IF(BP6=\"\",9E9,BP6))"
+    assert us + "-(BQ6+BU6+" in f
+    assert ds + "-(BR6+BU6+" in f
+    assert f.startswith('=IFERROR(IF(D6<>"DrySwale","",')

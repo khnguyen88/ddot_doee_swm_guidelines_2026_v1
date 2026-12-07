@@ -245,7 +245,7 @@ def _fill_bmp(ws) -> None:
         G  PP Reservoir Depth
         I  PP Ksat (auto-formula — don't overwrite)
         N  Bio SA_top (user)
-        O  Bio SA_bot (AUTO ← CDA SUMIFS — don't overwrite)
+        O  Bio SA_bot (user; blank → SA_bot = SA_top)
         Q  Bio d_topsoil
         R  Bio d_media
         T  Bio d_choker
@@ -294,7 +294,7 @@ def _fill_bmp(ws) -> None:
             # Col I (Ksat): auto-formula, do not overwrite.
         elif bmp_type == "Bioretention":
             ws.cell(row=row, column=14).value = surface_sf     # N — SA_top
-            # O (SA_bot) is AUTO ← CDA SUMIFS — do not overwrite.
+            # O (SA_bot) user input; left blank → SA_bot = SA_top.
             ws.cell(row=row, column=17).value = 0.25           # Q — d_topsoil
             ws.cell(row=row, column=18).value = BIO_D_MEDIA    # R — d_media
             ws.cell(row=row, column=20).value = 0.25           # T — d_choker
@@ -304,7 +304,7 @@ def _fill_bmp(ws) -> None:
             # AB (Ksat): auto-formula, do not overwrite.
         elif bmp_type == "Dry Swale":
             ws.cell(row=row, column=14).value = geom.get("width", 4) * 1  # N — SA_top
-            # O (SA_bot) is AUTO ← CDA SUMIFS — do not overwrite.
+            # O (SA_bot) user input; left blank → SA_bot = SA_top.
             ws.cell(row=row, column=17).value = 0.167          # Q — d_topsoil
             ws.cell(row=row, column=18).value = BIO_D_MEDIA    # R — d_media
             ws.cell(row=row, column=20).value = 0.25           # T — d_choker

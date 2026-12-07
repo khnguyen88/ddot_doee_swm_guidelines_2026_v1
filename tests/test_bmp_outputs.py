@@ -38,6 +38,7 @@ def test_sv_total_adds_pp_bio_ws_and_swale_wedge(wb):
 def test_rv_reservoir_formula_uses_y_z_o(wb):
     f = wb["BMP"].cell(row=6, column=46).value
     assert "Y6" in f and "Z6" in f and "O6" in f
+    assert 'IF(O6="",N6,O6)' in f.replace(" ", "")
 
 
 def test_rv_applied_caps_by_max_credit(wb):
@@ -45,3 +46,26 @@ def test_rv_applied_caps_by_max_credit(wb):
     for ref in ["AQ6", "AR6"]:
         assert ref in f
     assert "MIN" in f
+
+
+def test_pp_drawdown_includes_porosity(wb):
+    """DOEE Eq 3.3: td = dp * eta_r / Ksat."""
+    f = wb["BMP"].cell(row=6, column=12).value.replace(" ", "")
+    assert "G6*J6/I6" in f
+
+
+def test_pp_le_2d_only_evaluates_numeric_drawdown(wb):
+    f = wb["BMP"].cell(row=6, column=13).value.replace(" ", "")
+    assert "ISNUMBER(L6)" in f
+
+
+def test_sa_bot_is_user_input_defaulting_to_sa_top(wb):
+    """A5: O (SA bot) is a yellow user input; blank means SA_bot = SA_top."""
+    from workbook import styles
+    ws = wb["BMP"]
+    o6 = ws.cell(row=6, column=15)
+    assert o6.value is None or not str(o6.value).startswith("=")
+    assert str(o6.fill.fgColor.rgb).endswith(styles.INP)
+    assert ws.cell(row=5, column=15).value == "USER"
+    for col in (16, 29):  # P (SA avg), AC (Bio Sv)
+        assert 'IF(O6="",N6,O6)' in ws.cell(row=6, column=col).value.replace(" ", "")

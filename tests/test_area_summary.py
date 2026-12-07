@@ -51,14 +51,72 @@ def test_cda_section_headers(wb):
         assert ws.cell(row=r, column=i).value == h, f"CDA header col {i}"
 
 
-def test_sda_placeholders_and_pre_total_formula(wb):
+def _ns(f):
+    return f.replace(" ", "")
+
+
+def test_sda_totals_formulas(wb):
     ws = wb["Area_Summary"]
     r1 = area_summary.SDA_FIRST_DATA_ROW
-    assert ws.cell(row=r1, column=1).value == "SDA-1"
-    # Pre Total Within = B + C + D
-    assert ws.cell(row=r1, column=5).value == f"=B{r1}+C{r1}+D{r1}"
-    # Post Total Within = F + G + H + I
-    assert ws.cell(row=r1, column=10).value == f"=F{r1}+G{r1}+H{r1}+I{r1}"
+    # Pre Total Within = B + C + D; Post Total Within = F + G + H + I
+    # (both blank when the auto-listed ID slot is empty)
+    assert f"B{r1}+C{r1}+D{r1}" in ws.cell(row=r1, column=5).value
+    assert f"F{r1}+G{r1}+H{r1}+I{r1}" in ws.cell(row=r1, column=10).value
+
+
+def test_sda_ids_auto_listed_from_sda_proposed(wb):
+    """SDA_IDs are the distinct non-blank IDs used on SDA_Proposed (any
+    naming scheme), in first-appearance order -- not fixed SDA-1..SDA-20."""
+    ws = wb["Area_Summary"]
+    for r in (area_summary.SDA_FIRST_DATA_ROW, area_summary.SDA_LAST_DATA_ROW):
+        f = _ns(ws.cell(row=r, column=1).value)
+        assert f.startswith("=")
+        assert "SDA_Proposed!$A$4:$A$103" in f.replace("'", "")
+        assert "COUNTIF" in f
+        assert f"$A${area_summary.SDA_HEADER_ROW}:A{r-1}" in f
+        assert f.startswith("=IFERROR(") and f.endswith(',"")')
+
+
+def test_cda_ids_auto_listed_from_cda_proposed(wb):
+    ws = wb["Area_Summary"]
+    for r in (area_summary.CDA_FIRST_DATA_ROW, area_summary.CDA_LAST_DATA_ROW):
+        f = _ns(ws.cell(row=r, column=1).value)
+        assert f.startswith("=")
+        assert "CDA_Proposed!$A$4:$A$103" in f.replace("'", "")
+        assert "COUNTIF" in f
+        assert f"$A${area_summary.CDA_HEADER_ROW}:A{r-1}" in f
+
+
+def test_blank_id_rows_are_blank_not_flagged(wb):
+    """Every data column on an exhausted ID slot must be guarded so the
+    Area Match column cannot falsely flag and SUMIFS("") cannot sum
+    blank-ID input rows."""
+    ws = wb["Area_Summary"]
+    r = area_summary.SDA_FIRST_DATA_ROW
+    for c in range(2, area_summary.SDA_LAST_COL + 1):
+        assert _ns(ws.cell(row=r, column=c).value).startswith(f'=IF($A{r}="","",'), c
+    r = area_summary.CDA_FIRST_DATA_ROW
+    for c in range(2, area_summary.CDA_LAST_COL + 1):
+        assert _ns(ws.cell(row=r, column=c).value).startswith(f'=IF($A{r}="","",'), c
+
+
+def test_existing_ids_missing_from_proposed_warning(wb):
+    """Row 2 carries COUNTIF checks flagging Existing IDs absent from Proposed
+    (those rows never get an Area_Summary row)."""
+    ws = wb["Area_Summary"]
+    texts = [_ns(str(ws.cell(row=2, column=c).value or "")) for c in range(1, 13)]
+    sda_chk = [t for t in texts if "SDA_Existing" in t and "SDA_Proposed" in t]
+    cda_chk = [t for t in texts if "CDA_Existing" in t and "CDA_Proposed" in t]
+    assert sda_chk and "COUNTIF" in sda_chk[0]
+    assert cda_chk and "COUNTIF" in cda_chk[0]
+
+
+def test_sda_cda_input_id_columns_are_free_text(wb):
+    """The input sheets' own ID column (A) must not be restricted to the
+    summary lists (that would be circular)."""
+    for name in ("SDA_Existing", "SDA_Proposed", "CDA_Existing", "CDA_Proposed"):
+        for dv in wb[name].data_validations.dataValidation:
+            assert not any(str(rng).startswith("A") for rng in dv.sqref.ranges), name
 
 
 def test_sda_area_match_uses_pre_vs_post(wb):
@@ -74,7 +132,7 @@ def test_cda_max_bmp_credit_hardcoded_17(wb):
     """Max BMP Credit = Post Total × 1.7 / 12 — hardcoded DOEE 1.7″ ceiling."""
     ws = wb["Area_Summary"]
     r = area_summary.CDA_FIRST_DATA_ROW
-    assert ws.cell(row=r, column=5).value == f"=D{r}*1.7/12"
+    assert ws.cell(row=r, column=5).value == f'=IF($A{r}="","",D{r}*1.7/12)'
 
 
 def test_cda_area_match_uses_vlookup_or_direct(wb):
@@ -125,6 +183,6 @@ def test_section_sizes_match_n_summary_rows(wb):
     cda_rows = area_summary.CDA_LAST_DATA_ROW - area_summary.CDA_FIRST_DATA_ROW + 1
     assert sda_rows == area_summary.N_SUMMARY_ROWS == 20
     assert cda_rows == area_summary.N_SUMMARY_ROWS == 20
-    # Confirm by checking last placeholder label is present
-    assert ws.cell(row=area_summary.SDA_LAST_DATA_ROW, column=1).value == f"SDA-{sda_rows}"
-    assert ws.cell(row=area_summary.CDA_LAST_DATA_ROW, column=1).value == f"CDA-{cda_rows}"
+    # Confirm the last slot of each section is an auto-list formula
+    assert "COUNTIF" in ws.cell(row=area_summary.SDA_LAST_DATA_ROW, column=1).value
+    assert "COUNTIF" in ws.cell(row=area_summary.CDA_LAST_DATA_ROW, column=1).value
