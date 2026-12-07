@@ -142,16 +142,22 @@ export function ppSizingSv({ sa, dReservoir, nReservoir, ksat = 0 }) {
   };
 }
 
-// PP drawdown (template col L): td = dp·ηr / Ksat; null when Ksat = 0.
-export function ppDrawdownDays({ dReservoir, nReservoir, ksat }) {
+// PP drawdown (template col L; DOEE Eq 3.3): td = d·ηr / Ksat; null when
+// Ksat = 0. d = d_sump for Underdrained Enhanced (official
+// '3.5 Permeable Pavement'!C63 uses C59), else the reservoir depth dp.
+export function ppDrawdownDays({ subType, dReservoir, dSump, nReservoir, ksat }) {
   const k = _num(ksat);
-  const value = k > 0 ? _num(dReservoir) * _num(nReservoir) / k : null;
+  const ud = subType === 'Underdrained Enhanced';
+  const d = ud ? _num(dSump) : _num(dReservoir);
+  const value = k > 0 ? d * _num(nReservoir) / k : null;
   return {
     value,
+    depth: d,
+    depthLabel: ud ? 'd_sump' : 'dp',
     units: 'd',
     steps: [
-      { expr:   'td = dp × ηr / Ksat   (≤ 2 d)',
-        sub:    `${_num(dReservoir)} × ${_num(nReservoir)} / ${k}`,
+      { expr:   ud ? 'td = d_sump × ηr / Ksat   (≤ 2 d)' : 'td = dp × ηr / Ksat   (≤ 2 d)',
+        sub:    `${d} × ${_num(nReservoir)} / ${k}`,
         eval:   value == null ? 'Ksat = 0 → no drawdown check' : fmt(value, 3),
         result: value },
     ],

@@ -269,6 +269,15 @@ test('ppDrawdownDays: dp·ηr / Ksat; null when Ksat = 0', () => {
   assert.equal(ppDrawdownDays({ dReservoir: 1, nReservoir: 0.4, ksat: 0 }).value, null);
 });
 
+test('ppDrawdownDays: Underdrained Enhanced drains d_sump (DOEE Eq 3.3; official C63 uses C59)', () => {
+  approx(ppDrawdownDays({ subType: 'Underdrained Enhanced', dReservoir: 1.5, dSump: 0.5,
+    nReservoir: 0.4, ksat: 0.5 }).value, 0.4, 1e-9);
+  approx(ppDrawdownDays({ subType: 'Enhanced', dReservoir: 1.5, dSump: 0.5,
+    nReservoir: 0.4, ksat: 0.5 }).value, 1.2, 1e-9);
+  assert.equal(ppDrawdownDays({ subType: 'Underdrained Enhanced', dReservoir: 1.5, dSump: 0.5,
+    nReservoir: 0.4, ksat: 0 }).value, null);
+});
+
 test('ppRetentionValue: Underdrained Enhanced = Ap·(dsump·ηr + Ksat·tf) + 5·Ap/100', () => {
   const r = ppRetentionValue({ subType: 'Underdrained Enhanced', sa: 1000, dSump: 0.5,
     nReservoir: 0.4, ksat: 0.5, sv: 441.5, retMultiplier: 0.6 });

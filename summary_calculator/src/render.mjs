@@ -287,7 +287,8 @@ function _renderPp(project, bmp, cda, params) {
   ]);
   const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
     nReservoir: design.nReservoir, ksat });
-  const ddTrace = ppDrawdownDays({ dReservoir: bmp.pp.dReservoir, nReservoir: design.nReservoir, ksat });
+  const ddTrace = ppDrawdownDays({ subType: bmp.subType, dReservoir: bmp.pp.dReservoir,
+    dSump: bmp.pp.dSump, nReservoir: design.nReservoir, ksat });
   const rvTrace = ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
     nReservoir: design.nReservoir, ksat, sv: svTrace.value, retMultiplier: design.retMultiplier });
   const svHtml =
@@ -296,8 +297,10 @@ function _renderPp(project, bmp, cda, params) {
     renderTrace(svTrace);
   const ddHtml = ddTrace.value == null
     ? renderNote('Ksat = 0 → no drawdown check (no infiltration credit).')
-    : _scLine('Drawdown t_d = d_p × η_r / Ksat   (must be ≤ 2 d)') +
-      _scLine(`= ${bmp.pp.dReservoir} × ${design.nReservoir} / ${ksat} = ${_scF(ddTrace.value, 2)} d ${ddTrace.value <= 2 ? '✓' : '✗'}`, true);
+    : _scLine(ddTrace.depthLabel === 'd_sump'
+        ? 'Drawdown t_d = d_sump × η_r / Ksat   (must be ≤ 2 d; Underdrained Enhanced drains the sump — DOEE Eq. 3.3)'
+        : 'Drawdown t_d = d_p × η_r / Ksat   (must be ≤ 2 d; DOEE Eq. 3.3)') +
+      _scLine(`= ${ddTrace.depth} × ${design.nReservoir} / ${ksat} = ${_scF(ddTrace.value, 2)} d ${ddTrace.value <= 2 ? '✓' : '✗'}`, true);
   const udNote = bmp.subType === 'Underdrained Enhanced'
     ? renderNote('Underdrained Enhanced: only the sump below the underdrain retains, so DOEE credits Rv = A_p·(d_sump·η_r + Ksat·t_f) + 5·A_p/100 instead of Sv × multiplier.')
     : '';

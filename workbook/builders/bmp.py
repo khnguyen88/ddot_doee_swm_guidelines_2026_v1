@@ -236,8 +236,11 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     # ── K: PP Sv = Ap*(dp*eta_r + Ksat*tf), tf = 0.083 d (DOEE) ──
     styles.calc_c(ws, r, 11, f"=IFERROR(F{r}*(G{r}*J{r}+I{r}*0.083),0)")
 
-    # ── L: PP Drawdown td = dp*eta_r/Ksat (DOEE Eq 3.3) ──
-    styles.calc_c(ws, r, 12, f'=IFERROR(IF(I{r}=0,"",G{r}*J{r}/I{r}),"")')
+    # ── L: PP Drawdown td = d*eta_r/Ksat (DOEE Eq 3.3); d = d_sump (H) for
+    #    Underdrained Enhanced (official '3.5 Permeable Pavement'!C63 uses
+    #    C59), else dp (G) ──
+    styles.calc_c(ws, r, 12,
+        f'=IFERROR(IF(I{r}=0,"",IF(E{r}="Underdrained Enhanced",H{r},G{r})*J{r}/I{r}),"")')
 
     # ── M: PP Drawdown ≤ 2? (numeric L only; "" when Ksat = 0) ──
     styles.calc_c(ws, r, 13,

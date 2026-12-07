@@ -638,3 +638,14 @@ test('edu PP page: DOEE Eq 3.4 with Ksat·t_f, drawdown and Underdrained Enhance
   assert.ok(/[Dd]rawdown/.test(html));
   assert.ok(html.includes('d_sump'));
 });
+
+test('renderPpSizingPage: Underdrained Enhanced drawdown uses d_sump (DOEE Eq 3.3)', () => {
+  const bmps = [{ name: 'P-UD', sdaId: 'SDA-1', cdaId: null, type: 'Permeable Pavement',
+    subType: 'Underdrained Enhanced', pp: { sa: 1000, dReservoir: 1.5, dSump: 0.5, ksat: 0.5 } }];
+  const params = { bmpDesign: { 'Permeable Pavement / Underdrained Enhanced': { nReservoir: 0.4, retMultiplier: 0.6 } },
+    treeCredits: {}, ksatByHsg: {} };
+  const html = renderPpSizingPage(sampleProject, bmps, [], params);
+  assert.ok(html.includes('t_d = d_sump × η_r / Ksat'));
+  assert.ok(html.includes('0.5 × 0.4 / 0.5'));
+  assert.ok(html.includes('0.40 d'));
+});

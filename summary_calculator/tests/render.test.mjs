@@ -777,3 +777,15 @@ test('PP page shows Ksat·t_f term, HSG default and drawdown', () => {
   assert.ok(/HSG C/.test(html), 'Ksat defaulted from HSG C');
   assert.ok(/[Dd]rawdown/.test(html));
 });
+
+test('PP page: Underdrained Enhanced drawdown uses d_sump (DOEE Eq 3.3)', () => {
+  const bmps = [{
+    name: 'P-UD', sdaId: 'SDA-1', cdaId: null, type: 'Permeable Pavement', subType: 'Underdrained Enhanced',
+    pp: { sa: 1000, dReservoir: 1.5, dSump: 0.5, ksat: 0.5 },
+  }];
+  const params = { bmpDesign: { 'Permeable Pavement / Underdrained Enhanced': { nReservoir: 0.4, retMultiplier: 0.6 } },
+    treeCredits: {}, ksatByHsg: {} };
+  const html = renderBmpSheets(sampleProject, bmps, [], params)[0];
+  assert.ok(html.includes('d_sump × η_r / Ksat'), 'drawdown formula names d_sump');
+  assert.ok(html.includes('= 0.5 × 0.4 / 0.5 = 0.40 d'), '0.5 × 0.4 / 0.5 = 0.40 d, not dp 1.20 d');
+});

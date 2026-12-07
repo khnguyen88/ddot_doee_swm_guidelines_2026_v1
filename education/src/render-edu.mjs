@@ -5,7 +5,7 @@
 
 import { renderOverview, renderWhy, renderFormula, renderWorked } from './narrative.mjs';
 import {
-  ppSizingSv, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
+  ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt,
   eisaDirectRunoffDepth, HORTON_INFIL_LOSS_B, HORTON_INFIL_LOSS_C,
   tr55RunoffDepth, CN as CN_TABLE,
@@ -440,7 +440,7 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
   `);
   const formula = renderFormula(`
     <div class="cs-formula-line">Sv = A_p × (d_p × η_r + Ksat × t_f)   <i>[DOEE Eq. 3.4, t_f = 0.083 d]</i></div>
-    <div class="cs-formula-line">Drawdown t_d = d_p × η_r / Ksat ≤ 2 d</div>
+    <div class="cs-formula-line">Drawdown t_d = d_p × η_r / Ksat ≤ 2 d   <i>[DOEE Eq. 3.3; d_sump in place of d_p for Underdrained Enhanced]</i></div>
     <div class="cs-formula-line">Rv = Sv × retention_multiplier</div>
     <div class="cs-formula-line">Rv = A_p × (d_sump × η_r + Ksat × t_f) + 5 × A_p / 100   <i>[Underdrained Enhanced]</i></div>
     <div class="cs-formula-line">Rv_applied = min(Rv + tree credit, CDA total area × 1.7″ / 12)</div>
@@ -462,15 +462,18 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
     const rvTrace = ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
       nReservoir: design.nReservoir, ksat, sv: svTrace.value, retMultiplier: design.retMultiplier });
     const ud = bmp.subType === 'Underdrained Enhanced';
+    const ddTrace = ppDrawdownDays({ subType: bmp.subType, dReservoir: bmp.pp.dReservoir,
+      dSump: bmp.pp.dSump, nReservoir: design.nReservoir, ksat });
     const steps = [
       { label: `${bmp.name} — Ksat × t_f (${ksatSrc})`, formula: 'Ksat × t_f',
         substitution: `${ksat} × ${PP_TF_DAYS}`, result: `${_eduF(ksat * PP_TF_DAYS, 4)} ft` },
       { label: `${bmp.name} — Sv`, formula: 'A_p × (d_p × η_r + Ksat × t_f)',
         substitution: `${bmp.pp.sa} × (${bmp.pp.dReservoir} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)})`,
         result: `${_eduF(svTrace.value)} cf` },
-      { label: `${bmp.name} — Drawdown`, formula: 't_d = d_p × η_r / Ksat ≤ 2 d',
-        substitution: ksat > 0 ? `${bmp.pp.dReservoir} × ${design.nReservoir} / ${ksat}` : 'Ksat = 0 → no drawdown check',
-        result: ksat > 0 ? `${_eduF(bmp.pp.dReservoir * design.nReservoir / ksat)} d ${bmp.pp.dReservoir * design.nReservoir / ksat <= 2 ? '✓' : '✗'}` : '' },
+      { label: `${bmp.name} — Drawdown`,
+        formula: ud ? 't_d = d_sump × η_r / Ksat ≤ 2 d' : 't_d = d_p × η_r / Ksat ≤ 2 d',
+        substitution: ddTrace.value != null ? `${ddTrace.depth} × ${design.nReservoir} / ${ksat}` : 'Ksat = 0 → no drawdown check',
+        result: ddTrace.value != null ? `${_eduF(ddTrace.value)} d ${ddTrace.value <= 2 ? '✓' : '✗'}` : '' },
       ud
         ? { label: `${bmp.name} — Rv (Underdrained Enhanced)`, formula: 'A_p × (d_sump × η_r + Ksat × t_f) + 5 × A_p / 100',
             substitution: `${bmp.pp.sa} × (${bmp.pp.dSump || 0} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)}) + 5 × ${bmp.pp.sa} / 100`,
