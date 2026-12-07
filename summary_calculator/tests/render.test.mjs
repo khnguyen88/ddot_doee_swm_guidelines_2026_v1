@@ -684,3 +684,96 @@ test('renderEisaTimestepSheet: hourly roll-up has 24 buckets totalling the storm
   assert.ok(cells.every(r => r[5] === '12.5'),
     `each hour holds ten 6-min BMP steps: ${cells.map(r => r[5]).join(',')}`);
 });
+
+// ─── TwoMethods sample: DOEE Eq 3.23 vs check-dam wedge (Actual) ─────────────
+import { readFile as _tmReadFile } from 'node:fs/promises';
+import { fileURLToPath as _tmFileUrl } from 'node:url';
+import { dirname as _tmDirname, join as _tmJoin } from 'node:path';
+import { parseWorkbook as _tmParse } from '../src/parse.mjs';
+
+const _tmDir = _tmDirname(_tmFileUrl(import.meta.url));
+const _TM_XLSX = new Function(
+  (await _tmReadFile(_tmJoin(_tmDir, '..', 'lib', 'sheetjs-bundle.js'), 'utf8')) + '; return XLSX;')();
+const _tm = _tmParse(_TM_XLSX.read(new Uint8Array(await _tmReadFile(
+  _tmJoin(_tmDir, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx'))), { type: 'array' }));
+const _tmPage = (name) => renderBmpSheets(_tm.project,
+  _tm.bmps.filter(b => b.name === name), _tm.cdas, _tm.params)[0];
+const DEVIATION_NOTE = 'Actual mode replaces DOEE’s SA_avg × d_pond with check-dam wedge storage';
+
+test('TwoMethods Actual swale: wedge (truncated) drives Sv, DOEE line still shown, deviation note', () => {
+  const html = _tmPage('BMP-04-SW-ACT');
+  assert.ok(html.includes('589'), 'Actual Sv 589.36');
+  assert.ok(html.includes('256'), 'wedge 256');
+  assert.ok(html.includes('893'), 'DOEE Sv shown for comparison');
+  assert.ok(html.includes('560'), 'DOEE SA_avg·d_pond 560');
+  assert.ok(/truncated/i.test(html));
+  assert.ok(html.includes('X_cd &lt; H/S') || html.includes('X_cd < H/S'), 'branch reason');
+  assert.ok(html.includes('Eq. 3.23'));
+  assert.ok(html.includes(DEVIATION_NOTE), 'deviation note');
+  assert.ok(html.includes('confirm acceptance with the DOEE reviewer'));
+});
+
+test('TwoMethods DOEE swale: Eq 3.23 drives Sv, no deviation note', () => {
+  const html = _tmPage('BMP-03-SW-DOEE');
+  assert.ok(html.includes('893'));
+  assert.ok(html.includes('560'));
+  assert.ok(html.includes('Eq. 3.23'));
+  assert.ok(!html.includes(DEVIATION_NOTE));
+  assert.ok(!html.includes('NaN'));
+});
+
+test('TwoMethods bio: DOEE Eq 3.5 with mulch and choker terms', () => {
+  const html = _tmPage('BMP-01-BIO-A');
+  assert.ok(html.includes('Eq. 3.5'));
+  assert.ok(html.includes('d_mulch'));
+  assert.ok(html.includes('d_choker'));
+  assert.ok(html.includes('SA_avg'));
+  assert.ok(html.includes('234'));
+});
+
+test('Swale freeboard detail uses per-end tops; no NaN with only top-bank / curb-cut', () => {
+  const bmps = [{
+    name: 'S-FB', sdaId: 'SDA-1', cdaId: null, type: 'Dry Swale', subType: '—',
+    swale: { saTop: 400, saBot: 400, dMedia: 2, dGravel: 0.5, dPond: 1,
+      length: 100, bottomWidth: 4, invUs: 100, invDs: 98, checkDamHeight: 1, checkDamSpacing: 50,
+      topBankUs: 101.8, curbCutUs: 102.5, topUs: null, topDs: null, topBankDs: null, head15: 0.1 },
+  }];
+  const params = { bmpDesign: {}, treeCredits: {} };
+  const html = renderBmpSheets(sampleProject, bmps, [], params)[0];
+  assert.ok(html.includes('FREEBOARD'));
+  assert.ok(!html.includes('NaN'));
+  assert.ok(html.includes('0.70'), 'US: 101.8 − (100 + 1 + 0.1) = 0.70');
+  assert.ok(!html.includes('-101') && !html.includes('−101'), 'blank top-grade must not read as 0');
+  assert.ok(/DS freeboard[^<]*—/.test(html), 'DS end without tops shows a dash');
+});
+
+test('Bio page adds tree credit on a mixed row and caps at CDA total × 1.7/12', () => {
+  const bmps = [{
+    name: 'B-T', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
+    bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5 },
+    trees: { plantedSmall: 0, plantedLarge: 2, preservedSmall: 0, preservedLarge: 0, preservedSpecial: 0, preservedHeritage: 0 },
+  }];
+  const cdas = [{ cdaId: 'CDA-1', postIn: 3000 }, { cdaId: 'CDA-1', postIn: 1000 }];
+  const params = { bmpDesign: { 'Bioretention / Enhanced': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1 } },
+    treeCredits: { 'T-1 Large': 10 } };
+  const html = renderBmpSheets(sampleProject, bmps, cdas, params)[0];
+  // Sv = 100·(2·0.25 + 1·0.4) + 100·0.5 = 140; Rv = 140 + 20 = 160; cap = 4000·1.7/12 = 566.67
+  assert.ok(html.includes('Tree credit'));
+  assert.ok(html.includes('160'));
+  assert.ok(html.includes('4,000') || html.includes('4000'));
+});
+
+test('PP page shows Ksat·t_f term, HSG default and drawdown', () => {
+  const bmps = [{
+    name: 'P-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement', subType: 'Enhanced',
+    pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat: null },
+  }];
+  const cdas = [{ cdaId: 'CDA-1', postIn: 5000, hsg: 'C' }];
+  const params = { bmpDesign: { 'Permeable Pavement / Enhanced': { nReservoir: 0.4, retMultiplier: 1 } },
+    treeCredits: {}, ksatByHsg: { A: 4.8, B: 1, C: 0.2, D: 0.06 } };
+  const html = renderBmpSheets(sampleProject, bmps, cdas, params)[0];
+  assert.ok(html.includes('Ksat'));
+  assert.ok(html.includes('t_f') || html.includes('tf'));
+  assert.ok(/HSG C/.test(html), 'Ksat defaulted from HSG C');
+  assert.ok(/[Dd]rawdown/.test(html));
+});

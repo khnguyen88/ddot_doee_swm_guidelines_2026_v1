@@ -5,7 +5,7 @@
 
 import { renderOverview, renderWhy, renderFormula, renderWorked } from './narrative.mjs';
 import {
-  ppSizingSv, ppRetentionValue, defaultKsat, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
+  ppSizingSv, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt,
   eisaDirectRunoffDepth, HORTON_INFIL_LOSS_B, HORTON_INFIL_LOSS_C,
   tr55RunoffDepth, CN as CN_TABLE,
@@ -343,6 +343,7 @@ const TYPE_SECTION = {
   'Permeable Pavement':             '§3.5',
   'Bioretention':                   '§3.6',
   'Dry Swale':                      '§3.9 O-2',
+  'Wet Swale':                      '§3.9 O-3',
   'Planted Trees':                  '§3.14',
   'Preserve Trees':                 '§3.14',
   'Green Roof':                     '§3.2',
@@ -353,7 +354,8 @@ const TYPE_SECTION = {
 const TYPE_SUMMARY = {
   'Permeable Pavement':   'Porous surface over stone reservoir; retains in void space (n ≈ 0.40).',
   'Bioretention':         'Vegetated depression over engineered media + gravel; retains in void space of all three layers plus ponded surface.',
-  'Dry Swale':            'Linear bioretention variant; same Sv math as Bioretention.',
+  'Dry Swale':            'Linear bioretention variant; DOEE Eq. 3.23 (same form as Bioretention). Optional "Actual" mode uses check-dam wedge ponding.',
+  'Wet Swale':            'Linear wet channel; Sv = permanent pool + extended detention volume, low retention multiplier.',
   'Planted Trees':        'New trees earn T-1 Small / T-1 Large credit (cf per tree).',
   'Preserve Trees':       'Preserved trees earn T-2 Small / Large / Special / Heritage credit.',
   'Green Roof':           'Vegetated roof system; retention in media void space.',
@@ -401,43 +403,83 @@ function _cdaFor(bmp, cdas) {
   return { cdaId: bmp.cdaId, postIn: rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0), rows };
 }
 
+// Plain-number formatter for substituted arithmetic (no thousands separator).
+const _eduF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Number(n).toFixed(places);
+
+const EDU_SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
+  'The official DOEE SWMP-BMP Calc uses Eq. 3.23; confirm acceptance with the DOEE reviewer.';
+
+// Rv applied steps shared by PP / Bio / Swale pages (template cols AN..AS):
+// structural Rv + tree credit on the same row, capped at CDA total post area × 1.7″/12.
+function _eduRvSteps(bmp, structuralRv, cda, params, structuralLabel) {
+  const steps = [];
+  const treeRv = bmp.trees ? treeRetentionCredit(bmp.trees, params.treeCredits || {}).value : 0;
+  const rvUncapped = structuralRv + treeRv;
+  if (treeRv > 0) {
+    steps.push({ label: `${bmp.name} — Rv uncapped (structural + tree credit)`,
+      formula: `${structuralLabel} + Σ tree count × credit`,
+      substitution: `${_eduF(structuralRv)} + ${_eduF(treeRv)}`, result: `${_eduF(rvUncapped)} cf` });
+  }
+  const cap = cda && cda.postIn > 0 ? maxBmpCredit(cda.postIn).value : null;
+  steps.push({ label: `${bmp.name} — Rv_applied`,
+    formula: 'min(Rv uncapped, CDA total post area × 1.7″ / 12)',
+    substitution: cap != null
+      ? `min(${_eduF(rvUncapped)}, ${fmtN(cda.postIn)} × 1.7 / 12 = ${_eduF(cap)})`
+      : `${_eduF(rvUncapped)} (no CDA cap)`,
+    result: `${_eduF(cap != null ? Math.min(rvUncapped, cap) : rvUncapped)} cf` });
+  return steps;
+}
+
 export function renderPpSizingPage(project, bmps, cdas, params) {
   const ppBmps = bmps.filter(b => b.type === 'Permeable Pavement' && b.pp);
   const overview = renderOverview(
-    'Permeable Pavement retains runoff in the void space of the stone reservoir beneath the porous surface. Sv is the storage volume at that layer; Rv is Sv times a retention multiplier (usually 1.0).',
+    'Permeable Pavement retains runoff in the void space of the stone reservoir beneath the porous surface, plus whatever infiltrates into the subgrade while the reservoir fills (DOEE Eq. 3.4). Rv is Sv times a retention multiplier — except Underdrained Enhanced, which DOEE credits from the sump below the underdrain.',
   );
   const why = renderWhy(`
-    <p>Reservoir porosity n ≈ 0.40 means roughly 40% of the reservoir layer's bulk volume is pore space available to hold water. The design calc multiplies surface area × reservoir depth × n to get Sv in cubic feet, then applies the retention multiplier (varies by sub-type) to get Rv credit. Rv is capped by the CDA max credit (CDA area × 1.7″ / 12).</p>
+    <p>Reservoir porosity η_r ≈ 0.40 means roughly 40% of the reservoir's bulk volume is pore space. While a storm fills that pore space, water is also leaving through the bottom at the subgrade's Ksat; DOEE credits that over a fill time t_f = 0.083 d (2 h). Ksat is the design-tested value when typed; otherwise the template uses the default for the most restrictive HSG in the BMP's CDA (Enhanced sub-types only). The reservoir must also drain within 2 days (t_d = d_p·η_r / Ksat ≤ 2 d) so it is empty for the next storm. The DOEE SWMP-BMP Calc spreadsheet is the authoritative compliance source.</p>
   `);
   const formula = renderFormula(`
-    <div class="cs-formula-line">Sv = SA × d_reservoir × n_reservoir</div>
+    <div class="cs-formula-line">Sv = A_p × (d_p × η_r + Ksat × t_f)   <i>[DOEE Eq. 3.4, t_f = 0.083 d]</i></div>
+    <div class="cs-formula-line">Drawdown t_d = d_p × η_r / Ksat ≤ 2 d</div>
     <div class="cs-formula-line">Rv = Sv × retention_multiplier</div>
-    <div class="cs-formula-line">Rv_applied = min(Rv, CDA_area × 1.7″ / 12)</div>
+    <div class="cs-formula-line">Rv = A_p × (d_sump × η_r + Ksat × t_f) + 5 × A_p / 100   <i>[Underdrained Enhanced]</i></div>
+    <div class="cs-formula-line">Rv_applied = min(Rv + tree credit, CDA total area × 1.7″ / 12)</div>
   `);
   const traces = ppBmps.map(bmp => {
     const design = params.bmpDesign[`Permeable Pavement / ${bmp.subType}`]
       || { nReservoir: 0.40, retMultiplier: 1.0 };
     const cda = _cdaFor(bmp, cdas);
-    const ksat = typeof bmp.pp.ksat === 'number' ? bmp.pp.ksat : defaultKsat({
+    const typed = typeof bmp.pp.ksat === 'number';
+    const ksat = typed ? bmp.pp.ksat : defaultKsat({
       bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
       cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
     });
+    const hsg = cda ? ['D', 'C', 'B', 'A'].find(h =>
+      cda.rows.some(r => r.hsg === h && ((r.postIn ?? r.areaIn) || 0) > 0)) : null;
+    const ksatSrc = typed ? 'typed' : ksat > 0 ? `default, most restrictive HSG ${hsg}` : 'no infiltration credit';
     const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
       nReservoir: design.nReservoir, ksat });
     const rvTrace = ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
       nReservoir: design.nReservoir, ksat, sv: svTrace.value, retMultiplier: design.retMultiplier });
-    const cap = cda && cda.postIn > 0 ? maxBmpCredit(cda.postIn).value : Infinity;
-    const applied = Math.min(rvTrace.value, cap);
-    return renderBlock(`${bmp.name} (${bmp.subType})`, renderKvTable([
-      ['SA (sf)',             fmtN(bmp.pp.sa)],
-      ['d_reservoir (ft)',    fmtN(bmp.pp.dReservoir, 2)],
-      ['n_reservoir',         fmtN(design.nReservoir, 2)],
-      ['Sv (cf)',             fmtN(svTrace.value, 0)],
-      ['retention multiplier', fmtN(design.retMultiplier, 2)],
-      ['Rv (cf)',             fmtN(rvTrace.value, 0)],
-      ['CDA Max Credit (cf)', cda ? fmtN(cap, 0) : '—'],
-      ['Rv applied (cf)',     fmtN(applied, 0)],
-    ]));
+    const ud = bmp.subType === 'Underdrained Enhanced';
+    const steps = [
+      { label: `${bmp.name} — Ksat × t_f (${ksatSrc})`, formula: 'Ksat × t_f',
+        substitution: `${ksat} × ${PP_TF_DAYS}`, result: `${_eduF(ksat * PP_TF_DAYS, 4)} ft` },
+      { label: `${bmp.name} — Sv`, formula: 'A_p × (d_p × η_r + Ksat × t_f)',
+        substitution: `${bmp.pp.sa} × (${bmp.pp.dReservoir} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)})`,
+        result: `${_eduF(svTrace.value)} cf` },
+      { label: `${bmp.name} — Drawdown`, formula: 't_d = d_p × η_r / Ksat ≤ 2 d',
+        substitution: ksat > 0 ? `${bmp.pp.dReservoir} × ${design.nReservoir} / ${ksat}` : 'Ksat = 0 → no drawdown check',
+        result: ksat > 0 ? `${_eduF(bmp.pp.dReservoir * design.nReservoir / ksat)} d ${bmp.pp.dReservoir * design.nReservoir / ksat <= 2 ? '✓' : '✗'}` : '' },
+      ud
+        ? { label: `${bmp.name} — Rv (Underdrained Enhanced)`, formula: 'A_p × (d_sump × η_r + Ksat × t_f) + 5 × A_p / 100',
+            substitution: `${bmp.pp.sa} × (${bmp.pp.dSump || 0} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)}) + 5 × ${bmp.pp.sa} / 100`,
+            result: `${_eduF(rvTrace.value)} cf` }
+        : { label: `${bmp.name} — Rv`, formula: 'Sv × retention_multiplier',
+            substitution: `${_eduF(svTrace.value)} × ${design.retMultiplier}`, result: `${_eduF(rvTrace.value)} cf` },
+      ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv'),
+    ];
+    return renderBlock(`${bmp.name} (${bmp.subType})`, renderArithmeticTrace(steps));
   }).join('');
   const body = overview + why + formula + renderWorked(traces || '<p>No Permeable Pavement BMPs in this project.</p>');
   return renderSheetShell({
@@ -448,21 +490,35 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
   });
 }
 
+// Media + gravel + SA_avg·d_pond steps (DOEE Eq. 3.5 / 3.23).
+function _eduMediaPondSteps(bmp, g, design, mediaGravelSv, pondSv, saAvg, eq) {
+  const bot = g.saBot ?? g.saTop;
+  return [
+    { label: `${bmp.name} — SA_avg`, formula: '(SA_top + SA_bot) / 2',
+      substitution: `(${g.saTop} + ${bot}) / 2`, result: `${_eduF(saAvg)} sf` },
+    { label: `${bmp.name} — media + gravel`, formula: 'SA_bot·((d_mulch + d_media)·η_media + (d_choker + d_gravel)·η_gravel)',
+      substitution: `${bot}·((${g.dTopsoil || 0} + ${g.dMedia})·${design.nMedia} + (${g.dChoker || 0} + ${g.dGravel})·${design.nGravel})`,
+      result: `${_eduF(mediaGravelSv)} cf` },
+    { label: `${bmp.name} — pond (DOEE)`, formula: 'SA_avg·d_pond',
+      substitution: `${_eduF(saAvg)} × ${g.dPond}`, result: `${_eduF(pondSv)} cf` },
+    { label: `${bmp.name} — Sv (DOEE ${eq})`, formula: 'media + gravel + SA_avg·d_pond',
+      substitution: `${_eduF(mediaGravelSv)} + ${_eduF(pondSv)}`, result: `${_eduF(mediaGravelSv + pondSv)} cf` },
+  ];
+}
+
 export function renderBioSizingPage(project, bmps, cdas, params) {
   const bioBmps = bmps.filter(b => b.type === 'Bioretention' && b.bio);
   const overview = renderOverview(
-    'Bioretention retains in three components: engineered media (void space), gravel underdrain layer (void space), and ponded surface above grade. The subsurface uses SA_bot; the pond uses a trapezoid frustum between SA_top and SA_pond_top when the basin has sloped sides.',
+    'Bioretention retains in the void space of the mulch/topsoil + engineered media, the choker + gravel layer, and the ponded surface above the media (DOEE Eq. 3.5). The subsurface layers use SA_bot; the pond uses the average of the top and bottom surface areas.',
   );
   const why = renderWhy(`
-    <p>Media and gravel sit in a rectangular trench — SA_bot governs those layers. The pond above grade flares with the side slopes of the surrounding landscape — if SA_pond_top is provided, the pond is modeled as a trapezoidal frustum between SA_top and SA_pond_top. For structural planters with vertical walls, leave SA_pond_top blank — the pond collapses to a vertical column.</p>
+    <p>Media and gravel sit in the excavated cell, so SA_bot governs those layers: media voids η_media = 0.25, gravel voids η_gravel = 0.40. The pond above the media has sloped sides, so DOEE approximates its volume with the average area SA_avg = (SA_top + SA_bot)/2 times the ponding depth. Leave SA_bot blank for a vertical-walled planter — it then equals SA_top. The DOEE SWMP-BMP Calc spreadsheet is the authoritative compliance source.</p>
   `);
   const formula = renderFormula(`
-    <div class="cs-formula-line">media_Sv  = SA_bot × d_media × n_media</div>
-    <div class="cs-formula-line">gravel_Sv = SA_bot × d_gravel × n_gravel</div>
-    <div class="cs-formula-line">pond_Sv   = ½ × (SA_top + SA_pond_top) × d_pond   <i>[trapezoid when SA_pond_top provided]</i></div>
-    <div class="cs-formula-line">pond_Sv   = SA_bot × d_pond                       <i>[vertical-wall fallback]</i></div>
-    <div class="cs-formula-line">Sv_total  = media_Sv + gravel_Sv + pond_Sv</div>
-    <div class="cs-formula-line">Rv_applied = min(Rv, CDA_area × 1.7″ / 12)</div>
+    <div class="cs-formula-line">Sv = SA_bot·((d_mulch + d_media)·η_media + (d_choker + d_gravel)·η_gravel) + SA_avg·d_pond   <i>[DOEE Eq. 3.5]</i></div>
+    <div class="cs-formula-line">SA_avg = (SA_top + SA_bot) / 2   <i>[SA_bot blank → SA_top]</i></div>
+    <div class="cs-formula-line">Rv = Sv × retention_multiplier</div>
+    <div class="cs-formula-line">Rv_applied = min(Rv + tree credit, CDA total area × 1.7″ / 12)</div>
   `);
   const traces = bioBmps.map(bmp => {
     const design = params.bmpDesign[`${bmp.type} / ${bmp.subType}`]
@@ -475,18 +531,12 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
     });
     const rvTrace = rvFromSv(svTrace.value, design.retMultiplier);
     const cda = _cdaFor(bmp, cdas);
-    const cap = cda && cda.postIn > 0 ? maxBmpCredit(cda.postIn).value : Infinity;
-    const applied = Math.min(rvTrace.value, cap);
-    const dMediaTot  = (bmp.bio.dTopsoil || 0) + (bmp.bio.dMedia || 0);
-    const dGravelTot = (bmp.bio.dChoker || 0) + (bmp.bio.dGravel || 0);
-    const mediaSv  = bmp.bio.saBot * dMediaTot  * design.nMedia;
-    const gravelSv = bmp.bio.saBot * dGravelTot * design.nGravel;
+    const c = svTrace.components;
     const arith = renderArithmeticTrace([
-      { label: `${bmp.name} — media_Sv`,  formula: 'SA_bot × (d_topsoil + d_media) × n_media',  substitution: `${bmp.bio.saBot} × ${dMediaTot} × ${design.nMedia}`, result: `${fmtN(mediaSv, 0)} cf` },
-      { label: `${bmp.name} — gravel_Sv`, formula: 'SA_bot × (d_choker + d_gravel) × n_gravel', substitution: `${bmp.bio.saBot} × ${dGravelTot} × ${design.nGravel}`, result: `${fmtN(gravelSv, 0)} cf` },
-      { label: `${bmp.name} — pond_Sv`, formula: 'SA_avg × d_pond', substitution: `${fmtN(svTrace.components.saAvg)} × ${bmp.bio.dPond}`, result: `${fmtN(svTrace.components.pondSv, 0)} cf` },
-      { label: `${bmp.name} — Sv_total`, formula: 'media_Sv + gravel_Sv + pond_Sv', substitution: `${fmtN(mediaSv, 0)} + ${fmtN(gravelSv, 0)} + ${fmtN(svTrace.components.pondSv, 0)}`, result: `${fmtN(svTrace.value, 0)} cf` },
-      { label: `${bmp.name} — Rv_applied`, formula: 'min(Rv, CDA_area × 1.7 / 12)', substitution: cda ? `min(${fmtN(rvTrace.value, 0)}, ${fmtN(cap, 0)})` : `${fmtN(rvTrace.value, 0)} (no CDA cap)`, result: `${fmtN(applied, 0)} cf` },
+      ..._eduMediaPondSteps(bmp, bmp.bio, design, c.mediaGravelSv, c.pondSv, c.saAvg, 'Eq. 3.5'),
+      { label: `${bmp.name} — Rv`, formula: 'Sv × retention_multiplier',
+        substitution: `${_eduF(svTrace.value)} × ${design.retMultiplier}`, result: `${_eduF(rvTrace.value)} cf` },
+      ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv'),
     ]);
     const fb = bioFreeboardFt({
       topElev: bmp.bio.topElev, dPond: bmp.bio.dPond, head15: bmp.bio.head15,
@@ -495,7 +545,8 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
       curbCutElev: bmp.bio.curbCutElev,
     });
     const freeboardLine = fb == null ? '' :
-      `<div class="cs-formula-line" style="margin-top:4px;"><b>Freeboard (DDOT §33.14.5.5 min 3″): ${fb.toFixed(2)} ft (${(fb*12).toFixed(1)}″) ${fb >= 0.25 ? '✓' : '✗'}</b></div>`;
+      `<div class="cs-formula-line" style="margin-top:4px;">Freeboard = min(sidewalk, curb-cut) − (surface elev + d_pond + 15-yr head)</div>` +
+      `<div class="cs-formula-line"><b>Freeboard (DDOT §33.14.5.5 min 3″): ${fb.toFixed(2)} ft (${(fb*12).toFixed(1)}″) ${fb >= 0.25 ? '✓' : '✗'}</b></div>`;
     return renderBlock(`${bmp.name} (${bmp.type} / ${bmp.subType})`, arith + freeboardLine);
   }).join('');
   const body = overview + why + formula + renderWorked(traces || '<p>No Bioretention BMPs in this project.</p>');
@@ -507,77 +558,111 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
   });
 }
 
+// Per-end swale freeboard line (template col BZ); an end with no tops → —.
+function _eduSwaleEndFb(label, inv, tops, H, head) {
+  const t = tops.filter(([, v]) => v != null);
+  if (!t.length) return `${label}: — (no top elevations given)`;
+  const minTop = Math.min(...t.map(([, v]) => v));
+  const v = minTop - ((inv || 0) + H + head);
+  return `${label}: min(${t.map(([n, x]) => `${n} ${x}`).join(', ')}) − (${inv ?? 0} + ${H} + ${head}) = ${_eduF(v)} ft`;
+}
+
 export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
   const swaleBmps = bmps.filter(b => b.type === 'Dry Swale' && b.swale);
   const overview = renderOverview(
-    'A Dry Swale is a linear channel with check dams. Each dam ponds a 3D wedge upstream — triangular in longitudinal profile, rectangular in cross-section. Total pond storage = N dams × wedge volume per dam.',
+    'A Dry Swale is a linear bioretention cell. DOEE sizes it with Eq. 3.23 — the same form as bioretention: media + gravel voids under SA_bot plus SA_avg × d_pond for surface ponding. The template also offers an "Actual" Swale Method (BMP column CA) that replaces SA_avg × d_pond with the water physically held behind check dams on a sloped bed. DOEE is the default; the DOEE SWMP-BMP Calc spreadsheet is the authoritative compliance source.',
   );
   const why = renderWhy(`
-    <p>Unlike a bioretention basin (flat pond across the whole bottom), a swale ponds behind each check dam. The slope of the channel bed means water surface at each dam rises from the invert to the dam crest; the wedge upstream is bounded by where the water surface hits the invert again. For design per DDOT Table 3-32, the engineer picks spacing that achieves ≤ 2% effective longitudinal slope.</p>
+    <p><b>DOEE Eq. 3.23</b> treats the ponding zone like a flat basin: average surface area times ponding depth. On a sloped swale that is generous — the bed rises upstream, so the water held behind each check dam thins out to zero.</p>
+    <p><b>Actual (check-dam wedge)</b> models that geometry: the water surface is level at the dam crest, height H_cd at the dam, falling to zero depth H/S upstream. If the next dam upstream is closer than H/S, it cuts the wedge off. Actual mode is a user-approved deviation — the populator warns when it is used and the DOEE reviewer must accept it, because the official DOEE spreadsheet only computes Eq. 3.23.</p>
   `);
   const formula = renderFormula(`
-    <div class="cs-formula-line">Slope S = (inv_US − inv_DS) / L_s</div>
-    <div class="cs-formula-line">N_cd = floor(L_s / X_cd)</div>
-    <div class="cs-formula-line">full wedge upstream length = H_cd / S</div>
-    <div class="cs-formula-line">effective base per dam = min(X_cd, H_cd / S)</div>
-    <div class="cs-formula-line">wedge Sv per dam = ½ × effective_base × H_cd × w_s</div>
-    <div class="cs-formula-line"><b>Total pond Sv = N_cd × wedge Sv per dam</b></div>
-    <div class="cs-formula-line" style="margin-top: 4px;">Sv_total = SA_bot × (d_media·n_media + d_gravel·n_gravel) + pond_Sv</div>
+    <div class="cs-formula-line">Sv = SA_bot·((d_mulch + d_media)·η_media + (d_choker + d_gravel)·η_gravel) + SA_avg·d_pond   <i>[DOEE Eq. 3.23 — default]</i></div>
+    <div class="cs-formula-line">SA_avg = (SA_top + SA_bot) / 2</div>
+    <div class="cs-formula-line" style="margin-top:6px;"><b>Actual mode</b> — replace SA_avg·d_pond with check-dam wedge storage:</div>
+    <div class="cs-formula-line">S = (inv_US − inv_DS) / L_s        N_cd = floor(L_s / X_cd)</div>
+    <div class="cs-formula-line">X_cd ≥ H/S → full triangle: area per dam = H²/(2S)</div>
+    <div class="cs-formula-line">X_cd &lt; H/S → truncated wedge: area per dam = X·(H − S·X/2)</div>
+    <div class="cs-formula-line">wedge storage = N_cd · w_s · area per dam</div>
+    <div class="cs-formula-line">Sv (Actual) = media + gravel + wedge storage</div>
+    <p style="margin-top:6px;">Why truncate? The full triangle ½·(H/S)·H·w assumes the water reaches H/S upstream. When X_cd &lt; H/S, that would put water past the upstream dam — where it is actually held by that dam and already counted in its own wedge. The truncated trapezoid X·(H − S·X/2) keeps only the part between the two dams (depth H at the downstream dam, H − S·X at the upstream dam), so storage is not double-counted.</p>
+    <div class="cs-formula-line">Freeboard (per end) = min(top-bank, top-grade, curb-cut, sidewalk) − (invert + H_cd + 15-yr head) ≥ 6″</div>
   `);
   const traces = swaleBmps.map(bmp => {
+    const s = bmp.swale;
     const design = params.bmpDesign[`Dry Swale / ${bmp.subType}`]
       || { nMedia: 0.25, nGravel: 0.40, retMultiplier: 0.6 };
     const svTrace = drySwaleSizingSv({
-      saTop: bmp.swale.saTop, saBot: bmp.swale.saBot,
-      dTopsoil: bmp.swale.dTopsoil, dMedia: bmp.swale.dMedia, nMedia: design.nMedia,
-      dChoker: bmp.swale.dChoker, dGravel: bmp.swale.dGravel, nGravel: design.nGravel,
-      dPond: bmp.swale.dPond, method: bmp.swale.method,
-      length: bmp.swale.length, bottomWidth: bmp.swale.bottomWidth,
-      invUs: bmp.swale.invUs, invDs: bmp.swale.invDs,
-      checkDamHeight: bmp.swale.checkDamHeight,
-      checkDamSpacing: bmp.swale.checkDamSpacing,
+      saTop: s.saTop, saBot: s.saBot,
+      dTopsoil: s.dTopsoil, dMedia: s.dMedia, nMedia: design.nMedia,
+      dChoker: s.dChoker, dGravel: s.dGravel, nGravel: design.nGravel,
+      dPond: s.dPond, method: s.method,
+      length: s.length, bottomWidth: s.bottomWidth,
+      invUs: s.invUs, invDs: s.invDs,
+      checkDamHeight: s.checkDamHeight,
+      checkDamSpacing: s.checkDamSpacing,
     });
     const rvTrace = rvFromSv(svTrace.value, design.retMultiplier);
     const cda = _cdaFor(bmp, cdas);
-    const cap = cda && cda.postIn > 0 ? maxBmpCredit(cda.postIn).value : Infinity;
-    const applied = Math.min(rvTrace.value, cap);
-    const pondSv = svTrace.pondModel === 'wedge' ? svTrace.components.pondWedge : svTrace.components.pondDoee;
-    const steps = [];
-    if (svTrace.pondModel === 'wedge') {
-      const t = svTrace.pondTrace;
+    const c = svTrace.components;
+    const steps = _eduMediaPondSteps(bmp, s, design, c.mediaGravelSv, c.pondDoee, c.saAvg, 'Eq. 3.23');
+    const t = svTrace.pondTrace;
+    if (t) {
+      const H = s.checkDamHeight, X = s.checkDamSpacing, S = t.slope;
+      const area = t.truncated ? X * (H - S * X / 2) : H * H / (2 * S);
       steps.push(
-        { label: `${bmp.name} — Longitudinal slope`, formula: 'S = (inv_US − inv_DS) / L_s', substitution: `(${bmp.swale.invUs} − ${bmp.swale.invDs}) / ${bmp.swale.length}`, result: `${t.slope.toFixed(4)} ft/ft` },
-        { label: `${bmp.name} — Dam count`, formula: 'N_cd = floor(L_s / X_cd)', substitution: `floor(${bmp.swale.length} / ${bmp.swale.checkDamSpacing})`, result: `${t.nDams} dams` },
-        { label: `${bmp.name} — Full wedge upstream length`, formula: 'H_cd / S', substitution: `${bmp.swale.checkDamHeight} / ${t.slope.toFixed(4)}`, result: `${t.fullWedgeBase.toFixed(1)} ft` },
-        { label: `${bmp.name} — Total pond Sv (wedge)`, formula: t.truncated ? 'N_cd × w_s × X·(H − S·X/2)' : 'N_cd × w_s × H²/(2S)', substitution: `${t.nDams} × ${bmp.swale.bottomWidth} × …`, result: `${fmtN(pondSv, 0)} cf` },
+        { label: `${bmp.name} — Longitudinal slope`, formula: 'S = (inv_US − inv_DS) / L_s', substitution: `(${s.invUs} − ${s.invDs}) / ${s.length}`, result: `${_eduF(S, 4)} ft/ft` },
+        { label: `${bmp.name} — Dam count`, formula: 'N_cd = floor(L_s / X_cd)', substitution: `floor(${s.length} / ${X})`, result: `${t.nDams} dams` },
+        { label: `${bmp.name} — Full wedge length`, formula: 'H / S', substitution: `${H} / ${_eduF(S, 4)}`, result: `${_eduF(t.fullWedgeBase, 1)} ft` },
+        t.truncated
+          ? { label: `${bmp.name} — Area per dam (truncated: X_cd &lt; H/S, ${X} &lt; ${_eduF(t.fullWedgeBase, 1)})`, formula: 'X·(H − S·X/2)', substitution: `${X}·(${H} − ${_eduF(S, 4)}·${X}/2)`, result: `${_eduF(area, 3)} sf` }
+          : { label: `${bmp.name} — Area per dam (full triangle: X_cd ≥ H/S, ${X} ≥ ${_eduF(t.fullWedgeBase, 1)})`, formula: 'H²/(2S)', substitution: `${H}²/(2·${_eduF(S, 4)})`, result: `${_eduF(area, 3)} sf` },
+        { label: `${bmp.name} — Wedge storage`, formula: 'N_cd · w_s · area', substitution: `${t.nDams} · ${s.bottomWidth} · ${_eduF(area, 3)}`, result: `${_eduF(c.pondWedge)} cf` },
+        { label: `${bmp.name} — Sv (Actual)${svTrace.pondModel === 'wedge' ? '' : ' — comparison only, not applied'}`, formula: 'media + gravel + wedge storage', substitution: `${_eduF(c.mediaGravelSv)} + ${_eduF(c.pondWedge)}`, result: `${_eduF(c.mediaGravelSv + c.pondWedge)} cf` },
       );
-    } else {
-      steps.push({ label: `${bmp.name} — Pond Sv (DOEE)`, formula: 'SA_avg × d_pond', substitution: `${fmtN(svTrace.components.saAvg)} × ${bmp.swale.dPond}`, result: `${fmtN(pondSv, 0)} cf` });
     }
     steps.push(
-      { label: `${bmp.name} — Media + Gravel subsurface Sv`, formula: 'SA_bot × ((d_topsoil + d_media)·n_media + (d_choker + d_gravel)·n_gravel)', substitution: `${bmp.swale.saBot} × ((${bmp.swale.dTopsoil || 0} + ${bmp.swale.dMedia})·${design.nMedia} + (${bmp.swale.dChoker || 0} + ${bmp.swale.dGravel})·${design.nGravel})`, result: `${fmtN(svTrace.components.mediaGravelSv, 0)} cf` },
-      { label: `${bmp.name} — Sv total`, formula: 'media_gravel_Sv + pond_Sv', substitution: `${fmtN(svTrace.components.mediaGravelSv, 0)} + ${fmtN(pondSv, 0)}`, result: `${fmtN(svTrace.value, 0)} cf` },
-      { label: `${bmp.name} — Rv_applied`, formula: 'min(Rv, CDA_area × 1.7 / 12)', substitution: cda ? `min(${fmtN(rvTrace.value, 0)}, ${fmtN(cap, 0)})` : `${fmtN(rvTrace.value, 0)} (no CDA cap)`, result: `${fmtN(applied, 0)} cf` },
+      { label: `${bmp.name} — Sv applied (Swale Method = ${svTrace.method})`,
+        formula: svTrace.pondModel === 'wedge' ? 'Sv (Actual)' : 'Sv (DOEE Eq. 3.23)',
+        substitution: '', result: `${_eduF(svTrace.value)} cf` },
+      { label: `${bmp.name} — Rv`, formula: 'Sv × retention_multiplier',
+        substitution: `${_eduF(svTrace.value)} × ${design.retMultiplier}`, result: `${_eduF(rvTrace.value)} cf` },
+      ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv'),
     );
     const arith = renderArithmeticTrace(steps);
+    const notes =
+      (svTrace.method === 'Actual' ? `<div class="cs-warn">${EDU_SWALE_ACTUAL_NOTE}</div>` : '') +
+      svTrace.warnings.map(w => `<div class="cs-warn">Warning: ${esc(w)}</div>`).join('');
     const fb = drySwaleFreeboardFt({
-      invUs: bmp.swale.invUs, invDs: bmp.swale.invDs,
-      checkDamHeight: bmp.swale.checkDamHeight, head15: bmp.swale.head15,
-      topBankUs: bmp.swale.topBankUs, topBankDs: bmp.swale.topBankDs,
-      topUs: bmp.swale.topUs, topDs: bmp.swale.topDs,
-      curbCutUs: bmp.swale.curbCutUs, curbCutDs: bmp.swale.curbCutDs,
-      sidewalkUs: bmp.swale.sidewalkUs, sidewalkDs: bmp.swale.sidewalkDs,
+      invUs: s.invUs, invDs: s.invDs,
+      checkDamHeight: s.checkDamHeight, head15: s.head15,
+      topBankUs: s.topBankUs, topBankDs: s.topBankDs,
+      topUs: s.topUs, topDs: s.topDs,
+      curbCutUs: s.curbCutUs, curbCutDs: s.curbCutDs,
+      sidewalkUs: s.sidewalkUs, sidewalkDs: s.sidewalkDs,
     });
+    const H = s.checkDamHeight || 0, head = s.head15 || 0;
     const freeboardLine = fb == null ? '' :
-      `<div class="cs-formula-line" style="margin-top:4px;"><b>Freeboard (DDOT §33.14.5.5 min 6″): ${fb.toFixed(2)} ft (${(fb*12).toFixed(1)}″) ${fb >= 0.5 ? '✓' : '✗'}</b></div>`;
-    return renderBlock(`${bmp.name} — Dry Swale`, arith + freeboardLine);
+      `<div class="cs-formula-line" style="margin-top:4px;">${_eduSwaleEndFb('US', s.invUs, [['top-bank', s.topBankUs], ['top-grade', s.topUs], ['curb-cut', s.curbCutUs], ['sidewalk', s.sidewalkUs]], H, head)}</div>` +
+      `<div class="cs-formula-line">${_eduSwaleEndFb('DS', s.invDs, [['top-bank', s.topBankDs], ['top-grade', s.topDs], ['curb-cut', s.curbCutDs], ['sidewalk', s.sidewalkDs]], H, head)}</div>` +
+      `<div class="cs-formula-line"><b>Freeboard (DDOT §33.14.5.5 min 6″): ${fb.toFixed(2)} ft (${(fb*12).toFixed(1)}″) ${fb >= 0.5 ? '✓' : '✗'}</b></div>`;
+    return renderBlock(`${bmp.name} — Dry Swale (${svTrace.method})`, arith + notes + freeboardLine);
   }).join('');
-  const body = overview + why + formula + renderWorked(traces || '<p>No Dry Swale BMPs in this project.</p>');
+  const reference = renderBlock('Reference example — TwoMethods sample (same swale, both methods)', renderArithmeticTrace([
+    { label: 'Inputs', formula: 'SA_top 800 sf, SA_bot 320 sf, d_mulch 0.167, d_media 2, d_choker 0.25, d_gravel 1, d_pond 1 ft; L_s 80 ft, w_s 4 ft, inv 100 → 99.2, H_cd 1 ft, X_cd 40 ft', substitution: '', result: '' },
+    { label: 'media + gravel', formula: '320·((0.167 + 2)·0.25 + (0.25 + 1)·0.4)', substitution: '', result: '333.36 cf' },
+    { label: 'DOEE pond', formula: 'SA_avg·d_pond = (800 + 320)/2 × 1', substitution: '', result: '560 cf' },
+    { label: 'Sv (DOEE Eq. 3.23)', formula: '333.36 + 560', substitution: '', result: '893.36 cf' },
+    { label: 'Wedge', formula: 'S = 0.8/80 = 0.01; H/S = 100 ft > X_cd = 40 ft → truncated; N_cd = floor(80/40) = 2', substitution: '2 · 4 · 40·(1 − 0.01·40/2) = 2 · 4 · 32', result: '256 cf' },
+    { label: 'Sv (Actual)', formula: '333.36 + 256', substitution: '', result: '589.36 cf' },
+    { label: 'Uncapped triangle (not used)', formula: '½·(H/S)·H·w per dam = ½·100·1·4 = 200 cf/dam → 400 cf', substitution: 'would count water 60 ft past the upstream dam', result: '' },
+  ]));
+  const body = overview + why + formula + renderWorked(reference + (traces || '<p>No Dry Swale BMPs in this project.</p>'));
   return renderSheetShell({
     title: 'Dry Swale Sizing',
     sub:   project.name || '',
     body,
-    footer: 'DOEE Guidebook §3.9 O-2 Dry Swale · DDOT §33.14.5',
+    footer: 'DOEE Guidebook §3.9 O-2 Dry Swale (Eq. 3.23) · DDOT §33.14.5',
   });
 }
 

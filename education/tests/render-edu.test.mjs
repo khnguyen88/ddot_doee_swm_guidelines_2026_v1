@@ -118,7 +118,7 @@ test('renderBmpCatalogPage: lists the BMP types present in project', () => {
 
 test('renderPpSizingPage: shows Sv formula + per-BMP numeric trace', () => {
   const html = renderPpSizingPage(sampleProject, sampleBmps, sampleCdas, bmpParams);
-  assert.ok(html.includes('Sv = SA × d'));
+  assert.ok(html.includes('Sv = A_p × (d_p × η_r + Ksat × t_f)'));
   assert.ok(html.includes('BMP-02-B'));
   assert.ok(html.includes('150'));
   assert.ok(html.includes('60'));  // Sv = 150*1*0.4 = 60
@@ -574,4 +574,67 @@ test('renderEisaTimestepEduPage: empty trace renders without crashing', () => {
       totals: { preCf: 0, postCf: 0, netPostCf: 0 }, lossModelUsed: 'horton' },
   );
   assert.ok(html.includes('EISA'));
+});
+
+// ─── TwoMethods sample: DOEE Eq 3.23 vs check-dam wedge (Actual) ─────────────
+import { readFile as _tmReadFile } from 'node:fs/promises';
+import { fileURLToPath as _tmFileUrl } from 'node:url';
+import { dirname as _tmDirname, join as _tmJoin } from 'node:path';
+import { parseWorkbook as _tmParse } from '../src/parse.mjs';
+import { renderDrySwaleSizingPage as _tmSwalePage } from '../src/render-edu.mjs';
+
+const _tmDir = _tmDirname(_tmFileUrl(import.meta.url));
+const _TM_XLSX = new Function(
+  (await _tmReadFile(_tmJoin(_tmDir, '..', 'lib', 'sheetjs-bundle.js'), 'utf8')) + '; return XLSX;')();
+const _tm = _tmParse(_TM_XLSX.read(new Uint8Array(await _tmReadFile(
+  _tmJoin(_tmDir, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx'))), { type: 'array' }));
+const _tmOnly = (name) => _tm.bmps.filter(b => b.name === name);
+const EDU_DEVIATION_NOTE = 'Actual mode replaces DOEE’s SA_avg × d_pond with check-dam wedge storage';
+// Worked block only (Overview / Why / Formula carry the generic narrative).
+const _worked = (html) => html.slice(html.indexOf('cs-edu-worked') >= 0 ? html.indexOf('cs-edu-worked') : 0);
+
+test('edu Dry Swale page: Overview/Why/Formula explain DOEE Eq 3.23 vs Actual wedge', () => {
+  const html = _tmSwalePage(_tm.project, _tm.bmps, _tm.cdas, _tm.params);
+  assert.ok(html.includes('Eq. 3.23'));
+  assert.ok(html.includes('authoritative'));
+  assert.ok(html.includes('X·(H − S·X/2)'), 'truncated wedge formula');
+  assert.ok(html.includes('H²/(2S)'), 'full triangle formula');
+  assert.ok(/upstream dam/.test(html), 'explains why the uncapped triangle overstates');
+  assert.ok(!html.includes('NaN'));
+});
+
+test('edu Dry Swale worked: Actual swale shows 589 / 256 truncated + deviation note', () => {
+  const html = _tmSwalePage(_tm.project, _tmOnly('BMP-04-SW-ACT'), _tm.cdas, _tm.params);
+  const w = _worked(html);
+  assert.ok(w.includes('589'));
+  assert.ok(w.includes('256'));
+  assert.ok(w.includes('893') && w.includes('560'), 'DOEE line shown for comparison');
+  assert.ok(/truncated/i.test(w));
+  assert.ok(w.includes(EDU_DEVIATION_NOTE));
+});
+
+test('edu Dry Swale worked: DOEE swale shows 893 / 560 and no deviation note', () => {
+  const html = _tmSwalePage(_tm.project, _tmOnly('BMP-03-SW-DOEE'), _tm.cdas, _tm.params);
+  const w = _worked(html);
+  assert.ok(w.includes('893'));
+  assert.ok(w.includes('560'));
+  assert.ok(!w.includes(EDU_DEVIATION_NOTE));
+  assert.ok(!html.includes('NaN'));
+});
+
+test('edu Bioretention page: DOEE Eq 3.5 with mulch + choker, no trapezoid pond', () => {
+  const html = renderBioSizingPage(_tm.project, _tmOnly('BMP-01-BIO-A'), _tm.cdas, _tm.params);
+  assert.ok(html.includes('Eq. 3.5'));
+  assert.ok(html.includes('d_mulch'));
+  assert.ok(html.includes('d_choker'));
+  assert.ok(html.includes('234'));
+  assert.ok(!html.includes('SA_pond_top'));
+});
+
+test('edu PP page: DOEE Eq 3.4 with Ksat·t_f, drawdown and Underdrained Enhanced rule', () => {
+  const html = renderPpSizingPage(sampleProject, sampleBmps, sampleCdas, bmpParams);
+  assert.ok(html.includes('Eq. 3.4'));
+  assert.ok(html.includes('t_f'));
+  assert.ok(/[Dd]rawdown/.test(html));
+  assert.ok(html.includes('d_sump'));
 });

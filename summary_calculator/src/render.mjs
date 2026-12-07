@@ -14,7 +14,7 @@ export const fmtN = (n, places = 0) => {
 };
 
 import {
-  ppSizingSv, ppRetentionValue, defaultKsat, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
+  ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE,
 } from './calc.mjs';
 import { rvProvidedPerSda, swrvComplianceTableRows } from './aggregate.mjs';
@@ -204,7 +204,16 @@ export function renderCdaPostSheet(project, cdas) {
 const PP_FOOTER  = 'DOEE Guidebook §3.5 · Permeable Pavement';
 const BIO_FOOTER = 'DOEE Guidebook §3.6 · Bioretention';
 const SWALE_FOOTER = 'DOEE Guidebook §3.9 O-2 Dry Swale · DDOT §33.14.5';
+const WET_SWALE_FOOTER = 'DOEE Guidebook §3.9 O-3 Wet Swale';
 const TREE_FOOTER = 'DOEE Guidebook §3.14 · Tree Credits';
+
+const SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
+  'The official DOEE SWMP-BMP Calc uses Eq. 3.23; confirm acceptance with the DOEE reviewer.';
+
+// Plain-number formatter for substituted formula lines (no thousands separator).
+const _scF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Number(n).toFixed(places);
+const _scLine = (html, bold = false) =>
+  `<div class="cs-formula-line">${bold ? `<b>${html}</b>` : html}</div>`;
 
 // CDA total post area (Area_Summary col D) — every CDA row with this id.
 // `rows` feeds the default-Ksat HSG lookup.
@@ -214,46 +223,111 @@ function _cdaFor(bmp, cdas) {
   return { cdaId: bmp.cdaId, postIn: rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0), rows };
 }
 
+// Most restrictive HSG (D > C > B > A) with area in the CDA — the default-Ksat source.
+function _scRestrictiveHsg(cda) {
+  if (!cda) return null;
+  return ['D', 'C', 'B', 'A'].find(h =>
+    cda.rows.some(r => r.hsg === h && ((r.postIn ?? r.areaIn) || 0) > 0)) || null;
+}
+
+// Rv applied block (template cols AN..AS): structural Rv + tree credit on the
+// same row, capped at the CDA total post area × 1.7″/12.
+function _scRvBlock(title, structuralTrace, bmp, cda, params) {
+  const treeTrace = bmp.trees ? treeRetentionCredit(bmp.trees, params.treeCredits || {}) : null;
+  const treeRv = treeTrace ? treeTrace.value : 0;
+  const rvUncapped = structuralTrace.value + treeRv;
+  const cdaArea = cda ? cda.postIn : 0;
+  const maxTrace = maxBmpCredit(cdaArea);
+  const rvApplied = maxTrace.value === 0 ? rvUncapped : Math.min(rvUncapped, maxTrace.value);
+  const pass = rvApplied === rvUncapped;
+  const treeHtml = treeRv > 0
+    ? _scLine(`Tree credit on this row = Σ count × credit = ${esc(treeTrace.steps[0].sub)} = ${_scF(treeRv)} cf`) +
+      _scLine(`Rv (uncapped) = structural Rv + tree credit = ${_scF(structuralTrace.value)} + ${_scF(treeRv)} = ${_scF(rvUncapped)} cf`, true)
+    : '';
+  const capHtml = cda
+    ? _scLine(`Max BMP Credit = CDA total post area × 1.7″ / 12 = ${fmtN(cdaArea)} × 1.7 / 12 = ${_scF(maxTrace.value)} cf`) +
+      _scLine(`Rv applied = min(Rv uncapped, Max Credit) = min(${_scF(rvUncapped)}, ${_scF(maxTrace.value)}) = ${_scF(rvApplied)} cf`, true)
+    : renderNote('No CDA assigned — no Max BMP Credit cap applies.');
+  // Engine sub/eval strings carry raw floats (589.3600000000002) — trim for print.
+  const tidy = (str) => String(str ?? '').replace(/\d+\.\d{5,}/g, m => String(Number(Number(m).toFixed(4))));
+  const shown = { ...structuralTrace,
+    steps: structuralTrace.steps.map(st => ({ ...st, sub: tidy(st.sub), eval: tidy(st.eval) })) };
+  return renderBlock(title, renderTrace(shown) + treeHtml) +
+    renderBlock('STEP 3 — Compliance (Max BMP Credit cap)',
+      capHtml +
+      renderResult(
+        pass ? 'Rv provided ≤ Max Credit — OK'
+             : `Rv capped at ${fmtN(maxTrace.value, 0)} cf (Max Credit)`,
+        rvApplied, 'cf', pass,
+      ));
+}
+
 function _renderPp(project, bmp, cda, params) {
   const designKey = `Permeable Pavement / ${bmp.subType}`;
   const design = params.bmpDesign[designKey] || { nReservoir: 0.40, retMultiplier: 1.0 };
+  const typed = typeof bmp.pp.ksat === 'number';
+  const ksat = typed ? bmp.pp.ksat : defaultKsat({
+    bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
+    cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
+  });
+  const hsg = _scRestrictiveHsg(cda);
+  const ksatSource = typed ? 'typed on the BMP row'
+    : ksat > 0 ? `default from most restrictive HSG ${hsg} in ${bmp.cdaId}`
+    : `no infiltration credit: sub-type ${bmp.subType} has no default, or no HSG in the CDA`;
   const inputsHtml = renderKvTable([
     ['BMP',           `${bmp.name} (${bmp.type} / ${bmp.subType})`],
     ['SDA',           bmp.sdaId],
     ['CDA',           bmp.cdaId || '—'],
-    ['Surface Area',  `${fmtN(bmp.pp.sa)} sf`],
-    ['Reservoir Depth', `${fmtN(bmp.pp.dReservoir, 2)} ft`],
-    ['n_reservoir',   `${design.nReservoir}`],
+    ['A_p (surface area)', `${fmtN(bmp.pp.sa)} sf`],
+    ['d_p (reservoir depth)', `${fmtN(bmp.pp.dReservoir, 2)} ft`],
+    ['η_r (reservoir porosity)', `${design.nReservoir}`],
+    ['Ksat',          `${ksat} ft/d (${ksatSource})`],
+    ['t_f (fill time)', `${PP_TF_DAYS} d`],
     ['Ret. Multiplier', `${design.retMultiplier}`],
   ]);
-  const ksat = typeof bmp.pp.ksat === 'number' ? bmp.pp.ksat : defaultKsat({
-    bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
-    cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
-  });
   const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
     nReservoir: design.nReservoir, ksat });
+  const ddTrace = ppDrawdownDays({ dReservoir: bmp.pp.dReservoir, nReservoir: design.nReservoir, ksat });
   const rvTrace = ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
     nReservoir: design.nReservoir, ksat, sv: svTrace.value, retMultiplier: design.retMultiplier });
-  const cdaArea = cda ? cda.postIn : 0;
-  const maxTrace = maxBmpCredit(cdaArea);
-  const rvApplied = maxTrace.value === 0 ? rvTrace.value : Math.min(rvTrace.value, maxTrace.value);
-  const pass = rvApplied === rvTrace.value;
+  const svHtml =
+    _scLine('Sv = A_p × (d_p × η_r + Ksat × t_f)   [DOEE Eq. 3.4]') +
+    _scLine(`Ksat × t_f = ${ksat} × ${PP_TF_DAYS} = ${_scF(ksat * PP_TF_DAYS, 4)} ft  (infiltration during filling; Ksat ${typed ? 'typed' : hsg && ksat > 0 ? `from HSG ${hsg}` : '= 0'})`) +
+    renderTrace(svTrace);
+  const ddHtml = ddTrace.value == null
+    ? renderNote('Ksat = 0 → no drawdown check (no infiltration credit).')
+    : _scLine('Drawdown t_d = d_p × η_r / Ksat   (must be ≤ 2 d)') +
+      _scLine(`= ${bmp.pp.dReservoir} × ${design.nReservoir} / ${ksat} = ${_scF(ddTrace.value, 2)} d ${ddTrace.value <= 2 ? '✓' : '✗'}`, true);
+  const udNote = bmp.subType === 'Underdrained Enhanced'
+    ? renderNote('Underdrained Enhanced: only the sump below the underdrain retains, so DOEE credits Rv = A_p·(d_sump·η_r + Ksat·t_f) + 5·A_p/100 instead of Sv × multiplier.')
+    : '';
   return renderSheetShell({
     title: `${bmp.name} — Permeable Pavement (${bmp.subType})`,
     sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
     body:
       renderBlock('INPUTS', inputsHtml) +
-      renderBlock('STEP 1 — Storage Volume (Sv)', renderTrace(svTrace)) +
-      renderBlock('STEP 2 — Retention Volume (Rv)', renderTrace(rvTrace)) +
-      renderBlock('STEP 3 — Compliance (Max BMP Credit cap)',
-        renderTrace(maxTrace) +
-        renderResult(
-          pass ? 'Rv provided ≤ Max Credit — OK'
-               : `Rv capped at ${fmtN(maxTrace.value, 0)} cf (Max Credit)`,
-          rvApplied, 'cf', pass,
-        )),
+      renderBlock('STEP 1 — Storage Volume (Sv)', svHtml) +
+      renderBlock('DRAWDOWN', ddHtml) +
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params).replace(
+        '<div class="cs-formula-block">', udNote + '<div class="cs-formula-block">'),
     footer: PP_FOOTER,
   });
+}
+
+// DOEE Eq 3.5 / 3.23 media + gravel + SA_avg·d_pond lines with substituted numbers.
+function _scMediaPondLines(g, design, svTrace, eqLabel) {
+  const bot = g.saBot ?? g.saTop;
+  const dm = g.dTopsoil || 0, dc = g.dChoker || 0;
+  const mg = svTrace.components.mediaGravelSv;
+  const pond = svTrace.components.pondSv ?? svTrace.components.pondDoee;
+  const saAvg = svTrace.components.saAvg;
+  return (
+    _scLine(`Sv = SA_bot·((d_mulch + d_media)·η_media + (d_choker + d_gravel)·η_gravel) + SA_avg·d_pond   [DOEE ${eqLabel}]`) +
+    _scLine(`SA_avg = (SA_top + SA_bot) / 2 = (${g.saTop} + ${bot}) / 2 = ${_scF(saAvg)} sf`) +
+    _scLine(`media + gravel = ${bot}·((${dm} + ${g.dMedia})·${design.nMedia} + (${dc} + ${g.dGravel})·${design.nGravel}) = ${_scF(mg)} cf`) +
+    _scLine(`SA_avg·d_pond = ${_scF(saAvg)} × ${g.dPond} = ${_scF(pond)} cf`) +
+    _scLine(`Sv (DOEE) = ${_scF(mg)} + ${_scF(pond)} = ${_scF(mg + pond)} cf`, true)
+  );
 }
 
 function _renderBio(project, bmp, cda, params) {
@@ -267,36 +341,24 @@ function _renderBio(project, bmp, cda, params) {
     dPond: bmp.bio.dPond,
   });
   const rvTrace = rvFromSv(svTrace.value, design.retMultiplier);
-  const cdaArea = cda ? cda.postIn : 0;
-  const maxTrace = maxBmpCredit(cdaArea);
-  const rvApplied = maxTrace.value === 0 ? rvTrace.value : Math.min(rvTrace.value, maxTrace.value);
-  const pass = rvApplied === rvTrace.value;
 
   const inputsHtml = renderKvTable([
     ['BMP',       `${bmp.name} (${bmp.type} / ${bmp.subType})`],
     ['SDA',       bmp.sdaId],
     ['CDA',       bmp.cdaId || '—'],
     ['SA_top',    `${fmtN(bmp.bio.saTop)} sf`],
-    ['SA_bot',    `${fmtN(bmp.bio.saBot)} sf`],
-    ['SA_pond_top', bmp.bio.saPondTop != null ? `${fmtN(bmp.bio.saPondTop)} sf` : '—'],
+    ['SA_bot',    `${fmtN(bmp.bio.saBot ?? bmp.bio.saTop)} sf (blank → SA_top)`],
+    ['d_mulch (topsoil/mulch)', `${fmtN(bmp.bio.dTopsoil || 0, 3)} ft`],
     ['d_media',   `${fmtN(bmp.bio.dMedia, 2)} ft`],
+    ['d_choker',  `${fmtN(bmp.bio.dChoker || 0, 2)} ft`],
     ['d_gravel',  `${fmtN(bmp.bio.dGravel, 2)} ft`],
     ['d_pond',    `${fmtN(bmp.bio.dPond, 2)} ft`],
-    ['n_media',   `${design.nMedia}`],
-    ['n_gravel',  `${design.nGravel}`],
+    ['η_media',   `${design.nMedia}`],
+    ['η_gravel',  `${design.nGravel}`],
     ['Ret. Multiplier', `${design.retMultiplier}`],
   ]);
 
-  const dMediaTot  = (bmp.bio.dTopsoil || 0) + (bmp.bio.dMedia || 0);
-  const dGravelTot = (bmp.bio.dChoker || 0) + (bmp.bio.dGravel || 0);
-  const mediaSv  = bmp.bio.saBot * dMediaTot  * design.nMedia;
-  const gravelSv = bmp.bio.saBot * dGravelTot * design.nGravel;
-  const svBreakdown = `
-    <div class="cs-formula-line">media_Sv  = SA_bot × (d_topsoil + d_media) × n_media = ${fmtN(bmp.bio.saBot)} × ${dMediaTot} × ${design.nMedia} = ${fmtN(mediaSv, 0)} cf</div>
-    <div class="cs-formula-line">gravel_Sv = SA_bot × (d_choker + d_gravel) × n_gravel = ${fmtN(bmp.bio.saBot)} × ${dGravelTot} × ${design.nGravel} = ${fmtN(gravelSv, 0)} cf</div>
-    <div class="cs-formula-line">pond_Sv   = SA_avg × d_pond = ${fmtN(svTrace.components.saAvg)} × ${bmp.bio.dPond} = ${fmtN(svTrace.components.pondSv, 0)} cf</div>
-    <div class="cs-formula-line"><b>Sv_total = ${fmtN(svTrace.value, 0)} cf</b></div>
-  `;
+  const svBreakdown = _scMediaPondLines(bmp.bio, design, svTrace, 'Eq. 3.5');
 
   const fb = bioFreeboardFt({
     topElev: bmp.bio.topElev, dPond: bmp.bio.dPond, head15: bmp.bio.head15,
@@ -305,17 +367,16 @@ function _renderBio(project, bmp, cda, params) {
     curbCutElev: bmp.bio.curbCutElev,
   });
   const freeboardBlock = fb == null ? '' : (() => {
-    const containments = [bmp.bio.overflowElev, bmp.bio.sidewalkElev, bmp.bio.curbCutElev]
-      .filter(e => e != null);
-    const minC = Math.min(...containments);
-    const dws = bmp.bio.topElev + bmp.bio.dPond + (bmp.bio.head15 || 0);
-    const fbIn = fb * 12;
+    const named = [['overflow', bmp.bio.overflowElev], ['sidewalk', bmp.bio.sidewalkElev],
+      ['curb-cut', bmp.bio.curbCutElev]].filter(([, e]) => e != null);
+    const minC = Math.min(...named.map(([, e]) => e));
+    const head = bmp.bio.head15 || 0;
+    const dws = bmp.bio.topElev + (bmp.bio.dPond || 0) + head;
     const passFb = fb >= 0.25;
-    return renderBlock('FREEBOARD (DDOT §33.14.5.5 min 3″)', `
-      <div class="cs-formula-line">top_elev + d_pond (design water surface) = ${bmp.bio.topElev} + ${bmp.bio.dPond} = ${dws.toFixed(2)} ft</div>
-      <div class="cs-formula-line">Min containment = ${minC.toFixed(2)} ft</div>
-      <div class="cs-formula-line"><b>Freeboard = ${minC.toFixed(2)} − ${dws.toFixed(2)} = ${fb.toFixed(2)} ft (${fbIn.toFixed(1)}″) ${passFb ? '✓' : '✗'}</b></div>
-    `);
+    return renderBlock('FREEBOARD (DDOT §33.14.5.5 min 3″)',
+      _scLine(`Design WSE = surface elev + d_pond + 15-yr head = ${bmp.bio.topElev} + ${bmp.bio.dPond} + ${head} = ${_scF(dws)} ft`) +
+      _scLine(`Min containment = min(${named.map(([n, e]) => `${n} ${e}`).join(', ')}) = ${_scF(minC)} ft`) +
+      _scLine(`Freeboard = ${_scF(minC)} − ${_scF(dws)} = ${_scF(fb)} ft (${(fb * 12).toFixed(1)}″) ${passFb ? '✓' : '✗'}`, true));
   })();
 
   return renderSheetShell({
@@ -324,103 +385,146 @@ function _renderBio(project, bmp, cda, params) {
     body:
       renderBlock('INPUTS', inputsHtml) +
       renderBlock('STORAGE VOLUME BREAKDOWN', svBreakdown) +
-      renderBlock('STEP 2 — Retention Volume (Rv)', renderTrace(rvTrace)) +
-      renderBlock('STEP 3 — Compliance (Max BMP Credit cap)',
-        renderTrace(maxTrace) +
-        renderResult(
-          pass ? 'Rv provided ≤ Max Credit — OK'
-               : `Rv capped at ${fmtN(maxTrace.value, 0)} cf (Max Credit)`,
-          rvApplied, 'cf', pass,
-        )) +
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params) +
       freeboardBlock,
     footer: BIO_FOOTER,
   });
 }
 
+// Per-end swale freeboard (template col BZ):
+//   min(tops at end) − (invert + H_cd + 15-yr head); an end with no tops shows —.
+function _scSwaleFreeboardLines(s) {
+  const H = s.checkDamHeight || 0, head = s.head15 || 0;
+  const end = (label, inv, tops) => {
+    const t = tops.filter(([, v]) => v != null);
+    if (!t.length) return { html: _scLine(`${label} freeboard = — (no top elevations given at this end)`), v: null };
+    const minTop = Math.min(...t.map(([, v]) => v));
+    const ws = (inv || 0) + H + head;
+    const v = minTop - ws;
+    return { v, html: _scLine(
+      `${label} freeboard = min(${t.map(([n, x]) => `${n} ${x}`).join(', ')}) − (inv_${label} ${inv ?? 0} + H_cd ${H} + head ${head}) = ${_scF(minTop)} − ${_scF(ws)} = ${_scF(v)} ft`) };
+  };
+  const us = end('US', s.invUs, [['top-bank', s.topBankUs], ['top-grade', s.topUs], ['curb-cut', s.curbCutUs], ['sidewalk', s.sidewalkUs]]);
+  const ds = end('DS', s.invDs, [['top-bank', s.topBankDs], ['top-grade', s.topDs], ['curb-cut', s.curbCutDs], ['sidewalk', s.sidewalkDs]]);
+  return us.html + ds.html;
+}
+
+// Wedge derivation lines (only when the channel geometry is complete).
+function _scWedgeLines(s, svTrace) {
+  const t = svTrace.pondTrace;
+  const H = s.checkDamHeight, X = s.checkDamSpacing, S = t.slope;
+  const area = t.truncated ? X * (H - S * X / 2) : H * H / (2 * S);
+  return (
+    _scLine(`L_s = ${s.length} ft    w_s = ${s.bottomWidth} ft    inv_US = ${s.invUs} ft    inv_DS = ${s.invDs} ft`) +
+    _scLine(`S = (inv_US − inv_DS) / L_s = (${s.invUs} − ${s.invDs}) / ${s.length} = ${_scF(S, 4)} ft/ft`) +
+    _scLine(`Check dam H_cd = ${H} ft    Spacing X_cd = ${X} ft`) +
+    _scLine(`N_cd = floor(L_s / X_cd) = floor(${s.length} / ${X}) = ${t.nDams} dams`) +
+    _scLine(`Full wedge length H/S = ${H} / ${_scF(S, 4)} = ${_scF(t.fullWedgeBase, 1)} ft`) +
+    (t.truncated
+      ? _scLine(`X_cd &lt; H/S (${X} &lt; ${_scF(t.fullWedgeBase, 1)}) → truncated wedge: the upstream dam cuts the wedge`) +
+        _scLine(`Per-dam area = X·(H − S·X/2) = ${X}·(${H} − ${_scF(S, 4)}·${X}/2) = ${_scF(area, 3)} sf`)
+      : _scLine(`X_cd ≥ H/S (${X} ≥ ${_scF(t.fullWedgeBase, 1)}) → full triangle`) +
+        _scLine(`Per-dam area = H²/(2S) = ${H}²/(2·${_scF(S, 4)}) = ${_scF(area, 3)} sf`)) +
+    _scLine(`Wedge storage = N_cd · w_s · area = ${t.nDams} · ${s.bottomWidth} · ${_scF(area, 3)} = ${_scF(svTrace.components.pondWedge)} cf`, true) +
+    _scLine(`Sv (Actual${svTrace.pondModel === 'wedge' ? '' : ' — comparison only, not applied'}) = media + gravel + wedge = ${_scF(svTrace.components.mediaGravelSv)} + ${_scF(svTrace.components.pondWedge)} = ${_scF(svTrace.components.mediaGravelSv + svTrace.components.pondWedge)} cf`, true)
+  );
+}
+
 function _renderDrySwale(project, bmp, cda, params) {
   const designKey = `Dry Swale / ${bmp.subType}`;
   const design = params.bmpDesign[designKey] || { nMedia: 0.25, nGravel: 0.40, retMultiplier: 0.6 };
+  const s = bmp.swale;
 
   const svTrace = drySwaleSizingSv({
-    saTop: bmp.swale.saTop, saBot: bmp.swale.saBot,
-    dTopsoil: bmp.swale.dTopsoil, dMedia: bmp.swale.dMedia, nMedia: design.nMedia,
-    dChoker: bmp.swale.dChoker, dGravel: bmp.swale.dGravel, nGravel: design.nGravel,
-    dPond: bmp.swale.dPond, method: bmp.swale.method,
-    length: bmp.swale.length, bottomWidth: bmp.swale.bottomWidth,
-    invUs: bmp.swale.invUs, invDs: bmp.swale.invDs,
-    checkDamHeight: bmp.swale.checkDamHeight,
-    checkDamSpacing: bmp.swale.checkDamSpacing,
+    saTop: s.saTop, saBot: s.saBot,
+    dTopsoil: s.dTopsoil, dMedia: s.dMedia, nMedia: design.nMedia,
+    dChoker: s.dChoker, dGravel: s.dGravel, nGravel: design.nGravel,
+    dPond: s.dPond, method: s.method,
+    length: s.length, bottomWidth: s.bottomWidth,
+    invUs: s.invUs, invDs: s.invDs,
+    checkDamHeight: s.checkDamHeight,
+    checkDamSpacing: s.checkDamSpacing,
   });
   const rvTrace = rvFromSv(svTrace.value, design.retMultiplier);
-  const cdaArea = cda ? cda.postIn : 0;
-  const maxTrace = maxBmpCredit(cdaArea);
-  const rvApplied = maxTrace.value === 0 ? rvTrace.value : Math.min(rvTrace.value, maxTrace.value);
-  const pass = rvApplied === rvTrace.value;
+  const isActual = svTrace.method === 'Actual';
 
   const inputsHtml = renderKvTable([
     ['BMP', `${bmp.name} (${bmp.type})`],
     ['SDA', bmp.sdaId],
     ['CDA', bmp.cdaId || '—'],
-    ['SA_bot', `${fmtN(bmp.swale.saBot)} sf`],
-    ['d_media',  `${fmtN(bmp.swale.dMedia, 2)} ft`],
-    ['d_gravel', `${fmtN(bmp.swale.dGravel, 2)} ft`],
-    ['d_pond',   `${fmtN(bmp.swale.dPond, 2)} ft`],
-    ['n_media',  `${design.nMedia}`],
-    ['n_gravel', `${design.nGravel}`],
+    ['Swale Method (col CA)', isActual ? 'Actual (check-dam wedge)' : 'DOEE (Eq. 3.23)'],
+    ['SA_top', `${fmtN(s.saTop)} sf`],
+    ['SA_bot', `${fmtN(s.saBot ?? s.saTop)} sf`],
+    ['d_mulch (topsoil/mulch)', `${fmtN(s.dTopsoil || 0, 3)} ft`],
+    ['d_media',  `${fmtN(s.dMedia, 2)} ft`],
+    ['d_choker', `${fmtN(s.dChoker || 0, 2)} ft`],
+    ['d_gravel', `${fmtN(s.dGravel, 2)} ft`],
+    ['d_pond',   `${fmtN(s.dPond, 2)} ft`],
+    ['η_media',  `${design.nMedia}`],
+    ['η_gravel', `${design.nGravel}`],
     ['Ret. Multiplier', `${design.retMultiplier}`],
   ]);
 
-  let geometryBlock = '';
-  if (svTrace.pondModel === 'wedge') {
-    const t = svTrace.pondTrace;
-    geometryBlock = renderBlock('CHANNEL GEOMETRY (per DDOT §33.14.5)', `
-      <div class="cs-formula-line">L_s = ${bmp.swale.length} ft    w_s = ${bmp.swale.bottomWidth} ft</div>
-      <div class="cs-formula-line">inv_US = ${bmp.swale.invUs} ft    inv_DS = ${bmp.swale.invDs} ft</div>
-      <div class="cs-formula-line">Slope S = (${bmp.swale.invUs} − ${bmp.swale.invDs}) / ${bmp.swale.length} = ${t.slope.toFixed(4)} ft/ft</div>
-      <div class="cs-formula-line">Check dam H_cd = ${bmp.swale.checkDamHeight} ft    Spacing X_cd = ${bmp.swale.checkDamSpacing} ft</div>
-      <div class="cs-formula-line">N_cd = floor(${bmp.swale.length} / ${bmp.swale.checkDamSpacing}) = ${t.nDams} dams</div>
-    `) + renderBlock('POND STORAGE PER CHECK DAM (3D WEDGE)', `
-      <div class="cs-formula-line">Full wedge upstream length = H_cd / S = ${bmp.swale.checkDamHeight} / ${t.slope.toFixed(4)} = ${t.fullWedgeBase.toFixed(1)} ft</div>
-      <div class="cs-formula-line">Effective base = min(X_cd, H_cd/S) = min(${bmp.swale.checkDamSpacing}, ${t.fullWedgeBase.toFixed(1)}) = ${t.effectiveBase.toFixed(1)} ft</div>
-      <div class="cs-formula-line">Wedge ${t.truncated ? 'truncated by next dam: X·(H − S·X/2)' : 'full triangle: H²/(2S)'}</div>
-      <div class="cs-formula-line"><b>Total pond Sv = N_cd × w_s × wedge area = ${svTrace.components.pondWedge.toFixed(0)} cf  [wedge]</b></div>
-    `);
-  }
+  const doeeBlock = renderBlock('STORAGE VOLUME — DOEE Eq. 3.23',
+    _scMediaPondLines(s, design, svTrace, 'Eq. 3.23'));
+  const geometryBlock = svTrace.pondTrace
+    ? renderBlock('CHANNEL GEOMETRY (per DDOT §33.14.5) — CHECK-DAM WEDGE', _scWedgeLines(s, svTrace))
+    : '';
+  const applied = svTrace.pondModel === 'wedge'
+    ? `Swale Method = Actual → Sv applied = media + gravel + check-dam wedge = ${_scF(svTrace.value)} cf`
+    : `Swale Method = ${svTrace.method} → Sv applied = DOEE Eq. 3.23 = ${_scF(svTrace.value)} cf`;
+  const methodBlock = renderBlock('Sv APPLIED',
+    _scLine(applied, true) +
+    (isActual ? renderWarn(SWALE_ACTUAL_NOTE) : '') +
+    svTrace.warnings.map(w => renderWarn(`Warning: ${w}`)).join(''));
 
   const fb = drySwaleFreeboardFt({
-    invUs: bmp.swale.invUs, invDs: bmp.swale.invDs,
-    checkDamHeight: bmp.swale.checkDamHeight, head15: bmp.swale.head15,
-    topBankUs: bmp.swale.topBankUs, topBankDs: bmp.swale.topBankDs,
-    topUs: bmp.swale.topUs, topDs: bmp.swale.topDs,
-    curbCutUs: bmp.swale.curbCutUs, curbCutDs: bmp.swale.curbCutDs,
-    sidewalkUs: bmp.swale.sidewalkUs, sidewalkDs: bmp.swale.sidewalkDs,
+    invUs: s.invUs, invDs: s.invDs,
+    checkDamHeight: s.checkDamHeight, head15: s.head15,
+    topBankUs: s.topBankUs, topBankDs: s.topBankDs,
+    topUs: s.topUs, topDs: s.topDs,
+    curbCutUs: s.curbCutUs, curbCutDs: s.curbCutDs,
+    sidewalkUs: s.sidewalkUs, sidewalkDs: s.sidewalkDs,
   });
-  const freeboardBlock = fb == null ? '' : (() => {
-    const usFb = bmp.swale.topUs - (bmp.swale.invUs + bmp.swale.checkDamHeight);
-    const dsFb = bmp.swale.topDs - (bmp.swale.invDs + bmp.swale.checkDamHeight);
-    const passFb = fb >= 0.5;
-    return renderBlock('FREEBOARD (DDOT §33.14.5.5 min 6″)', `
-      <div class="cs-formula-line">US water surface = inv_US + H_cd = ${bmp.swale.invUs} + ${bmp.swale.checkDamHeight} = ${(bmp.swale.invUs + bmp.swale.checkDamHeight).toFixed(2)} ft</div>
-      <div class="cs-formula-line">US freeboard = top_US − US ws = ${bmp.swale.topUs} − ${(bmp.swale.invUs + bmp.swale.checkDamHeight).toFixed(2)} = ${usFb.toFixed(2)} ft</div>
-      <div class="cs-formula-line">DS freeboard = top_DS − DS ws = ${bmp.swale.topDs} − ${(bmp.swale.invDs + bmp.swale.checkDamHeight).toFixed(2)} = ${dsFb.toFixed(2)} ft</div>
-      <div class="cs-formula-line"><b>Min freeboard = ${fb.toFixed(2)} ft (${(fb*12).toFixed(1)}″) ${passFb ? '✓' : '✗'}</b></div>
-    `);
-  })();
+  const freeboardBlock = fb == null ? '' : renderBlock('FREEBOARD (DDOT §33.14.5.5 min 6″)',
+    _scSwaleFreeboardLines(s) +
+    _scLine(`Min freeboard = ${_scF(fb)} ft (${(fb * 12).toFixed(1)}″) ${fb >= 0.5 ? '✓' : '✗'}`, true));
 
   return renderSheetShell({
     title: `${bmp.name} — Dry Swale`,
     sub:   `${project.name || ''} · ${bmp.sdaId}`,
     body:
       renderBlock('INPUTS', inputsHtml) +
+      doeeBlock +
       geometryBlock +
-      renderBlock('RETENTION VOLUME', renderTrace(rvTrace)) +
-      renderBlock('COMPLIANCE', renderTrace(maxTrace) + renderResult(
-        pass ? 'Rv provided ≤ Max Credit — OK'
-             : `Rv capped at ${fmtN(maxTrace.value, 0)} cf`,
-        rvApplied, 'cf', pass,
-      )) +
+      methodBlock +
+      _scRvBlock('RETENTION VOLUME', rvTrace, bmp, cda, params) +
       freeboardBlock,
     footer: SWALE_FOOTER,
+  });
+}
+
+function _renderWetSwale(project, bmp, cda, params) {
+  const design = params.bmpDesign[`Wet Swale / ${bmp.subType}`] || { retMultiplier: 0.1 };
+  const pool = bmp.wetSwale.poolVol || 0, ed = bmp.wetSwale.edVol || 0;
+  const sv = pool + ed;
+  const rvTrace = rvFromSv(sv, design.retMultiplier || 0);
+  return renderSheetShell({
+    title: `${bmp.name} — Wet Swale`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Permanent pool volume', `${fmtN(pool)} cf`],
+        ['Extended detention volume', `${fmtN(ed)} cf`],
+        ['Ret. Multiplier', `${design.retMultiplier}`],
+      ])) +
+      renderBlock('STEP 1 — Storage Volume (Sv)',
+        _scLine(`Sv = pool volume + ED volume = ${_scF(pool)} + ${_scF(ed)} = ${_scF(sv)} cf`, true)) +
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params),
+    footer: WET_SWALE_FOOTER,
   });
 }
 
@@ -456,6 +560,8 @@ export function renderBmpSheets(project, bmps, cdas, params) {
       pages.push(_renderBio(project, bmp, _cdaFor(bmp, cdas), params));
     } else if (bmp.type === 'Dry Swale') {
       pages.push(_renderDrySwale(project, bmp, _cdaFor(bmp, cdas), params));
+    } else if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
+      pages.push(_renderWetSwale(project, bmp, _cdaFor(bmp, cdas), params));
     } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
       pages.push(_renderTrees(project, bmp, params));
     }
