@@ -8,6 +8,23 @@ CA="DOEE" and one with CA="Actual" — so the only variable is the method.
 Two Bioretention cells round out the BMP set; bioretention has a single
 DOEE-sanctioned Sv formula (no toggle), so both bio BMPs use the same path.
 
+Every structural BMP passes the BMP Sizing Check (AV = "✓"):
+
+    BMP              SA_top  SA_bot  CDA (SF)  SA:CDA  Freeboard
+    BMP-01-BIO-A       150    (=top)    3,150    4.8%    0.25 ft
+    BMP-02-BIO-B       150    (=top)    3,150    4.8%    0.25 ft
+    BMP-03-SW-DOEE     800      320    10,000    8.0%    1.00 ft (both ends)
+    BMP-04-SW-ACT      800      320    10,000    8.0%    1.00 ft (both ends)
+
+Expected swale values (identical geometry, only CA differs):
+
+    AC = SA_bot*((Q+R)*0.25 + (T+U)*0.40) + SA_avg*d_pond
+       = 320*(2.167*0.25 + 1.25*0.40) + 560*1.0 = 333.36 + 560 = 893.36 CF
+    CB (Pond Sv DOEE)  = SA_avg*d_pond = (800+320)/2 * 1.0   = 560 CF
+    CC (Pond Sv Wedge) = N_cd*w*X*(H - S*X/2) = 2*4*40*(1 - 0.01*40/2) = 256 CF
+    AO, CA="DOEE"   = 893.36 CF
+    AO, CA="Actual" = 893.36 - 560 + 256 = 589.36 CF
+
 Run with:
 
     python -m workbook.sample_two_methods
@@ -31,7 +48,7 @@ PROJECT = {
     "MS4":             "MS4",
     "AWDZ":            "No",
     "DOEEReview":      "N/A (sample)",
-    "TotalLOD":        15000,     # 15,000 sf site
+    "TotalLOD":        30000,     # 30,000 sf site
     "RainfallRetention": 1.2,
     "RainfallEisa":      1.7,
     "Trigger":         "MLD",
@@ -41,32 +58,36 @@ PROJECT = {
 
 # One SDA, same footprint pre vs post, only land-cover composition shifts.
 # Tuple: (sda, in_prow, land_use, hsg, pre_in, post_in, out)
+# The four CDAs (26,300 sf) sit inside the 30,000 sf SDA.
 SDA_ROWS = [
-    (1, "No", "Impervious Vehicular",   "", 11940, 14060, 0),
+    (1, "No", "Impervious Vehicular",   "", 26940, 28100, 0),
     (1, "No", "Compacted (Open Space)", "C", 2000,     0, 0),
     (1, "No", "Natural (Woods)",        "C", 1060,     0, 0),
-    (1, "No", "BMP",                    "",     0,   940, 0),   # 2x320 swale + 2x150 bio
+    (1, "No", "BMP",                    "",     0,  1900, 0),   # 2x800 swale + 2x150 bio
 ]
 
 
-# One CDA per BMP. Names MUST be "CDA-1".."CDA-20" because Area_Summary's
-# CDA section pre-labels those exact strings; BMP!AR (Max BMP Credit)
-# VLOOKUPs against them. Non-canonical names return 0 → the 1.7″ cap is
-# silently bypassed and Rv flows uncapped. (See docs: "CDA naming" note.)
+# One CDA per BMP. Area_Summary auto-lists the CDA IDs used here, so any
+# naming works.
 #
-# Each CDA's total footprint is impervious + BMP (which was impervious pre-dev).
+# Each CDA's total footprint is impervious + BMP (which was impervious
+# pre-dev). The BMP land cover equals the BMP's SA_top (plan footprint at
+# the top of ponding), which is what the Sizing Check compares against.
+# CDA sizes keep SA:CDA inside DOEE's 3%..10% band:
+#   bio   150 / 3,150  = 4.8%
+#   swale 800 / 10,000 = 8.0%
 # Tuple: (cda_id, sda_id, land_use, hsg, area_within_lod)
 CDA_ROWS_PROPOSED = [
     ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 3000),
     ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 3000),
-    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 4000),
-    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 4000),
+    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 9200),
+    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 9200),
     # BMP footprints — pre-dev was impervious, post-dev is BMP land use.
-    # Bio 150 sf; swale 320 sf = 80 ft x 4 ft bottom.
+    # Bio 150 sf (vertical-walled); swale SA_top 800 sf = 80 ft x 10 ft top.
     ("CDA-1", "SDA-1", "BMP", "", 150),
     ("CDA-2", "SDA-1", "BMP", "", 150),
-    ("CDA-3", "SDA-1", "BMP", "", 320),
-    ("CDA-4", "SDA-1", "BMP", "", 320),
+    ("CDA-3", "SDA-1", "BMP", "", 800),
+    ("CDA-4", "SDA-1", "BMP", "", 800),
 ]
 
 # CDA_Existing: same footprints but the BMP footprint was impervious pre-dev.
@@ -74,8 +95,8 @@ CDA_ROWS_PROPOSED = [
 CDA_ROWS_EXISTING = [
     ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 3150),   # 3000 + 150 (pre-dev imp)
     ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 3150),
-    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 4320),   # 4000 + 320
-    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 4320),
+    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 10000),  # 9200 + 800
+    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 10000),
 ]
 
 
@@ -83,11 +104,16 @@ CDA_ROWS_EXISTING = [
 # is the CA method toggle. Check dams are H_cd = 1.0 ft high every X_cd = 40 ft
 # on a 1% grade, so the truncated wedge (256 CF) differs from the DOEE Eq 3.23
 # ponding term SAavg x d_pond = 560 CF.
+# 3:1 side slopes with d_pond = H_cd = 1.0 ft give a 10 ft top width:
+#   SA_top = 80 x (4 + 2*3*1.0) = 800 sf;  SA_bot = 80 x 4 = 320 sf.
+# Freeboard = top-of-grade - (invert + H_cd) = 1.0 ft at each end.
 SWALE_GEOM = {
     "length": 80.0,  "width":  4.0,
     "inv_us": 100.0, "inv_ds": 99.2,     # slope = 0.01 ft/ft
     "top_us": 102.0, "top_ds": 101.2,    # 2 ft top-of-bank above invert
     "h_cd":   1.0,   "x_cd":   40.0,     # 2 check dams over 80 ft
+    "side":   3,
+    "sa_bot": 320.0,                     # L x w (SA_top 800 is in BMPS)
 }
 
 # Tuple: (sda_num, bmp_name, bmp_type, sub_type, surface_sf, geom, cda_id, swale_method)
@@ -98,7 +124,7 @@ BMPS = [
     (1, "BMP-02-BIO-B",   "Bioretention", "Enhanced", 150,
      {"top_elev": 100.0, "sidewalk_elev": 101.25, "curb_cut_elev": 101.0},
      "CDA-2", None),
-    (1, "BMP-03-SW-DOEE", "Dry Swale",    "—",       800,  # SA_top = L x (w + 2*Z*d_pond)
+    (1, "BMP-03-SW-DOEE", "Dry Swale",    "—",       800,  # SA_top = L x (w + 2*z*d_pond)
      SWALE_GEOM, "CDA-3", "DOEE"),
     (1, "BMP-04-SW-ACT",  "Dry Swale",    "—",       800,
      SWALE_GEOM, "CDA-4", "Actual"),
@@ -172,6 +198,7 @@ def _fill_bmp(ws) -> None:
             ws.cell(row=row, column=57).value = 1                     # BE — cleanouts
         elif bmp_type == "Dry Swale":
             ws.cell(row=row, column=14).value = surface_sf          # N — SA_top (top-of-ponding area)
+            ws.cell(row=row, column=15).value = geom["sa_bot"]      # O — SA_bot = L x w
             ws.cell(row=row, column=17).value = 0.167               # Q — d_topsoil
             ws.cell(row=row, column=18).value = BIO_D_MEDIA         # R — d_media
             ws.cell(row=row, column=20).value = 0.25                # T — d_choker
@@ -180,7 +207,7 @@ def _fill_bmp(ws) -> None:
             # Swale supplemental (BF-BW)
             ws.cell(row=row, column=58).value = geom["length"]      # BF — L_s
             ws.cell(row=row, column=59).value = geom["width"]       # BG — w_s
-            ws.cell(row=row, column=60).value = 3                   # BH — side slope 3:1
+            ws.cell(row=row, column=60).value = geom["side"]        # BH — side slope 3:1
             ws.cell(row=row, column=63).value = geom["top_us"]      # BK — grade US
             ws.cell(row=row, column=64).value = geom["top_ds"]      # BL — grade DS
             ws.cell(row=row, column=69).value = geom["inv_us"]      # BQ — inv US
