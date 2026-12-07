@@ -358,3 +358,6 @@ TDD in `tests/` (formula-shape tests + a test that the Area_Summary ID cells ref
 
 ### Task 2b: Sample data S2
 Fix `workbook/sample.py`, `workbook/sample_trail.py`, `workbook/sample_two_methods.py`; regenerate all four workbooks; add input-cell tests. Commit: `fix(workbook): give sample BMPs footprints and consistent geometry`. Controller re-verifies in Excel (zero errors, sizing checks, Max BMP Credit > 0 for every BMP's CDA).
+
+### Decision change (2026-12-07): A5 — SA_bot becomes user input
+User revised the SA_bot decision to the recommended option. Col O "SA bot (SF)" is a USER INPUT; **blank → assumed equal to SA_top (N)** (effective SA_bot = `IF(O="",N,O)` in P, AC, AT and every other consumer). The old CDA_Proposed "BMP" land-cover SUMIFS becomes a footprint check in AV (Bio + Dry Swale): `⚠ CDA BMP area ≠ SA top` when it differs from N by > 1 sf, `⚠ No BMP land cover in CDA` when absent. Folded into Task 1b. Parsers (Task 3) read O directly and apply the same blank → SA_top default; no SUMIFS fallback needed. Samples (Task 2b): set SA_bot explicitly where it differs from SA_top, and add CDA BMP land-cover rows equal to SA_top.
