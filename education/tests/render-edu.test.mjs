@@ -677,3 +677,11 @@ test('BMP sizing pages: Type/Sub-Type not in PARAMS → warning, no fallback tra
     type: 'Dry Swale', subType: null, swale: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5, method: 'DOEE' } }], [], params);
   assert.ok(sw.includes("S-X: Type/Sub-Type 'Dry Swale / ' not in PARAMS — no credit"));
 });
+
+test('renderDrySwaleSizingPage: Actual note says the wedge assumes a rectangular channel', () => {
+  const params = { bmpDesign: { 'Dry Swale / —': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 0.6 } }, treeCredits: {} };
+  const html = _fbSwalePage(sampleProject, [{ name: 'S-A', sdaId: 'SDA-1', cdaId: null, type: 'Dry Swale', subType: '—',
+    swale: { saTop: 400, saBot: 400, dMedia: 2, dGravel: 0.5, dPond: 1, method: 'Actual',
+      length: 100, bottomWidth: 4, invUs: 100, invDs: 98, checkDamHeight: 1, checkDamSpacing: 50 } }], [], params);
+  assert.ok(html.includes('The wedge assumes a rectangular channel of bottom width w_s (side slopes ignored), so it is conservative relative to the trapezoidal section.'));
+});

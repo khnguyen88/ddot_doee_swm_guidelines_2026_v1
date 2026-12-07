@@ -407,7 +407,8 @@ function _cdaFor(bmp, cdas) {
 const _eduF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Number(n).toFixed(places);
 
 const EDU_SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
-  'The official DOEE SWMP-BMP Calc uses Eq. 3.23; confirm acceptance with the DOEE reviewer.';
+  'The official DOEE SWMP-BMP Calc uses Eq. 3.23; confirm acceptance with the DOEE reviewer. ' +
+  'The wedge assumes a rectangular channel of bottom width w_s (side slopes ignored), so it is conservative relative to the trapezoidal section.';
 
 // Worked block for a BMP whose Type + Sub-Type has no PARAMS_BMP row: the
 // template's PARAMS lookups return "", so Sv and Rv are 0 (only a tree
