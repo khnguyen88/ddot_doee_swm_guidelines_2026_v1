@@ -129,6 +129,8 @@
 //
 // Signature sheets pick up likely template drift indicators.
 
+import { bmpSv } from './bmp-sv.mjs';
+
 export const target = {
   id: 'swdb-prow',
   filename: 'SWDB Template for PROW Information.xlsx',
@@ -252,7 +254,7 @@ export const target = {
     cdaPreVehicularSf:  (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Impervious Vehicular'], 'preIn'),
 
     // Storage volume (Sv, CF)
-    sv:                 (bmp, p) => _computeSv(bmp, p),
+    sv:                 (bmp, p) => bmpSv(bmp, p),
   },
 };
 
@@ -363,27 +365,6 @@ function _sumCdaByLandUse(cdas, cdaId, landUses, key) {
   return total === 0 ? null : total;
 }
 
-// Compute Sv (storage volume provided, CF).
-// Permeable Pavement: Sv = SA × d_reservoir × n_reservoir
-// Bioretention / Dry Swale: Sv = SA_bot × (d_media·n_media + d_gravel·n_gravel + d_pond)
-// Other types: null (not applicable or sized via tree-count logic).
-function _computeSv(bmp, parsed) {
-  const design = parsed.params?.bmpDesign || {};
-  if (bmp.type === 'Permeable Pavement' && bmp.pp) {
-    const key = `Permeable Pavement / ${bmp.subType}`;
-    const d = design[key] || { nReservoir: 0.40 };
-    const n = typeof d.nReservoir === 'number' ? d.nReservoir : 0.40;
-    return bmp.pp.sa * bmp.pp.dReservoir * n;
-  }
-  if ((bmp.type === 'Bioretention' || bmp.type === 'Dry Swale') && bmp.bio) {
-    const key = `${bmp.type} / ${bmp.subType}`;
-    const d = design[key] || { nMedia: 0.40, nGravel: 0.40 };
-    const nMedia  = typeof d.nMedia  === 'number' ? d.nMedia  : 0.40;
-    const nGravel = typeof d.nGravel === 'number' ? d.nGravel : 0.40;
-    return bmp.bio.saBot * (bmp.bio.dMedia * nMedia + bmp.bio.dGravel * nGravel + bmp.bio.dPond);
-  }
-  return null;
-}
 
 // Reduce parsed.sdas to one entry per unique sdaId, sorted numerically.
 // SDA-1 → row 4, SDA-2 → row 5, …

@@ -153,11 +153,14 @@ const REQUIRED_SHEETS = ['PROJECT', 'SDA_Existing', 'SDA_Proposed',
 
 const LEGACY_SHEETS = ['SDA', 'CDA'];
 
-// Data input region matches workbook n_rows=50 (data rows 4-53). Keep in sync
-// with workbook/__main__.py; the SUMIFS summary blocks that start at row ~56
-// use labels like "SDA-1" that would otherwise be mistaken for data rows.
+// Data scan starts at row 4. Rather than a hard-coded last row, we scan
+// until EMPTY_ROW_SENTINEL consecutive fully-empty input rows have been
+// seen AFTER at least one data row. Summary rollups moved off these
+// sheets onto Area_Summary (see workbook/builders/area_summary.py), so
+// there is no risk of colliding with an "SDA-1"/"CDA-1" summary label.
 const DATA_FIRST_ROW = 4;
-const DATA_LAST_ROW = 53;
+const EMPTY_ROW_SENTINEL = 5;
+const DATA_MAX_ROW = 10000;
 
 function rejectLegacySchema(wb) {
   for (const name of LEGACY_SHEETS) {
@@ -234,14 +237,38 @@ function parseSdaRow(sheet, row) {
   };
 }
 
-function parseSdaSheet(sheet) {
+function _isEmptySdaInputRow(row) {
+  return row.sdaId == null && row.inProw == null && row.landUse == null
+      && row.hsg == null && row.areaIn == null && row.areaOut == null;
+}
+
+function _isEmptyCdaInputRow(row) {
+  return row.cdaId == null && row.sdaId == null && row.landUse == null
+      && row.hsg == null && row.areaIn == null && row.areaOut == null;
+}
+
+function _scanInputRows(sheet, parseRow, isEmpty) {
   const rows = [];
-  for (let r = DATA_FIRST_ROW; r <= DATA_LAST_ROW; r++) {
-    const row = parseSdaRow(sheet, r);
-    if (row.sdaId == null && row.landUse == null) continue;
+  let seenData = false;
+  let emptyStreak = 0;
+  for (let r = DATA_FIRST_ROW; r <= DATA_MAX_ROW; r++) {
+    const row = parseRow(sheet, r);
+    if (isEmpty(row)) {
+      if (seenData) {
+        emptyStreak++;
+        if (emptyStreak >= EMPTY_ROW_SENTINEL) break;
+      }
+      continue;
+    }
+    seenData = true;
+    emptyStreak = 0;
     rows.push(row);
   }
   return rows;
+}
+
+function parseSdaSheet(sheet) {
+  return _scanInputRows(sheet, parseSdaRow, _isEmptySdaInputRow);
 }
 
 // CDA layout (10 cols A-J per split sheet):
@@ -260,13 +287,7 @@ function parseCdaRow(sheet, row) {
 }
 
 function parseCdaSheet(sheet) {
-  const rows = [];
-  for (let r = DATA_FIRST_ROW; r <= DATA_LAST_ROW; r++) {
-    const row = parseCdaRow(sheet, r);
-    if (row.cdaId == null && row.landUse == null) continue;
-    rows.push(row);
-  }
-  return rows;
+  return _scanInputRows(sheet, parseCdaRow, _isEmptyCdaInputRow);
 }
 
 // Build a compatibility merged array for downstream consumers that still use
@@ -353,71 +374,239 @@ function _mergeCdaCompat(existing, proposed) {
   return Array.from(map.values());
 }
 
-// BMP layout (from workbook/builders/bmp.py):
-//   data rows DATA_FIRST_ROW..DATA_LAST_ROW; conditional cols by BMP type:
-//     Permeable Pavement:   F=sa, G=dReservoir
-//     Bioretention/DrySwale: N=saTop, O=saBot, Q=dMedia, S=dGravel, U=dPond
-//     Planted/Preserve Trees: AB..AG = plantedSmall..preservedHeritage
-//   Wet Swale (cols Y, Z) is not currently parsed — add here when needed.
+// BMP layout:
+//   Old 66-col schema: headers row 3, data starts row 4. Read by the fixed
+//     column positions in _parseBmpOldRow (kept only for pre-split workbooks
+//     such as tests/fixtures/minnesota-ave.xlsx).
+//   Current 81-col schema: banners row 3, column labels row 4,
+//     USER/AUTO/DROPDOWN legend row 5, data starts row 6. Read by row-4
+//     header LABEL (see _bmpHeaderMap) so column moves cannot silently
+//     shift fields. Only USER-input columns are read: files written by
+//     openpyxl carry no cached formula values, so AUTO columns are derived
+//     here when needed (e.g. bio dSump mirrors template col "d_grv below UD").
+//   Auto-detect by checking whether row 4 col A is the "BMP Name" label.
+function _detectBmpFirstRow(sheet) {
+  // Row 4 col A is the BMP Name header on the new schema, or the first BMP
+  // name on the old schema. Treat a string that looks like a label as the
+  // header signal.
+  const row4A = cell(sheet, 4, 1);
+  if (typeof row4A === 'string' && row4A.trim().toLowerCase() === 'bmp name') {
+    return 6;
+  }
+  return 4;
+}
+
+// Row-4 label → array of 1-based columns (labels such as "15-yr head (ft)"
+// appear in both the Bioretention and Dry Swale sections).
+function _bmpHeaderMap(sheet) {
+  const map = new Map();
+  const ref = sheet['!ref'];
+  let maxCol = 200;
+  if (typeof ref === 'string' && ref.includes(':')) {
+    const m = /^[A-Z]+\d+:([A-Z]+)\d+$/.exec(ref);
+    if (m) {
+      maxCol = 0;
+      for (const ch of m[1]) maxCol = maxCol * 26 + (ch.charCodeAt(0) - 64);
+    }
+  }
+  for (let c = 1; c <= maxCol; c++) {
+    const v = cell(sheet, 4, c);
+    if (typeof v !== 'string') continue;
+    const label = v.trim();
+    if (!map.has(label)) map.set(label, []);
+    map.get(label).push(c);
+  }
+  return map;
+}
+
+function _numOrNull(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+// A number the user typed into an "AUTO + USER OK" cell. A formula cell
+// (no cached value from openpyxl, or a cached value after an Excel save) is
+// the template default, not an override → null; the engine then applies the
+// same default the template formula computes.
+function _typedNumOrNull(sheet, r, c) {
+  if (c == null) return null;
+  const x = sheet[`${colToLetters(c)}${r}`];
+  if (x == null || x.f != null) return null;
+  return _numOrNull(x.v);
+}
+
+const _TREE_LABELS = [
+  ['plantedSmall',      '# Planted Small'],
+  ['plantedLarge',      '# Planted Large'],
+  ['preservedSmall',    '# Preserved Small'],
+  ['preservedLarge',    '# Preserved Large'],
+  ['preservedSpecial',  '# Preserved Special'],
+  ['preservedHeritage', '# Preserved Heritage'],
+];
+
+function _parseBmpNewRow(sheet, r, row, hdr) {
+  const col = (label, nth = 0) => (hdr.get(label) || [])[nth] ?? null;
+  const raw = (c) => (c == null ? null : cell(sheet, r, c));
+  const opt = (label, nth) => _numOrNull(raw(col(label, nth)));
+  const req = (label, nth) => opt(label, nth) ?? 0;
+  const typed = (label) => _typedNumOrNull(sheet, r, col(label));
+  // The swale's "15-yr head (ft)" is the occurrence AFTER "Swale L_s (ft)".
+  const swaleStart = col('Swale L_s (ft)');
+  const swaleHeadCol = (hdr.get('15-yr head (ft)') || [])
+    .find(c => swaleStart != null && c > swaleStart) ?? null;
+
+  const type = row.type;
+  if (type === 'Permeable Pavement') {
+    row.pp = {
+      sa:         req('PP SA Aₚ (SF)'),
+      dReservoir: req('PP dp (ft)'),
+      dSump:      req('PP d_sump (ft)'),
+      ksat:       typed('PP Ksat (ft/d)'),
+    };
+  } else if (type === 'Bioretention') {
+    const saTop = req('SA top (SF)');
+    const dGravel = req('d_gravel (ft)');
+    const udRaw = raw(col('Underdrain'));
+    const underdrain = typeof udRaw === 'string' && udRaw.trim() ? udRaw.trim() : null;
+    const udDiameterIn = opt('UD Ø (in)');
+    const udHeadspace = opt('UD headspace (ft)');
+    // Mirrors template col Y: =IF(V="Y", MAX(0, U - X - W/12), U)
+    const dSump = underdrain === 'Y'
+      ? Math.max(0, dGravel - (udHeadspace ?? 0) - (udDiameterIn ?? 0) / 12)
+      : dGravel;
+    row.bio = {
+      saTop,
+      saBot:        opt('SA bot (SF)') ?? saTop,
+      dTopsoil:     req('d_topsoil (ft)'),
+      dMedia:       req('d_media (ft)'),
+      dChoker:      req('d_choker (ft)'),
+      dGravel,
+      underdrain,
+      udDiameterIn,
+      udHeadspace,
+      dSump,
+      dPond:        req('d_pond (ft)'),
+      ksat:         typed('Ksat (ft/d)'),
+      // No source column on the 81-col template.
+      saPondTop:    null,
+      overflowElev: null,
+      topElev:      opt('Bio surface elev (ft)'),
+      head15:       opt('15-yr head (ft)', 0),
+      sidewalkElev: opt('Min sidewalk elev (ft)'),
+      curbCutElev:  opt('Min curb-cut elev (ft)'),
+    };
+  } else if (type === 'Dry Swale') {
+    const saTop = req('SA top (SF)');
+    const methodRaw = raw(col('Swale Method'));
+    row.swale = {
+      saTop,
+      saBot:           opt('SA bot (SF)') ?? saTop,
+      dTopsoil:        req('d_topsoil (ft)'),
+      dMedia:          req('d_media (ft)'),
+      dChoker:         req('d_choker (ft)'),
+      dGravel:         req('d_gravel (ft)'),
+      dPond:           req('d_pond (ft)'),
+      length:          opt('Swale L_s (ft)'),
+      bottomWidth:     opt('Swale w_s (ft)'),
+      sideSlope:       opt('Side slope (H:V)'),
+      topBankUs:       opt('Top-bank US (ft)'),
+      topBankDs:       opt('Top-bank DS (ft)'),
+      topUs:           opt('Top-grade US (ft)'),
+      topDs:           opt('Top-grade DS (ft)'),
+      curbCutUs:       opt('Curb-cut US (ft)'),
+      curbCutDs:       opt('Curb-cut DS (ft)'),
+      sidewalkUs:      opt('Sidewalk US (ft)'),
+      sidewalkDs:      opt('Sidewalk DS (ft)'),
+      invUs:           opt('Invert US (ft)'),
+      invDs:           opt('Invert DS (ft)'),
+      head15:          _numOrNull(raw(swaleHeadCol)),
+      checkDamHeight:  opt('H_cd (ft)'),
+      checkDamSpacing: opt('X_cd (ft)'),
+      method:          (typeof methodRaw === 'string' && methodRaw.trim() === 'Actual')
+                         ? 'Actual' : 'DOEE',
+    };
+  } else if (type === 'Planted Trees' || type === 'Preserve Trees') {
+    row.trees = Object.fromEntries(_TREE_LABELS.map(([k, label]) => [k, req(label)]));
+  }
+}
+
+// Old 66-col schema: fixed positions. New fields get neutral defaults so
+// downstream math for old workbooks is unchanged.
+function _parseBmpOldRow(sheet, r, row) {
+  const type = row.type;
+  if (type === 'Permeable Pavement') {
+    row.pp = {
+      sa: cell(sheet, r, 6) || 0,
+      dReservoir: cell(sheet, r, 7) || 0,
+      dSump: 0,
+      ksat: 0,
+    };
+  } else if (type === 'Bioretention') {
+    row.bio = {
+      saTop:        cell(sheet, r, 14) || 0,
+      saBot:        cell(sheet, r, 15) || 0,
+      dMedia:       cell(sheet, r, 17) || 0,
+      dGravel:      cell(sheet, r, 19) || 0,
+      dPond:        cell(sheet, r, 21) || 0,
+      dTopsoil:     0,
+      dChoker:      0,
+      dSump:        0,
+      ksat:         0,
+      // Optional geometry — null if blank, not 0.
+      saPondTop:    cell(sheet, r, 40),
+      topElev:      cell(sheet, r, 41),
+      overflowElev: cell(sheet, r, 42),
+      sidewalkElev: cell(sheet, r, 43),
+      curbCutElev:  cell(sheet, r, 44),
+    };
+  } else if (type === 'Dry Swale') {
+    row.swale = {
+      saTop:           cell(sheet, r, 14) || 0,
+      saBot:           cell(sheet, r, 15) || 0,
+      dMedia:          cell(sheet, r, 17) || 0,
+      dGravel:         cell(sheet, r, 19) || 0,
+      dPond:           cell(sheet, r, 21) || 0,
+      dTopsoil:        0,
+      dChoker:         0,
+      method:          'DOEE',
+      // Optional channel geometry — null if blank.
+      length:          cell(sheet, r, 46),
+      bottomWidth:     cell(sheet, r, 47),
+      invUs:           cell(sheet, r, 48),
+      invDs:           cell(sheet, r, 49),
+      topUs:           cell(sheet, r, 50),
+      topDs:           cell(sheet, r, 51),
+      checkDamHeight:  cell(sheet, r, 52),
+      checkDamSpacing: cell(sheet, r, 53),
+    };
+  } else if (type === 'Planted Trees' || type === 'Preserve Trees') {
+    row.trees = {
+      plantedSmall: cell(sheet, r, 28) || 0,
+      plantedLarge: cell(sheet, r, 29) || 0,
+      preservedSmall: cell(sheet, r, 30) || 0,
+      preservedLarge: cell(sheet, r, 31) || 0,
+      preservedSpecial: cell(sheet, r, 32) || 0,
+      preservedHeritage: cell(sheet, r, 33) || 0,
+    };
+  }
+}
+
 function parseBmp(sheet) {
   const rows = [];
-  for (let r = DATA_FIRST_ROW; r <= DATA_LAST_ROW; r++) {
+  const firstRow = _detectBmpFirstRow(sheet);
+  const hdr = firstRow === 6 ? _bmpHeaderMap(sheet) : null;
+  for (let r = firstRow; r <= DATA_MAX_ROW; r++) {
     const name = cell(sheet, r, 1);
+    // BMPs are contiguous; first empty name = end of list.
     if (!name) break;
-    const type = cell(sheet, r, 4);
     const row = {
       name,
       sdaId: cell(sheet, r, 2),
       cdaId: cell(sheet, r, 3),
-      type,
+      type: cell(sheet, r, 4),
       subType: cell(sheet, r, 5),
     };
-    if (type === 'Permeable Pavement') {
-      row.pp = {
-        sa: cell(sheet, r, 6) || 0,
-        dReservoir: cell(sheet, r, 7) || 0,
-      };
-    } else if (type === 'Bioretention') {
-      row.bio = {
-        saTop:        cell(sheet, r, 14) || 0,
-        saBot:        cell(sheet, r, 15) || 0,
-        dMedia:       cell(sheet, r, 17) || 0,
-        dGravel:      cell(sheet, r, 19) || 0,
-        dPond:        cell(sheet, r, 21) || 0,
-        // NEW optional geometry — null if blank, not 0.
-        saPondTop:    cell(sheet, r, 40),
-        topElev:      cell(sheet, r, 41),
-        overflowElev: cell(sheet, r, 42),
-        sidewalkElev: cell(sheet, r, 43),
-        curbCutElev:  cell(sheet, r, 44),
-      };
-    } else if (type === 'Dry Swale') {
-      row.swale = {
-        saTop:           cell(sheet, r, 14) || 0,
-        saBot:           cell(sheet, r, 15) || 0,
-        dMedia:          cell(sheet, r, 17) || 0,
-        dGravel:         cell(sheet, r, 19) || 0,
-        dPond:           cell(sheet, r, 21) || 0,
-        // NEW optional channel geometry — null if blank.
-        length:          cell(sheet, r, 46),
-        bottomWidth:     cell(sheet, r, 47),
-        invUs:           cell(sheet, r, 48),
-        invDs:           cell(sheet, r, 49),
-        topUs:           cell(sheet, r, 50),
-        topDs:           cell(sheet, r, 51),
-        checkDamHeight:  cell(sheet, r, 52),
-        checkDamSpacing: cell(sheet, r, 53),
-      };
-    } else if (type === 'Planted Trees' || type === 'Preserve Trees') {
-      row.trees = {
-        plantedSmall: cell(sheet, r, 28) || 0,
-        plantedLarge: cell(sheet, r, 29) || 0,
-        preservedSmall: cell(sheet, r, 30) || 0,
-        preservedLarge: cell(sheet, r, 31) || 0,
-        preservedSpecial: cell(sheet, r, 32) || 0,
-        preservedHeritage: cell(sheet, r, 33) || 0,
-      };
-    }
+    if (hdr) _parseBmpNewRow(sheet, r, row, hdr);
+    else _parseBmpOldRow(sheet, r, row);
     rows.push(row);
   }
   return rows;
@@ -491,7 +680,15 @@ function parseParams(sheet) {
     if (label) detentionCn[label] = cell(sheet, r, 2);
   }
 
-  return { rv, cn, bmpDesign, treeCredits, detention, detentionCn };
+  // Default Ksat by HSG (PARAMS_Ksat): rows 68-71, A = HSG, B = ft/day.
+  const ksatByHsg = {};
+  for (let r = 68; r <= 71; r++) {
+    const hsg = cell(sheet, r, 1);
+    const k = cell(sheet, r, 2);
+    if (typeof hsg === 'string' && typeof k === 'number') ksatByHsg[hsg.trim()] = k;
+  }
+
+  return { rv, cn, bmpDesign, treeCredits, detention, detentionCn, ksatByHsg };
 }
 
 /**
@@ -515,8 +712,9 @@ function parseParams(sheet) {
  *   sdas:    Array<{sdaId, inProw, landUse, hsg, preIn, preOut, postIn, postOut}>,
  *   cdas:    Array<{cdaId, sdaId, landUse, hsg, preIn, preOut, postIn, postOut}>,
  *   bmps:    Array<{name, sdaId, cdaId, type, subType,
- *                   pp?:    {sa, dReservoir},
- *                   bio?:   {saTop, saBot, dMedia, dGravel, dPond},
+ *                   pp?:    {sa, dReservoir, dSump, ksat},
+ *                   bio?:   {saTop, saBot, dTopsoil, dMedia, dChoker, dGravel, dSump, dPond, ksat, …},
+ *                   swale?: {saTop, saBot, dTopsoil, dMedia, dChoker, dGravel, dPond, length, …, method},
  *                   trees?: {plantedSmall, plantedLarge, preservedSmall, preservedLarge, preservedSpecial, preservedHeritage}}>,
  *   params:  {rv, cn, bmpDesign, treeCredits, detention: {p2In, p15In, p100In}, detentionCn}
  * }}
@@ -1034,6 +1232,121 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
 }
 
 
+// ─ src/mappings/bmp-sv.mjs ─
+
+const { bmpSv, ksatFor } = (() => {
+// src/mappings/bmp-sv.mjs
+// DOEE storage volume (Sv, CF) for one parsed BMP — the value written to the
+// compliance cells General Retention '2. BMP Data'!S and SWDB 'BMPs'!V.
+//
+// Same math as the summary calculator engine (summary_calculator/src/calc.mjs
+// ppSizingSv / bioSizingSv / drySwaleSizingSv / checkDamWedgeSv / defaultKsat)
+// and the template BMP sheet col AO. Copied here because the populator is a
+// separate app with its own build. The official DOEE SWMP-BMP Calc remains the
+// authoritative compliance source.
+//
+//   Permeable Pavement (DOEE Eq 3.3): Ap·(dp·ηr + Ksat·tf), tf = 0.083 d
+//   Bioretention       (DOEE Eq 3.5):
+//     SAbot·((d_topsoil + d_media)·ηmedia + (d_choker + d_gravel)·ηgravel) + SAavg·d_pond
+//   Dry Swale          (DOEE Eq 3.23): same as bioretention. Swale Method =
+//     'Actual' replaces SAavg·d_pond with the truncated check-dam wedge
+//     Ncd·w·(X ≥ H/S ? H²/(2S) : X·(H − S·X/2)), Ncd = floor(L/X),
+//     S = (inv_US − inv_DS)/L. Incomplete wedge geometry → DOEE value.
+const PP_TF_DAYS = 0.083;
+
+const DEFAULT_DESIGN = {
+  'Permeable Pavement': { nReservoir: 0.40 },
+  'Bioretention':       { nMedia: 0.25, nGravel: 0.40 },
+  'Dry Swale':          { nMedia: 0.25, nGravel: 0.40 },
+};
+
+const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
+function _design(bmp, parsed) {
+  const d = parsed?.params?.bmpDesign || {};
+  return d[`${bmp.type} / ${bmp.subType}`] || DEFAULT_DESIGN[bmp.type] || {};
+}
+
+// Template PP col I / Bio col AB default: for PP Enhanced / Underdrained
+// Enhanced and Bio Enhanced / Enhanced w/ Underdrain, PARAMS_Ksat of the most
+// restrictive HSG (D > C > B > A) with area in the BMP's CDA on CDA_Proposed.
+// Anything else → 0.
+const KSAT_SUBTYPES = {
+  'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
+  'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
+};
+function defaultKsat(bmp, parsed) {
+  if (!(KSAT_SUBTYPES[bmp.type] || []).includes(bmp.subType)) return 0;
+  // Raw CDA_Proposed rows keep their own HSG; the merged `cdas` array
+  // collapses rows by land use, so it is only a fallback.
+  const rows = parsed?.cdaProposed ?? parsed?.cdas ?? [];
+  const areaByHsg = { A: 0, B: 0, C: 0, D: 0 };
+  for (const r of rows) {
+    if (r.cdaId !== (bmp.cdaId ?? null)) continue;
+    if (!(r.hsg in areaByHsg)) continue;
+    areaByHsg[r.hsg] += _num(r.postIn ?? r.areaIn);
+  }
+  const hsg = ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0);
+  return hsg ? _num(parsed?.params?.ksatByHsg?.[hsg]) : 0;
+}
+
+// Ksat the template uses: the typed value, else the HSG default.
+function ksatFor(bmp, parsed) {
+  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp : bmp.bio;
+  if (sub && _isNum(sub.ksat)) return sub.ksat;
+  return defaultKsat(bmp, parsed);
+}
+
+// Media/gravel + DOEE ponding parts of the bioretention / dry swale Sv.
+function _bioParts(g, design) {
+  const top = _num(g.saTop);
+  const bot = g.saBot == null ? top : _num(g.saBot);
+  const saAvg = (top + bot) / 2;
+  const mediaGravel = bot * ((_num(g.dTopsoil) + _num(g.dMedia)) * _num(design.nMedia)
+                           + (_num(g.dChoker) + _num(g.dGravel)) * _num(design.nGravel));
+  return { mediaGravel, pondDoee: saAvg * _num(g.dPond) };
+}
+
+// Check-dam ponding wedge for a dry swale; null when geometry is incomplete.
+function checkDamWedgeSv(s) {
+  const { length: L, bottomWidth: w, invUs, invDs, checkDamHeight: H, checkDamSpacing: X } = s;
+  if (![L, w, invUs, invDs, H, X].every(_isNum) || L === 0 || X === 0) return null;
+  const S = (invUs - invDs) / L;
+  if (S === 0) return null;
+  const N = Math.floor(L / X);
+  const area = X >= H / S ? H * H / (2 * S) : X * (H - S * X / 2);
+  return N * w * area;
+}
+
+/**
+ * DOEE Sv (CF) for one parsed BMP; null for BMP types without a storage
+ * volume (trees, unsupported practices).
+ */
+function bmpSv(bmp, parsed) {
+  const design = _design(bmp, parsed);
+  if (bmp.type === 'Permeable Pavement' && bmp.pp) {
+    const Ap = _num(bmp.pp.sa), dp = _num(bmp.pp.dReservoir);
+    return Ap * (dp * _num(design.nReservoir) + ksatFor(bmp, parsed) * PP_TF_DAYS);
+  }
+  if (bmp.type === 'Bioretention' && bmp.bio) {
+    const { mediaGravel, pondDoee } = _bioParts(bmp.bio, design);
+    return mediaGravel + pondDoee;
+  }
+  if (bmp.type === 'Dry Swale' && bmp.swale) {
+    const { mediaGravel, pondDoee } = _bioParts(bmp.swale, design);
+    if (bmp.swale.method === 'Actual') {
+      const wedge = checkDamWedgeSv(bmp.swale);
+      if (wedge != null) return mediaGravel + wedge;
+    }
+    return mediaGravel + pondDoee;
+  }
+  return null;
+}
+
+return { bmpSv, ksatFor };
+})();
+
 // ─ src/mappings/general-retention.mjs ─
 
 const target_0 = (() => {
@@ -1182,7 +1495,7 @@ return {
     cdaImperviousSf:         (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Impervious Vehicular', 'Impervious Non-Vehicular']),
     cdaBmpSf:                (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['BMP']),
 
-    sv:                      (bmp, p) => _computeSv(bmp, p),
+    sv:                      (bmp, p) => bmpSv(bmp, p),
 
     // ---------- Detention CNs ----------
     detentionNaturalCn:      (_row, p) => p.params.detentionCn?.Natural ?? 70,
@@ -1273,27 +1586,6 @@ function _sumCdaByLandUse(cdas, cdaId, landUses) {
     .reduce((n, c) => n + (c.postIn || 0), 0);
 }
 
-// Compute Sv (storage volume provided by this BMP, in CF).
-// Permeable Pavement:  Sv = SA × d_reservoir × n_reservoir
-// Bioretention/DrySwale: Sv = SA_bot × (d_media·n_media + d_gravel·n_gravel + d_pond)
-// Tree BMPs and other practices: null (sized elsewhere via Group + tree count).
-function _computeSv(bmp, parsed) {
-  const design = parsed.params?.bmpDesign || {};
-  if (bmp.type === 'Permeable Pavement' && bmp.pp) {
-    const key = `Permeable Pavement / ${bmp.subType}`;
-    const d = design[key] || { nReservoir: 0.40 };
-    const n = typeof d.nReservoir === 'number' ? d.nReservoir : 0.40;
-    return bmp.pp.sa * bmp.pp.dReservoir * n;
-  }
-  if ((bmp.type === 'Bioretention' || bmp.type === 'Dry Swale') && bmp.bio) {
-    const key = `${bmp.type} / ${bmp.subType}`;
-    const d = design[key] || { nMedia: 0.40, nGravel: 0.40 };
-    const nMedia = typeof d.nMedia === 'number' ? d.nMedia : 0.40;
-    const nGravel = typeof d.nGravel === 'number' ? d.nGravel : 0.40;
-    return bmp.bio.saBot * (bmp.bio.dMedia * nMedia + bmp.bio.dGravel * nGravel + bmp.bio.dPond);
-  }
-  return null;
-}
 
 // Return the parsed SDAs reduced to one entry per unique sdaId, preserving
 // first-seen order (important: SDA #1 → row 9, SDA #2 → row 10, …).
@@ -1801,7 +2093,7 @@ return {
     cdaPreVehicularSf:  (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Impervious Vehicular'], 'preIn'),
 
     // Storage volume (Sv, CF)
-    sv:                 (bmp, p) => _computeSv(bmp, p),
+    sv:                 (bmp, p) => bmpSv(bmp, p),
   },
 };
 
@@ -1912,27 +2204,6 @@ function _sumCdaByLandUse(cdas, cdaId, landUses, key) {
   return total === 0 ? null : total;
 }
 
-// Compute Sv (storage volume provided, CF).
-// Permeable Pavement: Sv = SA × d_reservoir × n_reservoir
-// Bioretention / Dry Swale: Sv = SA_bot × (d_media·n_media + d_gravel·n_gravel + d_pond)
-// Other types: null (not applicable or sized via tree-count logic).
-function _computeSv(bmp, parsed) {
-  const design = parsed.params?.bmpDesign || {};
-  if (bmp.type === 'Permeable Pavement' && bmp.pp) {
-    const key = `Permeable Pavement / ${bmp.subType}`;
-    const d = design[key] || { nReservoir: 0.40 };
-    const n = typeof d.nReservoir === 'number' ? d.nReservoir : 0.40;
-    return bmp.pp.sa * bmp.pp.dReservoir * n;
-  }
-  if ((bmp.type === 'Bioretention' || bmp.type === 'Dry Swale') && bmp.bio) {
-    const key = `${bmp.type} / ${bmp.subType}`;
-    const d = design[key] || { nMedia: 0.40, nGravel: 0.40 };
-    const nMedia  = typeof d.nMedia  === 'number' ? d.nMedia  : 0.40;
-    const nGravel = typeof d.nGravel === 'number' ? d.nGravel : 0.40;
-    return bmp.bio.saBot * (bmp.bio.dMedia * nMedia + bmp.bio.dGravel * nGravel + bmp.bio.dPond);
-  }
-  return null;
-}
 
 // Reduce parsed.sdas to one entry per unique sdaId, sorted numerically.
 // SDA-1 → row 4, SDA-2 → row 5, …
@@ -1970,26 +2241,37 @@ const target_3 = (() => {
 //     C56 = Design Type dropdown  ("Enhanced" | "Underdrained Enhanced" | "Standard")
 //     C57 = Ap / SA (ft²)
 //     C58 = dp / d_reservoir (ft)  [also serves as underdrained total depth]
-//     C59 = dsump (ft)  [Underdrained Enhanced only; left blank for plain Enhanced]
+//     C59 = dsump (ft)  [Underdrained Enhanced only, written when > 0]
 //     C60 = ŋr (porosity, default 0.4 — we do not overwrite; blank has it)
-//     C61 = Ksat (ft/day) — site-specific, left blank for designer
+//     C61 = Ksat (ft/day) — typed Ksat, else the template's HSG default;
+//           written only when > 0 (otherwise the official cell is untouched)
+//     C62 = tf (0.083 d, fixed)
+//     Official Sv C65 = C57·(C58·C60 + C61·C62)
 //
 //   Sheet "3.6 Bioretention" (input block rows 56–75):
 //     C57 = Type dropdown  ("Enhanced" | "Enhanced with Underdrain" | "Standard")
 //     C58 = SAtop (ft²)
 //     C59 = SAbottom (ft²)
-//     C61 = dmedia (ft)
-//     C63 = dgravel (ft)
+//     C61 = dmedia (ft)   = d_topsoil + d_media   (DOEE dmedia includes mulch/topsoil)
+//     C63 = dgravel (ft)  = d_choker + d_gravel − d_sump
+//     C64 = dsump (ft)    = d_sump (gravel below the underdrain; = d_gravel
+//                           when there is no underdrain)
 //     C66 = dponding (ft)
-//     (C60/C62/C64/C65 are formula or default cells; not overwritten)
+//     C68 = Ksat (ft/day) — as for PP; written only when > 0
+//     (C60/C62/C65 are formula or default cells; not overwritten)
+//     Official Sv C67 = C59·(C61·0.25 + (C63 + C64)·0.4) + C60·C66
+//       = SAbot·((d_topsoil + d_media)·0.25 + (d_choker + d_gravel)·0.4) + SAavg·d_pond
 //
 //   Sheet "3.9 O-2 Dry Swale" (input block rows 28–39):
 //     C29 = SAtop (ft²)
 //     C30 = SAbottom (ft²)
-//     C32 = dmedia (ft)
-//     C34 = dgravel (ft)
+//     C32 = dmedia (ft)   = d_topsoil + d_media
+//     C34 = dgravel (ft)  = d_choker + d_gravel
 //     C36 = dponding (ft)
 //     (No sub-type dropdown on this sheet)
+//     Official Sv C37 = C30·(C32·0.25 + C34·0.4) + C31·C36 (DOEE Eq. 3.23).
+//     A swale with Swale Method = Actual gets a warning: the compliance Sv
+//     (bmp-sv.mjs) uses the check-dam wedge instead of SAavg·d_pond.
 //
 //   Sheet "3.14 Tree Planting Preservation" (input block rows 36–43):
 //     C37 = T-1 SMALL  → planted small trees
@@ -2082,30 +2364,53 @@ return {
       const cells = [];
       if (bmp.type === 'Permeable Pavement') {
         if (!bmp.pp) { warnings.push(`${bmp.name}: missing pp sub-object; skipped.`); continue; }
+        const pp = bmp.pp;
+        const ppType = _ppSubType(bmp.subType);
         cells.push(
-          { sheet, ref: 'C56', value: _ppSubType(bmp.subType) },
-          { sheet, ref: 'C57', value: bmp.pp.sa },
-          { sheet, ref: 'C58', value: bmp.pp.dReservoir },
+          { sheet, ref: 'C56', value: ppType },
+          { sheet, ref: 'C57', value: pp.sa },
+          { sheet, ref: 'C58', value: pp.dReservoir },
         );
+        if (ppType === 'Underdrained Enhanced' && pp.dSump > 0) {
+          cells.push({ sheet, ref: 'C59', value: pp.dSump });
+        }
+        // C60 is ŋr (0.4) on the official sheet — never written. Ksat is C61.
+        const ppKsat = ksatFor(bmp, parsed);
+        if (ppKsat > 0) cells.push({ sheet, ref: 'C61', value: ppKsat });
       } else if (bmp.type === 'Bioretention') {
         if (!bmp.bio) { warnings.push(`${bmp.name}: missing bio sub-object; skipped.`); continue; }
+        const b = bmp.bio;
+        // DOEE dmedia includes the mulch/topsoil layer; dgravel includes the
+        // choker stone. The sheet adds dsump to dgravel (C63 + C64), so C63
+        // carries the stone above the sump.
+        const dSump = _n(b.dSump);
         cells.push(
           { sheet, ref: 'C57', value: _bioSubType(bmp.subType) },
-          { sheet, ref: 'C58', value: bmp.bio.saTop },
-          { sheet, ref: 'C59', value: bmp.bio.saBot },
-          { sheet, ref: 'C61', value: bmp.bio.dMedia },
-          { sheet, ref: 'C63', value: bmp.bio.dGravel },
-          { sheet, ref: 'C66', value: bmp.bio.dPond },
+          { sheet, ref: 'C58', value: b.saTop },
+          { sheet, ref: 'C59', value: b.saBot },
+          { sheet, ref: 'C61', value: _depth(_n(b.dTopsoil) + _n(b.dMedia)) },
+          { sheet, ref: 'C63', value: _depth(_n(b.dChoker) + _n(b.dGravel) - dSump) },
+          { sheet, ref: 'C64', value: dSump },
+          { sheet, ref: 'C66', value: b.dPond },
         );
+        const bioKsat = ksatFor(bmp, parsed);
+        if (bioKsat > 0) cells.push({ sheet, ref: 'C68', value: bioKsat });
       } else if (bmp.type === 'Dry Swale') {
         if (!bmp.swale) { warnings.push(`${bmp.name}: missing swale sub-object; skipped.`); continue; }
+        const s = bmp.swale;
         cells.push(
-          { sheet, ref: 'C29', value: bmp.swale.saTop },
-          { sheet, ref: 'C30', value: bmp.swale.saBot },
-          { sheet, ref: 'C32', value: bmp.swale.dMedia },
-          { sheet, ref: 'C34', value: bmp.swale.dGravel },
-          { sheet, ref: 'C36', value: bmp.swale.dPond },
+          { sheet, ref: 'C29', value: s.saTop },
+          { sheet, ref: 'C30', value: s.saBot },
+          { sheet, ref: 'C32', value: _depth(_n(s.dTopsoil) + _n(s.dMedia)) },
+          { sheet, ref: 'C34', value: _depth(_n(s.dChoker) + _n(s.dGravel)) },
+          { sheet, ref: 'C36', value: s.dPond },
         );
+        if (s.method === 'Actual') {
+          warnings.push(
+            `${bmp.name}: Swale Method = Actual (check-dam wedge ponding). The official ` +
+            `SWMP-BMP Calc computes DOEE Eq. 3.23 (SAavg × d_pond); its Sv will differ ` +
+            `from the value written to General Retention / SWDB.`);
+        }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }
         const t = bmp.trees;
@@ -2149,6 +2454,17 @@ function _bioSubType(subType) {
   }
   // "Enhanced" and any unrecognized value → plain "Enhanced"
   return 'Enhanced';
+}
+
+// Numeric input or 0.
+function _n(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+// Summed depths (ft) rounded to 1e-9 so float noise (0.167 + 2) is not
+// written into the official sheet.
+function _depth(v) {
+  return Math.round(v * 1e9) / 1e9;
 }
 
 })();

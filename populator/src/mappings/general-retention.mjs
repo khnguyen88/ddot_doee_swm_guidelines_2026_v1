@@ -35,6 +35,8 @@
 //
 // Signature sheets picked to detect template drift.
 
+import { bmpSv } from './bmp-sv.mjs';
+
 export const target = {
   id: 'general-retention',
   filename: 'General Retention Compliance Calculator.xlsx',
@@ -143,7 +145,7 @@ export const target = {
     cdaImperviousSf:         (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Impervious Vehicular', 'Impervious Non-Vehicular']),
     cdaBmpSf:                (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['BMP']),
 
-    sv:                      (bmp, p) => _computeSv(bmp, p),
+    sv:                      (bmp, p) => bmpSv(bmp, p),
 
     // ---------- Detention CNs ----------
     detentionNaturalCn:      (_row, p) => p.params.detentionCn?.Natural ?? 70,
@@ -234,27 +236,6 @@ function _sumCdaByLandUse(cdas, cdaId, landUses) {
     .reduce((n, c) => n + (c.postIn || 0), 0);
 }
 
-// Compute Sv (storage volume provided by this BMP, in CF).
-// Permeable Pavement:  Sv = SA × d_reservoir × n_reservoir
-// Bioretention/DrySwale: Sv = SA_bot × (d_media·n_media + d_gravel·n_gravel + d_pond)
-// Tree BMPs and other practices: null (sized elsewhere via Group + tree count).
-function _computeSv(bmp, parsed) {
-  const design = parsed.params?.bmpDesign || {};
-  if (bmp.type === 'Permeable Pavement' && bmp.pp) {
-    const key = `Permeable Pavement / ${bmp.subType}`;
-    const d = design[key] || { nReservoir: 0.40 };
-    const n = typeof d.nReservoir === 'number' ? d.nReservoir : 0.40;
-    return bmp.pp.sa * bmp.pp.dReservoir * n;
-  }
-  if ((bmp.type === 'Bioretention' || bmp.type === 'Dry Swale') && bmp.bio) {
-    const key = `${bmp.type} / ${bmp.subType}`;
-    const d = design[key] || { nMedia: 0.40, nGravel: 0.40 };
-    const nMedia = typeof d.nMedia === 'number' ? d.nMedia : 0.40;
-    const nGravel = typeof d.nGravel === 'number' ? d.nGravel : 0.40;
-    return bmp.bio.saBot * (bmp.bio.dMedia * nMedia + bmp.bio.dGravel * nGravel + bmp.bio.dPond);
-  }
-  return null;
-}
 
 // Return the parsed SDAs reduced to one entry per unique sdaId, preserving
 // first-seen order (important: SDA #1 → row 9, SDA #2 → row 10, …).

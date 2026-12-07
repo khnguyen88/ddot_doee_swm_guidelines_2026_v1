@@ -15,26 +15,37 @@
 //     C56 = Design Type dropdown  ("Enhanced" | "Underdrained Enhanced" | "Standard")
 //     C57 = Ap / SA (ft²)
 //     C58 = dp / d_reservoir (ft)  [also serves as underdrained total depth]
-//     C59 = dsump (ft)  [Underdrained Enhanced only; left blank for plain Enhanced]
+//     C59 = dsump (ft)  [Underdrained Enhanced only, written when > 0]
 //     C60 = ŋr (porosity, default 0.4 — we do not overwrite; blank has it)
-//     C61 = Ksat (ft/day) — site-specific, left blank for designer
+//     C61 = Ksat (ft/day) — typed Ksat, else the template's HSG default;
+//           written only when > 0 (otherwise the official cell is untouched)
+//     C62 = tf (0.083 d, fixed)
+//     Official Sv C65 = C57·(C58·C60 + C61·C62)
 //
 //   Sheet "3.6 Bioretention" (input block rows 56–75):
 //     C57 = Type dropdown  ("Enhanced" | "Enhanced with Underdrain" | "Standard")
 //     C58 = SAtop (ft²)
 //     C59 = SAbottom (ft²)
-//     C61 = dmedia (ft)
-//     C63 = dgravel (ft)
+//     C61 = dmedia (ft)   = d_topsoil + d_media   (DOEE dmedia includes mulch/topsoil)
+//     C63 = dgravel (ft)  = d_choker + d_gravel − d_sump
+//     C64 = dsump (ft)    = d_sump (gravel below the underdrain; = d_gravel
+//                           when there is no underdrain)
 //     C66 = dponding (ft)
-//     (C60/C62/C64/C65 are formula or default cells; not overwritten)
+//     C68 = Ksat (ft/day) — as for PP; written only when > 0
+//     (C60/C62/C65 are formula or default cells; not overwritten)
+//     Official Sv C67 = C59·(C61·0.25 + (C63 + C64)·0.4) + C60·C66
+//       = SAbot·((d_topsoil + d_media)·0.25 + (d_choker + d_gravel)·0.4) + SAavg·d_pond
 //
 //   Sheet "3.9 O-2 Dry Swale" (input block rows 28–39):
 //     C29 = SAtop (ft²)
 //     C30 = SAbottom (ft²)
-//     C32 = dmedia (ft)
-//     C34 = dgravel (ft)
+//     C32 = dmedia (ft)   = d_topsoil + d_media
+//     C34 = dgravel (ft)  = d_choker + d_gravel
 //     C36 = dponding (ft)
 //     (No sub-type dropdown on this sheet)
+//     Official Sv C37 = C30·(C32·0.25 + C34·0.4) + C31·C36 (DOEE Eq. 3.23).
+//     A swale with Swale Method = Actual gets a warning: the compliance Sv
+//     (bmp-sv.mjs) uses the check-dam wedge instead of SAavg·d_pond.
 //
 //   Sheet "3.14 Tree Planting Preservation" (input block rows 36–43):
 //     C37 = T-1 SMALL  → planted small trees
@@ -64,6 +75,8 @@
 //     "Enhanced"            → "Enhanced"
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
+
+import { ksatFor } from './bmp-sv.mjs';
 
 export const target = {
   id: 'swmp-bmp-calc',
@@ -127,30 +140,53 @@ export const target = {
       const cells = [];
       if (bmp.type === 'Permeable Pavement') {
         if (!bmp.pp) { warnings.push(`${bmp.name}: missing pp sub-object; skipped.`); continue; }
+        const pp = bmp.pp;
+        const ppType = _ppSubType(bmp.subType);
         cells.push(
-          { sheet, ref: 'C56', value: _ppSubType(bmp.subType) },
-          { sheet, ref: 'C57', value: bmp.pp.sa },
-          { sheet, ref: 'C58', value: bmp.pp.dReservoir },
+          { sheet, ref: 'C56', value: ppType },
+          { sheet, ref: 'C57', value: pp.sa },
+          { sheet, ref: 'C58', value: pp.dReservoir },
         );
+        if (ppType === 'Underdrained Enhanced' && pp.dSump > 0) {
+          cells.push({ sheet, ref: 'C59', value: pp.dSump });
+        }
+        // C60 is ŋr (0.4) on the official sheet — never written. Ksat is C61.
+        const ppKsat = ksatFor(bmp, parsed);
+        if (ppKsat > 0) cells.push({ sheet, ref: 'C61', value: ppKsat });
       } else if (bmp.type === 'Bioretention') {
         if (!bmp.bio) { warnings.push(`${bmp.name}: missing bio sub-object; skipped.`); continue; }
+        const b = bmp.bio;
+        // DOEE dmedia includes the mulch/topsoil layer; dgravel includes the
+        // choker stone. The sheet adds dsump to dgravel (C63 + C64), so C63
+        // carries the stone above the sump.
+        const dSump = _n(b.dSump);
         cells.push(
           { sheet, ref: 'C57', value: _bioSubType(bmp.subType) },
-          { sheet, ref: 'C58', value: bmp.bio.saTop },
-          { sheet, ref: 'C59', value: bmp.bio.saBot },
-          { sheet, ref: 'C61', value: bmp.bio.dMedia },
-          { sheet, ref: 'C63', value: bmp.bio.dGravel },
-          { sheet, ref: 'C66', value: bmp.bio.dPond },
+          { sheet, ref: 'C58', value: b.saTop },
+          { sheet, ref: 'C59', value: b.saBot },
+          { sheet, ref: 'C61', value: _depth(_n(b.dTopsoil) + _n(b.dMedia)) },
+          { sheet, ref: 'C63', value: _depth(_n(b.dChoker) + _n(b.dGravel) - dSump) },
+          { sheet, ref: 'C64', value: dSump },
+          { sheet, ref: 'C66', value: b.dPond },
         );
+        const bioKsat = ksatFor(bmp, parsed);
+        if (bioKsat > 0) cells.push({ sheet, ref: 'C68', value: bioKsat });
       } else if (bmp.type === 'Dry Swale') {
         if (!bmp.swale) { warnings.push(`${bmp.name}: missing swale sub-object; skipped.`); continue; }
+        const s = bmp.swale;
         cells.push(
-          { sheet, ref: 'C29', value: bmp.swale.saTop },
-          { sheet, ref: 'C30', value: bmp.swale.saBot },
-          { sheet, ref: 'C32', value: bmp.swale.dMedia },
-          { sheet, ref: 'C34', value: bmp.swale.dGravel },
-          { sheet, ref: 'C36', value: bmp.swale.dPond },
+          { sheet, ref: 'C29', value: s.saTop },
+          { sheet, ref: 'C30', value: s.saBot },
+          { sheet, ref: 'C32', value: _depth(_n(s.dTopsoil) + _n(s.dMedia)) },
+          { sheet, ref: 'C34', value: _depth(_n(s.dChoker) + _n(s.dGravel)) },
+          { sheet, ref: 'C36', value: s.dPond },
         );
+        if (s.method === 'Actual') {
+          warnings.push(
+            `${bmp.name}: Swale Method = Actual (check-dam wedge ponding). The official ` +
+            `SWMP-BMP Calc computes DOEE Eq. 3.23 (SAavg × d_pond); its Sv will differ ` +
+            `from the value written to General Retention / SWDB.`);
+        }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }
         const t = bmp.trees;
@@ -194,4 +230,15 @@ function _bioSubType(subType) {
   }
   // "Enhanced" and any unrecognized value → plain "Enhanced"
   return 'Enhanced';
+}
+
+// Numeric input or 0.
+function _n(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+// Summed depths (ft) rounded to 1e-9 so float noise (0.167 + 2) is not
+// written into the official sheet.
+function _depth(v) {
+  return Math.round(v * 1e9) / 1e9;
 }

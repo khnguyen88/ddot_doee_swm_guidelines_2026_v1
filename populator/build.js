@@ -28,6 +28,8 @@ const paths = {
   xlsx:     join(SRC,  'xlsx-surgical.mjs'),
   populate: join(SRC,  'populate.mjs'),
   ui:       join(SRC,  'ui.mjs'),
+  // Shared by several mappings (imported, not a target itself).
+  bmpSv:    join(SRC,  'mappings', 'bmp-sv.mjs'),
   mappings: [
     join(SRC, 'mappings', 'general-retention.mjs'),
     join(SRC, 'mappings', 'ddot-mep.mjs'),
@@ -76,7 +78,7 @@ async function toDataUrl(filePath, mimeType) {
 }
 
 async function main() {
-  const [devHtml, stylesCss, parseJs, xlsxJs, populateJs, uiJs, sheetjs, jszip, ...mappingJs] =
+  const [devHtml, stylesCss, parseJs, xlsxJs, populateJs, uiJs, bmpSvJs, sheetjs, jszip, ...mappingJs] =
     await Promise.all([
       readFile(paths.dev,      'utf8'),
       readFile(paths.styles,   'utf8'),
@@ -84,6 +86,7 @@ async function main() {
       readFile(paths.xlsx,     'utf8'),
       readFile(paths.populate, 'utf8'),
       readFile(paths.ui,       'utf8'),
+      readFile(paths.bmpSv,    'utf8'),
       readFile(paths.sheetjs,  'utf8'),
       readFile(paths.jszip,    'utf8'),
       ...paths.mappings.map(p => readFile(p, 'utf8')),
@@ -116,6 +119,13 @@ async function main() {
     deduplicateColToLetters(stripRelativeImports(xlsxJs)),
     '// ─ src/populate.mjs ─',
     stripRelativeImports(populateJs),
+    // Wrapped in an IIFE so its private helpers stay out of the shared scope;
+    // only the names the mappings import are exposed.
+    '// ─ src/mappings/bmp-sv.mjs ─',
+    `const { bmpSv, ksatFor } = (() => {
+${stripRelativeImports(bmpSvJs)}
+return { bmpSv, ksatFor };
+})();`,
     ...mappingJs.flatMap((m, i) => [
       `// ─ src/mappings/${MAPPING_NAMES[i]}.mjs ─`,
       stripMappingFile(m, i),
