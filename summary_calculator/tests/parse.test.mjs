@@ -203,3 +203,95 @@ test('parse: params.tr55 reads the 6 Appendix F coefficient rows', () => {
   assert.equal(params.tr55[5][3], -0.01259);
   assert.equal(params.detention.p2In, 3.14);
 });
+
+// ---------------------------------------------------------------------------
+// 81-column BMP layout (row 4 = labels, row 5 = USER/AUTO tags, data row 6).
+// Fields are read by header label, not by fixed column position. The repo-root
+// samples are written by openpyxl and carry no cached formula values, so only
+// USER-input columns are asserted here.
+// ---------------------------------------------------------------------------
+async function loadRootSample(name) {
+  const bytes = await readFile(join(__dirname, '..', '..', name));
+  return XLSX.read(new Uint8Array(bytes), { type: 'array' });
+}
+
+test('parse (81-col): TwoMethods bioretention reads by header label', async () => {
+  const twb = await loadRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx');
+  const { bmps } = parseWorkbook(twb);
+  const b = bmps.find(x => x.name === 'BMP-01-BIO-A');
+  assert.ok(b && b.bio, 'BMP-01-BIO-A bio sub-object');
+  assert.equal(b.bio.saTop, 150);
+  assert.equal(b.bio.saBot, 150, 'blank SA bot defaults to SA top');
+  assert.equal(b.bio.dTopsoil, 0.25);
+  assert.equal(b.bio.dMedia, 2);
+  assert.equal(b.bio.dChoker, 0.25);
+  assert.equal(b.bio.dGravel, 1);
+  assert.equal(b.bio.dPond, 0.5);
+  assert.equal(b.bio.underdrain, 'N');
+  assert.equal(b.bio.dSump, 1, 'no underdrain: sump depth = full gravel depth');
+  assert.equal(b.bio.topElev, 100);
+  assert.equal(b.bio.head15, 0.25);
+  assert.equal(b.bio.sidewalkElev, 101.25);
+  assert.equal(b.bio.curbCutElev, 101);
+  assert.equal(b.bio.saPondTop, null);
+  assert.equal(b.bio.overflowElev, null);
+  assert.equal(b.bio.ksat, 0, 'formula Ksat with no cached value reads as 0');
+});
+
+test('parse (81-col): TwoMethods dry swales read by header label', async () => {
+  const twb = await loadRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx');
+  const { bmps } = parseWorkbook(twb);
+  for (const [name, method] of [['BMP-03-SW-DOEE', 'DOEE'], ['BMP-04-SW-ACT', 'Actual']]) {
+    const s = bmps.find(x => x.name === name);
+    assert.ok(s && s.swale, `${name} swale sub-object`);
+    assert.equal(s.swale.saTop, 800);
+    assert.equal(s.swale.saBot, 320);
+    assert.equal(s.swale.dTopsoil, 0.167);
+    assert.equal(s.swale.dMedia, 2);
+    assert.equal(s.swale.dChoker, 0.25);
+    assert.equal(s.swale.dGravel, 1);
+    assert.equal(s.swale.dPond, 1);
+    assert.equal(s.swale.length, 80);
+    assert.equal(s.swale.bottomWidth, 4);
+    assert.equal(s.swale.sideSlope, 3);
+    assert.equal(s.swale.topUs, 102);
+    assert.equal(s.swale.topDs, 101.2);
+    assert.equal(s.swale.invUs, 100);
+    assert.equal(s.swale.invDs, 99.2);
+    assert.equal(s.swale.topBankUs, null);
+    assert.equal(s.swale.checkDamHeight, 1);
+    assert.equal(s.swale.checkDamSpacing, 40);
+    assert.equal(s.swale.method, method);
+  }
+});
+
+test('parse (81-col): MinnesotaAve trees, PP and swale 15-yr head read by label', async () => {
+  const mwb = await loadRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
+  const { bmps } = parseWorkbook(mwb);
+  const byName = Object.fromEntries(bmps.map(b => [b.name, b]));
+  const t = byName['BMP-05-T'];
+  assert.equal(t.trees.plantedLarge, 8);
+  assert.equal(t.trees.preservedLarge, 2);
+  assert.equal(t.trees.plantedSmall, 0);
+  const pp = byName['BMP-03-A'];
+  assert.equal(pp.pp.sa, 1290);
+  assert.equal(pp.pp.dReservoir, 1);
+  assert.equal(pp.pp.dSump, 0);
+  assert.equal(pp.pp.ksat, 0);
+  const sw = byName['BMP-05-S'];
+  assert.equal(sw.swale.head15, 0.25, 'swale 15-yr head is the occurrence after Swale L_s');
+  assert.equal(sw.swale.length, 50);
+  assert.equal(sw.swale.checkDamSpacing, 25);
+});
+
+test('parse (old schema): new BMP fields get neutral defaults', () => {
+  const { bmps } = parseWorkbook(wb);
+  const bio = bmps.find(b => b.type === 'Bioretention');
+  assert.equal(bio.bio.dTopsoil, 0);
+  assert.equal(bio.bio.dChoker, 0);
+  assert.equal(bio.bio.dSump, 0);
+  assert.equal(bio.bio.ksat, 0);
+  const sw = bmps.find(b => b.type === 'Dry Swale');
+  assert.equal(sw.swale.method, 'DOEE');
+  assert.equal(sw.swale.dTopsoil, 0);
+});
