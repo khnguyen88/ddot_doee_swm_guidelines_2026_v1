@@ -573,6 +573,14 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
   const swaleHeadCol = (hdr.get('15-yr head (ft)') || [])
     .find(c => swaleStart != null && c > swaleStart) ?? null;
 
+  // Treatment train: "Downstream BMP" (template col CD, official General
+  // Retention '2. BMP Data'!X). Kept as typed; matched to BMP names
+  // case-insensitively, as the template's COUNTIF / MATCH / SUMIFS do.
+  // Workbooks without the column have no routing.
+  const downRaw = raw(col('Downstream BMP'));
+  row.downstream = typeof downRaw === 'number' ? String(downRaw)
+    : (typeof downRaw === 'string' && downRaw !== '' ? downRaw : null);
+
   const type = row.type;
   if (type === 'Permeable Pavement') {
     row.pp = {
@@ -731,6 +739,7 @@ function parseBmp(sheet, canon) {
       cdaId: canon.cdaId(cell(sheet, r, 3)),
       type: canon.bmpType(cell(sheet, r, 4)),
       subType: canon.subType(cell(sheet, r, 5)),
+      downstream: null,
     };
     if (hdr) _parseBmpNewRow(sheet, r, row, hdr, canon);
     else _parseBmpOldRow(sheet, r, row);
@@ -847,8 +856,7 @@ function parseParams(sheet) {
  * }}
  * @throws if a required sheet is missing, if a legacy-schema workbook is detected,
  *         or if PROJECT!B9/B10 (Retention/EISA rainfall) are empty.
- */
-function parseWorkbook(wb) {
+ */function parseWorkbook(wb) {
   rejectLegacySchema(wb);
   for (const name of REQUIRED_SHEETS) requireSheet(wb, name);
 
@@ -1631,6 +1639,9 @@ const target_0 = (() => {
 //       J-M = CDA Pre-Construction Land Cover (Natural/Compacted/Impervious/BMP)
 //       N = Vehicular Access Area in CDA
 //       S = Storage Volume Provided by BMP (Sv, CF) — user entry
+//       P..W = calculated (P = own-CDA 1.7" runoff, Q = SUMIFS(U, X, B),
+//              R = P + Q, T = MIN(Rv, R), U = MAX(R - T, 0))
+//       X = Downstream BMP (dropdown of the col B BMP IDs) — treatment train
 //
 //   Sheet "3. Detention":
 //     Per-SDA table starts at row 8 (rows 8..24 available). Columns B-F, H, J, L
@@ -1644,6 +1655,7 @@ const target_0 = (() => {
 // Signature sheets picked to detect template drift.
 
 
+
 return {
   id: 'general-retention',
   filename: 'General Retention Compliance Calculator.xlsx',
@@ -1652,7 +1664,7 @@ return {
   // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
   // is left blank (bmpSv → null) because the template gives them no credit.
   build(parsed) {
-    return { warnings: bmpParamWarnings(parsed) };
+    return { warnings: [...bmpParamWarnings(parsed), ...trainWarnings(parsed)] };
   },
   signatureSheets: [
     'Compliance Check Summary',
@@ -1712,6 +1724,10 @@ return {
         { col: 'M', from: '*derive:cdaBmpSf' },
         // Storage volume provided by this BMP
         { col: 'S', from: '*derive:sv' },
+        // Treatment train: official BMP ID (col B = C-D) of the downstream
+        // BMP's row, only when the template routes this row (Train Check ✓).
+        // The official Q/R/T/U formulas then route the same volume.
+        { col: 'X', from: '*derive:downstreamBmpId' },
       ],
     },
 
@@ -1761,6 +1777,7 @@ return {
     cdaBmpSf:                (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['BMP']),
 
     sv:                      (bmp, p) => bmpSv(bmp, p),
+    downstreamBmpId:         (bmp, p) => officialDownstreamId(bmp, p),
 
     // ---------- Detention CNs ----------
     detentionNaturalCn:      (_row, p) => p.params.detentionCn?.Natural ?? 70,
@@ -2224,6 +2241,7 @@ const target_2 = (() => {
 // Signature sheets pick up likely template drift indicators.
 
 
+
 return {
   id: 'swdb-prow',
   filename: 'SWDB Template for PROW Information.xlsx',
@@ -2232,7 +2250,10 @@ return {
   // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
   // is left blank (bmpSv → null) because the template gives them no credit.
   build(parsed) {
-    return { warnings: bmpParamWarnings(parsed) };
+    // One CDA per structural BMP: each SWDB BMP row carries its CDA land
+    // cover, so a shared CDA would be counted on two rows.
+    const shared = trainWarnings(parsed).filter(w => w.includes(SHARED_CDA_WARNING));
+    return { warnings: [...bmpParamWarnings(parsed), ...shared] };
   },
   signatureSheets: ['Drainage Areas', 'BMPs'],
 
