@@ -1,8 +1,8 @@
 // Retention section: storage (per BMP type), structural Rv, and the
 // treatment-train cap from the official General Retention Compliance
 // Calculator '2. BMP Data' (P, Q, R, T, U). Values come from the engine.
-import { bioSizingSv, DOEE_MAX_CREDIT_RV } from './calc.mjs';
-import { bmpDesignFor, cdaCoverByLandUse } from './aggregate.mjs';
+import { bioSizingSv, ppSizingSv, ppRetentionValue, PP_TF_DAYS, DOEE_MAX_CREDIT_RV } from './calc.mjs';
+import { bmpDesignFor, bmpKsat, cdaCoverByLandUse } from './aggregate.mjs';
 import { cuLine, cuNum, cuZ, SECTION_TITLES } from './comp-util.mjs';
 
 // [land use, area key, Rv key, subscript]
@@ -61,12 +61,35 @@ export function crRvStructLine(sv, design, rv) {
 
 // Storage builders: (bmp, design, ctx, o) → lines (must include sv and rvStruct).
 // Tasks 11 and 12 add 'pp' and 'swale'.
+function crStoragePp(bmp, design, ctx, o) {
+  const g = bmp.pp;
+  const k = cuZ(bmpKsat(bmp, ctx.cdas, ctx.params));
+  const Ap = cuZ(g.sa), dp = cuZ(g.dReservoir), ds = cuZ(g.dSump), nr = cuZ(design.nReservoir);
+  const sv = ppSizingSv({ sa: Ap, dReservoir: dp, nReservoir: nr, ksat: k }).value;
+  const rv = ppRetentionValue({ subType: bmp.subType, sa: Ap, dSump: ds, nReservoir: nr, ksat: k,
+    sv, retMultiplier: design.retMultiplier }).value;
+  const ud = bmp.subType === 'Underdrained Enhanced';
+  return [
+    crL({ key: 'sv', cell: 'cs', label: 'Storage volume (DOEE Eq. 3.4)', symbol: 'Sv',
+      equation: 'Sv = Ap × (dp × η_r + Ksat × t_f)',
+      substituted: `${crN(Ap, 0)} × (${crN(dp)} × ${nr} + ${k} × ${PP_TF_DAYS})`, value: sv, units: 'cf',
+      note: "Official '3.5 Permeable Pavement' C65" }),
+    ud
+      ? crL({ key: 'rvStruct', cell: 'cs', label: 'Retention value of the BMP', symbol: 'Rv',
+          equation: 'Rv = Ap × (d_sump × η_r + Ksat × t_f) + 5 × Ap / 100',
+          substituted: `${crN(Ap, 0)} × (${crN(ds)} × ${nr} + ${k} × ${PP_TF_DAYS}) + 5 × ${crN(Ap, 0)} / 100`,
+          value: rv, units: 'cf', note: "Official '3.5 Permeable Pavement' C67 (Underdrained Enhanced)" })
+      : crRvStructLine(sv, design, rv),
+  ];
+}
+
 const CR_STORAGE = {
   bio: (bmp, design, ctx, o) => [
     ...crStorageBio(bmp, design),
     crRvStructLine(o.sv, design, o.structuralRv),
     crDSumpLine(bmp.bio),
   ],
+  pp: crStoragePp,
 };
 
 export function buildRetention(ctx, bmp, i, kind) {

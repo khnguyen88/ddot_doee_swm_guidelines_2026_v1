@@ -55,3 +55,26 @@ test('retention: no CDA and nothing routed in → no cap (capApplies N, R and U 
   assert.equal(val(m, 'remaining'), null);
   approx(val(m, 'rvApplied'), 234.375, 1e-9);
 });
+const trail = loadParsed(SAMPLES.trail);
+
+test('retention: Trail SW-PA-A (PP Enhanced) hand values', () => {
+  const m = model(buildCompContext(trail), 'SW-PA-A');
+  // Sv = 21,964 × (1 × 0.4 + 4.8 × 0.083) = 17,536.0576
+  approx(val(m, 'sv'), 17536.0576, 1e-6);
+  approx(val(m, 'rvStruct'), 17536.0576, 1e-6);
+  approx(val(m, 'P'), 4099.946667, 1e-5);
+  approx(val(m, 'rvApplied'), 4099.946667, 1e-5);
+  approx(val(m, 'remaining'), 0, 1e-9);
+  assert.match(ret(m).lines.find(l => l.key === 'sv').equation, /Ap × \(dp × η_r \+ Ksat × t_f\)/);
+});
+
+test('retention: PP Underdrained Enhanced uses the official C67 form', () => {
+  const p = structuredClone(trail);
+  const b = p.bmps.find(x => x.name === 'SW-PA-A');
+  b.subType = 'Underdrained Enhanced';
+  b.pp.dSump = 0.5;
+  const m = model(buildCompContext(p), 'SW-PA-A');
+  // 21,964 × (0.5 × 0.4 + 4.8 × 0.083) + 5 × 21,964 / 100 = 14,241.4576
+  approx(val(m, 'rvStruct'), 14241.4576, 1e-6);
+  assert.match(ret(m).lines.find(l => l.key === 'rvStruct').equation, /5 × Ap \/ 100/);
+});
