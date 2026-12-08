@@ -51,7 +51,7 @@
 // Only cells with a confident data source in the parsed workbook are written.
 // Everything else (narratives, hotspot flags, obstacle descriptions, phase-5
 // BMP sizing columns) is left blank for the designer to fill in. The fixture
-// `tests/fixtures/minnesota-ave.xlsx` only carries land-cover + tree-count
+// Minnesota Ave sample only carries land-cover + tree-count
 // data, so the 65% / 90% phase outputs will match the 30% phase in content;
 // adding phase-specific inputs is a future extension.
 

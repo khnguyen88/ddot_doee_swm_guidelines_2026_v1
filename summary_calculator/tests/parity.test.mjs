@@ -14,7 +14,7 @@ import {
   detentionSummary, HORTON_INFIL_LOSS_B, HORTON_INFIL_LOSS_C,
 } from '../src/calc.mjs';
 
-const fixtureBytes = await readFile(join(__dirname, 'fixtures', 'minnesota-ave.xlsx'));
+const fixtureBytes = await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx'));
 const wb = XLSX.read(new Uint8Array(fixtureBytes), { type: 'array' });
 const parsed = parseWorkbook(wb);
 

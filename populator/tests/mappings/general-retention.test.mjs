@@ -27,7 +27,7 @@ const { applyMapping } = await import('../../src/populate.mjs');
 const { openXlsx, readCell } = await import('../../src/xlsx-surgical.mjs');
 const { target: mapping } = await import('../../src/mappings/general-retention.mjs');
 
-const fixtureBytes = await readFile(join(__dirname, '..', 'fixtures', 'minnesota-ave.xlsx'));
+const fixtureBytes = await readFile(join(__dirname, '..', '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx'));
 const wb = XLSX.read(new Uint8Array(fixtureBytes), { type: 'array' });
 const blankBytes = await readFile(join(__dirname, '..', '..', 'blanks', 'general-retention.xlsx'));
 
@@ -91,11 +91,23 @@ test('BMP-02-A BMP Group is "Bioretention - Enhanced" in F7', () => {
   assert.equal(readCell(populated, '2. BMP Data', 'F7'), 'Bioretention - Enhanced');
 });
 
-test('BMP-02-A Sv ≈ 315 CF in S7', () => {
-  // Sv = SA_bot × (d_media·n_media + d_gravel·n_gravel + d_pond)
-  //    = 210 × (2.0·0.40 + 0.5·0.40 + 0.5) = 315 CF
+test('BMP-02-A Sv ≈ 328.125 CF in S7', () => {
+  // Template BMP!AC (Bio Sv) = SA_bot·((d_topsoil+d_media)·n_media
+  //   + (d_choker+d_gravel)·n_gravel) + SA_avg·d_pond
+  //   = 210·((0.25+2)·0.25 + (0.25+1)·0.40) + 210·0.5 = 328.125 CF
+  // (matches the Excel-recalculated BMP!AO for this sample).
   const sv = readCell(populated, '2. BMP Data', 'S7');
-  assert.ok(Math.abs(sv - 315) < 1, `expected ~315, got ${sv}`);
+  assert.ok(Math.abs(sv - 328.125) < 0.01, `expected ~328.125, got ${sv}`);
+});
+
+test('BMP-02-A CDA land cover: impervious 2790 in L7, BMP 210 in M7', () => {
+  // CDA-2-1 proposed = 2790 Impervious Vehicular + 210 BMP footprint.
+  assert.equal(readCell(populated, '2. BMP Data', 'L7'), 2790);
+  assert.equal(readCell(populated, '2. BMP Data', 'M7'), 210);
+});
+
+test('SDA #2 Post BMP = 210 SF in T10', () => {
+  assert.equal(readCell(populated, '1. Site Drainage Areas', 'T10'), 210);
 });
 
 // ----- Detention table ("3. Detention", first data row = 8) -----

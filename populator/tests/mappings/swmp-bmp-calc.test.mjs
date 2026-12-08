@@ -21,7 +21,7 @@ const { applyMapping } = await import('../../src/populate.mjs');
 const { openXlsx, readCell } = await import('../../src/xlsx-surgical.mjs');
 const { target: mapping } = await import('../../src/mappings/swmp-bmp-calc.mjs');
 
-const fixtureBytes = await readFile(join(__dirname, '..', 'fixtures', 'minnesota-ave.xlsx'));
+const fixtureBytes = await readFile(join(__dirname, '..', '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx'));
 const wb = XLSX.read(new Uint8Array(fixtureBytes), { type: 'array' });
 const blankBytes = await readFile(join(__dirname, '..', '..', 'blanks', 'swmp-bmp-calc.xlsm'));
 
@@ -57,8 +57,12 @@ test('swmp-bmp-calc: BMP-02-A (first Bioretention) file writes to C57–C66', as
   assert.equal(readCell(populated, '3.6 Bioretention', 'C57'), 'Enhanced');
   assert.equal(readCell(populated, '3.6 Bioretention', 'C58'), 210);
   assert.equal(readCell(populated, '3.6 Bioretention', 'C59'), 210);
-  assert.equal(readCell(populated, '3.6 Bioretention', 'C61'), 2);
-  assert.equal(readCell(populated, '3.6 Bioretention', 'C63'), 0.5);
+  // dmedia = d_topsoil + d_media = 0.25 + 2; dgravel = d_choker + d_gravel =
+  // 0.25 + 1 (no underdrain, so dsump C64 = 0). Official Sv C67 =
+  // 210·(2.25·0.25 + 1.25·0.4) + 210·0.5 = 328.125 = template BMP!AO.
+  assert.equal(readCell(populated, '3.6 Bioretention', 'C61'), 2.25);
+  assert.equal(readCell(populated, '3.6 Bioretention', 'C63'), 1.25);
+  assert.equal(readCell(populated, '3.6 Bioretention', 'C64'), 0);
   assert.equal(readCell(populated, '3.6 Bioretention', 'C66'), 0.5);
 });
 

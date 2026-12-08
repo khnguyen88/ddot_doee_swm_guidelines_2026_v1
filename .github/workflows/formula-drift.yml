@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'workbook/**'
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'
+      - 'tests/test_committed_samples_current.py'
       - 'summary_calculator/src/calc.mjs'
       - 'summary_calculator/src/aggregate.mjs'
       - 'scripts/validate_doee_calc_parity.py'
@@ -16,6 +18,8 @@ on:
   pull_request:
     paths:
       - 'workbook/**'
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'
+      - 'tests/test_committed_samples_current.py'
       - 'summary_calculator/src/calc.mjs'
       - 'summary_calculator/src/aggregate.mjs'
       - 'scripts/validate_doee_calc_parity.py'
@@ -43,6 +47,9 @@ jobs:
 
       - name: Validate formula shapes
         run: python scripts/validate_formula_shapes.py -v
+
+      - name: Committed template and samples match the generator
+        run: python -m pytest tests/test_committed_samples_current.py -v
 
       - name: Run JS hand-calc parity tests
         run: python -m pytest tests/test_calc_mjs_against_doee_hand_calcs.py -v

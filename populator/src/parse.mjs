@@ -340,7 +340,7 @@ function _mergeCdaCompat(existing, proposed) {
 // BMP layout:
 //   Old 66-col schema: headers row 3, data starts row 4. Read by the fixed
 //     column positions in _parseBmpOldRow (kept only for pre-split workbooks
-//     such as tests/fixtures/minnesota-ave.xlsx).
+//     such as tests/fixtures/minnesota-ave-pre-81col.xlsx).
 //   Current 81-col schema: banners row 3, column labels row 4,
 //     USER/AUTO/DROPDOWN legend row 5, data starts row 6. Read by row-4
 //     header LABEL (see _bmpHeaderMap) so column moves cannot silently

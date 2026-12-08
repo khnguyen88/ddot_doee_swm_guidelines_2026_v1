@@ -28,7 +28,7 @@ if str(REPO_ROOT) not in sys.path:
 from workbook import calculations as calc
 
 
-FIXTURE_XLSX = REPO_ROOT / "summary_calculator" / "tests" / "fixtures" / "minnesota-ave.xlsx"
+FIXTURE_XLSX = REPO_ROOT / "SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx"
 FIXTURE_JSON = REPO_ROOT / "summary_calculator" / "tests" / "fixtures" / "minnesota-ave.reference.json"
 
 # SWRv capture depth. This is a calc-logic baseline, NOT the fixture's
@@ -170,7 +170,7 @@ def main() -> None:
         }
 
     out = {
-        "source": "minnesota-ave.xlsx",
+        "source": FIXTURE_XLSX.name,
         "rainfall_in": RAINFALL_IN,
         "swrv_req_cf_per_sda": {k: round(v, 4) for k, v in swrv_req.items()},
         "swrv_req_cf_site_total": round(site_swrv, 4),

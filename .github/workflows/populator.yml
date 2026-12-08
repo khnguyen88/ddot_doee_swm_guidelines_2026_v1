@@ -6,11 +6,13 @@ on:
       - 'populator/**'
       - 'docs/doee_spreadsheet_calculators/**'
       - 'summary_calculator/src/parse.mjs'  # populator copies it
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'   # tests load the root samples directly
   pull_request:
     paths:
       - 'populator/**'
       - 'docs/doee_spreadsheet_calculators/**'
       - 'summary_calculator/src/parse.mjs'
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'   # tests load the root samples directly
 
 jobs:
   tests:

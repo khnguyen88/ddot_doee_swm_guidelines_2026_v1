@@ -142,12 +142,12 @@ function _b64ToBytes(b64) {
 const DEMO_SPECS = {
   minnesota: {
     label: 'Minnesota Ave (demo)',
-    devPath: './tests/fixtures/minnesota-ave.xlsx',
+    devPath: '../SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx',  // repo-root sample; serve the repo root in dev
     b64Var: 'DEMO_XLSX_B64',          // injected by build.js
   },
   trail: {
     label: 'Multi-Use Trail (EISA 438 demo)',
-    devPath: './tests/fixtures/trail.xlsx',
+    devPath: '../SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx',
     b64Var: 'DEMO_XLSX_TRAIL_B64',    // injected by build.js
   },
 };

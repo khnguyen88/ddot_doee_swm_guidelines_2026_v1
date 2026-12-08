@@ -33,7 +33,7 @@ const { populateAll, applyMapping } = await import('../../src/populate.mjs');
 const { openXlsx, readCell } = await import('../../src/xlsx-surgical.mjs');
 const { target: rwhMapping } = await import('../../src/mappings/rainwater-harvesting.mjs');
 
-const fixtureBytes = await readFile(join(__dirname, '..', 'fixtures', 'minnesota-ave.xlsx'));
+const fixtureBytes = await readFile(join(__dirname, '..', '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx'));
 const wb = XLSX.read(new Uint8Array(fixtureBytes), { type: 'array' });
 const blankBytes = await readFile(join(__dirname, '..', '..', 'blanks', 'rainwater-harvesting.xlsx'));
 

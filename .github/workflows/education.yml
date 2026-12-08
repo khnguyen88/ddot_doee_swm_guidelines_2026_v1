@@ -7,6 +7,7 @@ on:
       - 'summary_calculator/src/calc.mjs'
       - 'summary_calculator/src/aggregate.mjs'
       - 'summary_calculator/src/parse.mjs'
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'   # tests load the root samples directly
       - 'scripts/sync-education-engines.sh'
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - 'summary_calculator/src/calc.mjs'
       - 'summary_calculator/src/aggregate.mjs'
       - 'summary_calculator/src/parse.mjs'
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'   # tests load the root samples directly
 
 jobs:
   test:

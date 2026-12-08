@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const distUrl    = 'file://' + join(__dirname, '..', 'education.html');
-const fixturePath = join(__dirname, 'fixtures', 'minnesota-ave.xlsx');
+const fixturePath = join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
 
 test('smoke: empty state dropzone renders as a block', async ({ page }) => {
   await page.goto(distUrl);

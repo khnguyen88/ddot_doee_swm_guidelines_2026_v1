@@ -20,7 +20,7 @@
 //
 // Minnesota Ave fixture (10 SDAs, all PROW):
 //   SDA-1: post comp=170 impV=6910; pre comp=170 impV=6910. No BMP in SDA-1.
-//   SDA-2: post comp=349 impV=6689. BMPs: BMP-02-A (Bioretention/Enhanced, Sv=315)
+//   SDA-2: post comp=349 impV=6479 BMP=210. BMPs: BMP-02-A (Bioretention/Enhanced, Sv=328.125)
 //                                          BMP-02-B (Permeable Pavement/Enhanced, Sv=60)
 //   SDA-4: BMP-04-T (Planted Trees, tree count from fixture)
 
@@ -42,7 +42,7 @@ const { applyMapping } = await import('../../src/populate.mjs');
 const { openXlsx, readCell } = await import('../../src/xlsx-surgical.mjs');
 const { target: mapping } = await import('../../src/mappings/swdb-prow.mjs');
 
-const fixtureBytes = await readFile(join(__dirname, '..', 'fixtures', 'minnesota-ave.xlsx'));
+const fixtureBytes = await readFile(join(__dirname, '..', '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx'));
 const wb = XLSX.read(new Uint8Array(fixtureBytes), { type: 'array' });
 const blankBytes = await readFile(join(__dirname, '..', '..', 'blanks', 'swdb-prow.xlsx'));
 
@@ -107,11 +107,20 @@ test('swdb-prow: BMP-02-A BMP type = "Traditional bioretention - Enhanced" in K4
   assert.equal(readCell(populated, 'BMPs', 'K4'), 'Traditional bioretention - Enhanced');
 });
 
-test('swdb-prow: BMP-02-A Sv ≈ 315 CF in V4', () => {
-  // Sv = saBot × (dMedia·nMedia + dGravel·nGravel + dPond)
-  //    = 210 × (2.0×0.40 + 0.5×0.40 + 0.5) = 315 CF
+test('swdb-prow: BMP-02-A Sv ≈ 328.125 CF in V4', () => {
+  // Template BMP!AC = 210·((0.25+2)·0.25 + (0.25+1)·0.40) + 210·0.5 = 328.125 CF
   const sv = readCell(populated, 'BMPs', 'V4');
-  assert.ok(Math.abs(sv - 315) < 1, `expected ~315, got ${sv}`);
+  assert.ok(Math.abs(sv - 328.125) < 0.01, `expected ~328.125, got ${sv}`);
+});
+
+test('swdb-prow: SDA-2 Post BMP = 210 SF in F5, Post Vehicular = 6479 SF in G5', () => {
+  assert.equal(readCell(populated, 'Drainage Areas', 'F5'), 210);
+  assert.equal(readCell(populated, 'Drainage Areas', 'G5'), 6479);
+});
+
+test('swdb-prow: BMP-02-A post CDA cover BMP = 210 in O4, Vehicular = 2790 in P4', () => {
+  assert.equal(readCell(populated, 'BMPs', 'O4'), 210);
+  assert.equal(readCell(populated, 'BMPs', 'P4'), 2790);
 });
 
 test('swdb-prow: BMP-02-B (Permeable Pavement) BMP Group = "Permeable Pavement" in J5', () => {

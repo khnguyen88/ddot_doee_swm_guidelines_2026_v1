@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const distUrl    = 'file://' + join(__dirname, '..', 'summary-populator.html');
-const fixturePath = join(__dirname, 'fixtures', 'minnesota-ave.xlsx');
+const fixturePath = join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
 
 test('smoke: load template, populate, download ZIP', async ({ page }) => {
   await page.goto(distUrl);

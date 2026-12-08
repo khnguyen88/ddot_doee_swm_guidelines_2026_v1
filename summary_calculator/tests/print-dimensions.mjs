@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const distUrl    = 'file://' + join(__dirname, '..', 'summary-calculator.html');
-const fixturePath = join(__dirname, 'fixtures', 'minnesota-ave.xlsx');
+const fixturePath = join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
 
 test('print-dimensions: PDF has one physical page per .calc-sheet', async ({ page }) => {
   await page.goto(distUrl);

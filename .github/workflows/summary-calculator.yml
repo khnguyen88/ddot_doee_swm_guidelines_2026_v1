@@ -6,11 +6,13 @@ on:
       - 'summary_calculator/**'
       - 'scripts/dump_reference.py'
       - 'workbook/**'
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'   # tests load the root samples directly
   pull_request:
     paths:
       - 'summary_calculator/**'
       - 'scripts/dump_reference.py'
       - 'workbook/**'
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'   # tests load the root samples directly
 
 jobs:
   parity:

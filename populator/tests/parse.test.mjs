@@ -68,8 +68,10 @@ test('parse (81-col): MinnesotaAve trees and PP read by header label', async () 
   assert.equal(byName['BMP-05-S'].swale.head15, 0.25);
 });
 
+// Frozen copy of the sample from before the 81-column BMP sheet (57-col,
+// fixed-position layout). Do not refresh: it exists to cover the old layout.
 test('parse (old schema): Minnesota Ave fixture keeps fixed-position reads', async () => {
-  const { bmps } = parseWorkbook(await load(join(__dirname, 'fixtures', 'minnesota-ave.xlsx')));
+  const { bmps } = parseWorkbook(await load(join(__dirname, 'fixtures', 'minnesota-ave-pre-81col.xlsx')));
   const byName = Object.fromEntries(bmps.map(b => [b.name, b]));
   assert.equal(byName['BMP-02-A'].bio.saBot, 210);
   assert.equal(byName['BMP-02-A'].bio.dMedia, 2);
