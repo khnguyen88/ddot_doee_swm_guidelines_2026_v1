@@ -2,10 +2,10 @@
 
 import { parseWorkbook } from './parse.mjs';
 import {
-  siteAggregateLandCover, siteSwrv, detentionSummary, swrvVolume,
+  siteAggregateLandCover, siteSwrv, detentionSummary,
   eisaDirectVolumeTraceCf, tr55VolumeTraceCf, tcFinalMin, eisaTimestepTrace,
 } from './calc.mjs';
-import { rvProvidedPerSda, rvProvidedPerBmp, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup } from './aggregate.mjs';
+import { rvProvidedPerBmp, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, swrvComplianceRows } from './aggregate.mjs';
 import {
   renderCoverSheet, renderSiteDaSheet, renderSiteSwrvSheet,
   renderSdaPreSheet, renderSdaPostSheet, renderCdaPreSheet, renderCdaPostSheet,
@@ -70,24 +70,8 @@ function buildDeck(parsed) {
     parsed.cdaExisting, parsed.cdaProposed, bmps, params,
   );
 
-  // SWRv_req + Rv_provided per SDA for compliance roll-up.
-  const bySda = {};
-  for (const row of sdas) {
-    if (!bySda[row.sdaId]) bySda[row.sdaId] = { impVeh:0, impNonVeh:0, comp:0, natural:0, bmp:0 };
-    const b = bySda[row.sdaId];
-    const a = row.postIn || 0;
-    if (row.landUse === 'Impervious Vehicular')     b.impVeh    += a;
-    else if (row.landUse === 'Impervious Non-Vehicular') b.impNonVeh += a;
-    else if (row.landUse === 'Compacted (Open Space)')   b.comp      += a;
-    else if (row.landUse === 'Natural (Woods)')          b.natural   += a;
-    else if (row.landUse === 'BMP')                      b.bmp       += a;
-  }
-  const rvBySda = rvProvidedPerSda(bmps, cdas, params);
-  const complianceRows = Object.keys(bySda).map(sdaId => ({
-    sdaId,
-    swrvReqCf:    swrvVolume(bySda[sdaId], project.rainfallIn).value,
-    rvProvidedCf: rvBySda[sdaId] || 0,
-  }));
+  // Per-SDA SWRv required (PARAMS_Rv) vs Rv provided.
+  const complianceRows = swrvComplianceRows(sdas, bmps, cdas, params, project.rainfallIn);
 
   // Assemble deck in TOC order.
   const sdaPrePages  = renderSdaPreSheet(project, sdas);

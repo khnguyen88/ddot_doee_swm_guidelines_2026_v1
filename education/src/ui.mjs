@@ -2,13 +2,13 @@
 
 import { parseWorkbook } from './parse.mjs';
 import {
-  siteAggregateLandCover, siteSwrv, detentionSummary, swrvVolume,
+  siteAggregateLandCover, siteSwrv, detentionSummary,
   eisaDirectVolumeTraceCf, tr55VolumeTraceCf,
   tcFinalMin, eisaTimestepTrace,
 } from './calc.mjs';
 import {
-  rvProvidedPerSda, rvProvidedPerBmp, areaSummaryRollup,
-  peakDischargeRollup, detentionBmpRollup,
+  rvProvidedPerBmp, areaSummaryRollup,
+  peakDischargeRollup, detentionBmpRollup, swrvComplianceRows,
 } from './aggregate.mjs';
 import { tr16LookupQ } from './tr16-exhibit.mjs';
 import {
@@ -211,24 +211,8 @@ function buildAndRender() {
     cdaExisting || [], cdaProposed || [], bmps, params,
   );
 
-  // Per-SDA SWRv compliance rows.
-  const bySda = {};
-  for (const row of sdas) {
-    bySda[row.sdaId] ??= { impVeh:0, impNonVeh:0, comp:0, natural:0, bmp:0 };
-    const b = bySda[row.sdaId];
-    const a = row.postIn || 0;
-    if (row.landUse === 'Impervious Vehicular')          b.impVeh    += a;
-    else if (row.landUse === 'Impervious Non-Vehicular') b.impNonVeh += a;
-    else if (row.landUse === 'Compacted (Open Space)')   b.comp      += a;
-    else if (row.landUse === 'Natural (Woods)')          b.natural   += a;
-    else if (row.landUse === 'BMP')                      b.bmp       += a;
-  }
-  const rvBySda = rvProvidedPerSda(bmps, cdas, params);
-  const complianceRows = Object.keys(bySda).map(sdaId => ({
-    sdaId,
-    swrvReqCf:    swrvVolume(bySda[sdaId], project.rainfallIn).value,
-    rvProvidedCf: rvBySda[sdaId] || 0,
-  }));
+  // Per-SDA SWRv required (PARAMS_Rv) vs Rv provided.
+  const complianceRows = swrvComplianceRows(sdas, bmps, cdas, params, project.rainfallIn);
 
   // EISA all 3 methods (pre/post). Aggregate by (land use, HSG) first so the
   // per-row tables on each EISA page stay compact (~5 rows instead of ~28).

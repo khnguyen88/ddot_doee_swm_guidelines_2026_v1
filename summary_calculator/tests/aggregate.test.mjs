@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, areaSummaryRollup, peakDischargeRollup } from '../src/aggregate.mjs';
+import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, swrvComplianceRows, areaSummaryRollup, peakDischargeRollup } from '../src/aggregate.mjs';
 import { parseWorkbook } from '../src/parse.mjs';
 
 const approx = (a, b, tol = 1e-3) =>
@@ -278,6 +278,26 @@ test('Excel parity: Trail per-BMP Max BMP Credit (col AR) and Rv applied (col AS
   assert.deepEqual(per.map(b => b.name), expected.map(e => e[0]), 'sheet order');
   per.forEach((b, i) => { approx(b.maxCreditCf, expected[i][1]); approx(b.rvCf, expected[i][2]); });
 });
+
+// SITE TOTAL row of the compliance table, checked against the values Excel
+// shows after recalculating each sample (retention storm 1.2"). Required SWRv
+// counts BMP surface as impervious (Rv 0.95, PARAMS_Rv; DOEE SWMG Ch. 2:
+// "The surface area of a BMP shall be calculated as part of the impervious
+// cover"). MinnesotaAve: (65816 + 1905)·0.95 + 4478·0.25 = 65454.45 → ×1.2/12.
+for (const [name, req, prov, status] of [
+  ['SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx', 6545.445, 4277.807, '✗ FAIL'],
+  ['SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx',        26025.795, 26973.436, '✓ PASS'],
+  ['SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx',   2850, 1358.382, '✗ FAIL'],
+]) {
+  test(`Excel parity: SITE TOTAL SWRv required / Rv provided — ${name.replace(/.*SAMPLE_|\.xlsx/g, '')}`, async () => {
+    const d = await parseRootSample(name);
+    const rows = swrvComplianceRows(d.sdas, d.bmps, d.cdas, d.params, d.project.rainfallRetention);
+    const { siteTotal } = swrvComplianceTableRows(rows);
+    approx(siteTotal.swrvReqCf, req);
+    approx(siteTotal.rvProvidedCf, prov);
+    assert.equal(siteTotal.status, status);
+  });
+}
 
 // ─── areaSummaryRollup ───────────────────────────────────────────────────────
 

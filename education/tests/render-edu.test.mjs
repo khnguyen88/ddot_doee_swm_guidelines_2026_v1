@@ -27,7 +27,7 @@ export const sampleCdas = [
 
 export const sampleParams = {
   rv: { 'Impervious Vehicular': 0.95, 'Natural (Woods)': 0.0,
-        'Compacted (Open Space)': 0.25, 'Impervious Non-Vehicular': 0.95, 'BMP': 0 },
+        'Compacted (Open Space)': 0.25, 'Impervious Non-Vehicular': 0.95, 'BMP': 0.95 },
 };
 
 test('renderCoverPage: shows project info and the "what this teaches" overview', () => {
@@ -77,6 +77,14 @@ test('renderRvValuesPage: shows Rv table with 0.95 / 0.25 / 0.00', () => {
   assert.ok(html.includes('0.95'));
   assert.ok(html.includes('0.25'));
   assert.ok(html.includes('0.00') || html.includes('0'));
+});
+
+test('renderRvValuesPage: BMP surface counts as impervious cover (Rv 0.95, DOEE Ch. 2)', () => {
+  const html = renderRvValuesPage(sampleParams);
+  const row = html.slice(html.indexOf('BMP (as land cover)'));
+  assert.match(row.slice(0, 400), /0\.95/);
+  assert.match(row.slice(0, 400), /impervious cover/i);
+  assert.ok(!html.includes('zero contribution'), 'BMP surface is not a zero-Rv cover');
 });
 
 test('renderSwrvPerSdaPage: walks through SWRv formula per SDA', () => {

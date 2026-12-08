@@ -46,7 +46,7 @@ export function buildEduFixture() {
       'Impervious Non-Vehicular': 0.95,
       'Compacted (Open Space)':   0.25,
       'Natural (Woods)':          0.00,
-      'BMP':                      0.00,
+      'BMP':                      0.95,
     },
     cn: {
       'Impervious Vehicular':     { A: 98, B: 98, C: 98, D: 98 },

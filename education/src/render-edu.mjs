@@ -284,7 +284,7 @@ export function renderRvValuesPage(params) {
     ['Impervious Non-Vehicular', fmtN(params.rv['Impervious Non-Vehicular'] ?? 0.95, 2), 'Same as vehicular — not vegetated'],
     ['Compacted (Open Space)',   fmtN(params.rv['Compacted (Open Space)'] ?? 0.25, 2), 'Compacted turf, construction wear; limited infiltration'],
     ['Natural (Woods)',          fmtN(params.rv['Natural (Woods)'] ?? 0.00, 2), 'Intact forest floor; near-zero runoff for the SWRv storm'],
-    ['BMP (as land cover)',      fmtN(params.rv['BMP'] ?? 0.00, 2), 'Captured runoff treated as retention — zero contribution'],
+    ['BMP (as land cover)',      fmtN(params.rv['BMP'] ?? 0.95, 2), 'BMP surface area counts as impervious cover (DOEE SWMG Ch. 2) — it still adds to SWRv required'],
   ];
   const body = overview + why + renderBlock('Rv VALUES (DOEE)', renderDataTable(rvHeaders, rvRows));
   return renderSheetShell({

@@ -26,10 +26,17 @@ import {
 const approx = (a, b, tol = 1e-6) =>
   assert.ok(Math.abs(a - b) < tol, `${a} !≈ ${b} (tol ${tol})`);
 
-test('RV constants mirror calculations.py', () => {
+test('RV constants mirror calculations.py and the template PARAMS_Rv', () => {
   assert.equal(RV['Impervious Vehicular'], 0.95);
   assert.equal(RV['Natural (Woods)'], 0.00);
-  assert.equal(RV['BMP'], 0.00);
+  // BMP surface counts as impervious cover (DOEE SWMG Ch. 2).
+  assert.equal(RV['BMP'], 0.95);
+});
+
+test('swrvVolume: BMP area contributes at Rv 0.95; rv table overrides the defaults', () => {
+  approx(swrvVolume({ bmp: 1200 }, 1.2).value, 1200 * 0.95 * 0.1);
+  approx(swrvVolume({ comp: 1200 }, 1.2, { 'Compacted (Open Space)': 0.5 }).value, 60);
+  approx(swrvVolume({ impVeh: 100 }, 1.2, {}).value, 9.5);  // missing entries fall back to RV
 });
 
 test('CN table mirrors calculations.py', () => {

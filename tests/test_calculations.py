@@ -26,13 +26,14 @@ def test_swrv_volume_mixed_landuse():
     assert v == pytest.approx(expected, rel=1e-6)
 
 
-def test_swrv_volume_bmp_contributes_zero():
-    # Per spec: BMP Rv = 0.00 for SWRv (differs from the legacy script).
+def test_swrv_volume_bmp_counts_as_impervious():
+    # DOEE SWMG Ch. 2: "The surface area of a BMP shall be calculated as part
+    # of the impervious cover." Matches the template's PARAMS_Rv (BMP = 0.95).
     v = calc.swrv_volume(
         imp_veh=0, imp_nonveh=0, comp=0, natural=0, bmp=5000,
         rainfall_in=1.7,
     )
-    assert v == pytest.approx(0.0, abs=1e-9)
+    assert v == pytest.approx(5000 * 0.95 * 1.7 / 12, rel=1e-9)
 
 
 def test_swrv_volume_natural_contributes_zero():

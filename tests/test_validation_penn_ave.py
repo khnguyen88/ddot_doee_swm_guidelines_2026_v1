@@ -37,11 +37,10 @@ Workbook formula for SWRv (col BD of SDA sheet, echoed in Summary col C):
     SWRv_CF = rainfall_in / 12 * (0.95*(D+E+H) + 0.25*F) * 43560
 NOTE: The reference workbook uses Rv=0.95 for BMP area (col H) in the SWRv
 formula, consistent with 6-Parameters row 30 ("BMP Area (in CDA) = 0.95").
-Our pure-Python ``calc.swrv_volume()`` uses Rv=0.00 for BMP area per the
-workbook spec design (BMP area is excluded from the retention *requirement*
-because it is already serving as retention infrastructure).  When the formula
-cache is present, assertions use a 5 % tolerance to accommodate this
-intentional design difference; if they still differ, the test skips.
+Our pure-Python ``calc.swrv_volume()`` uses the same Rv=0.95 for BMP area
+(DOEE SWMG Ch. 2: BMP surface area is part of the impervious cover). When the
+formula cache is present, assertions use a 5 % tolerance; if the cache is
+absent, the test skips.
 """
 from pathlib import Path
 
@@ -181,18 +180,10 @@ def test_penn_ave_swrv_known_inputs():
       D=0.80 ac Imp non-veh, E=0.00 ac Veh Imp, F=0.40 ac Comp,
       G=0.10 ac Natural,     H=0.20 ac BMP
 
-    Our formula (Rv: Imp=0.95, Comp=0.25, Natural=0.00, BMP=0.00):
-      SWRv = 1.2/12 * (0.95*(0.80+0.00)*43560 + 0.25*0.40*43560) * 1
-           = 0.1 * (33105.6 + 4356.0)
-           = 3746.16 CF
-
-    The reference workbook formula (Rv BMP=0.95 for requirement cap):
+    Our formula matches the reference workbook (Rv: Imp=0.95, Comp=0.25,
+    Natural=0.00, BMP=0.95 — BMP surface is impervious cover, DOEE SWMG Ch. 2):
       SWRv = 1.2/12 * (0.95*(0.80+0.00+0.20) + 0.25*0.40) * 43560
            = 0.1 * (0.95 + 0.10) * 43560 = 4573.8 CF
-
-    Both are valid depending on whether BMP area counts toward the SWRv
-    requirement.  This test verifies our pure-Python path returns a specific
-    value so regressions are caught immediately.
     """
     vol = calc.swrv_volume(
         imp_veh=0.0,
@@ -202,8 +193,8 @@ def test_penn_ave_swrv_known_inputs():
         bmp=0.20 * 43560,
         rainfall_in=1.2,
     )
-    assert vol == pytest.approx(3746.16, rel=1e-4), (
-        f"SWRv {vol:.2f} CF differs from expected 3746.16 CF")
+    assert vol == pytest.approx(4573.8, rel=1e-4), (
+        f"SWRv {vol:.2f} CF differs from expected 4573.8 CF")
 
 
 def test_each_sda_swrv_matches_reference(penn_wb):
@@ -231,8 +222,7 @@ def test_each_sda_swrv_matches_reference(penn_wb):
         rainfall = RAINFALL.get(str(trigger).strip(), 1.2)
         computed = _compute_swrv(sda_ws, sda_row, rainfall)
 
-        # 5 % tolerance: accommodates the BMP-area Rv difference between the
-        # reference workbook formula (0.95) and our pure-Python calc (0.00).
+        # 5 % tolerance on the cached reference value.
         assert computed == pytest.approx(float(ref), rel=0.05), (
             f"SDA row {sda_row} ({name}): computed {computed:.1f} CF "
             f"!= reference {ref:.1f} CF")

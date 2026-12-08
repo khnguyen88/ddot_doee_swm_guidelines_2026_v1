@@ -1,12 +1,15 @@
 // src/calc.mjs — pure calculation engine. Mirrors workbook/calculations.py.
 // All volumes in cubic feet (CF), depths in inches, areas in square feet.
 
+// Matches the template's PARAMS_Rv. BMP surface counts as impervious cover
+// (DOEE SWMG Ch. 2: "The surface area of a BMP shall be calculated as part of
+// the impervious cover"), so its Rv is 0.95.
 export const RV = {
   'Impervious Vehicular':     0.95,
   'Impervious Non-Vehicular': 0.95,
   'Compacted (Open Space)':   0.25,
   'Natural (Woods)':          0.00,
-  'BMP':                      0.00,
+  'BMP':                      0.95,
 };
 
 export const CN = {
@@ -37,13 +40,16 @@ const fmt = (n, places = 2) => {
 };
 
 // ─── SWRv ────────────────────────────────────────────────────────────────────
-export function swrvVolume(areas, rainfallIn) {
+// rvTable: the workbook's PARAMS_Rv (parsed params.rv); missing entries fall
+// back to RV.
+export function swrvVolume(areas, rainfallIn, rvTable = RV) {
+  const rv = (lu) => (typeof rvTable?.[lu] === 'number' ? rvTable[lu] : RV[lu]);
   const terms = [
-    { name: 'Imp Veh',     area: areas.impVeh    || 0, rv: RV['Impervious Vehicular'] },
-    { name: 'Imp Non-Veh', area: areas.impNonVeh || 0, rv: RV['Impervious Non-Vehicular'] },
-    { name: 'Compacted',   area: areas.comp      || 0, rv: RV['Compacted (Open Space)'] },
-    { name: 'Natural',     area: areas.natural   || 0, rv: RV['Natural (Woods)'] },
-    { name: 'BMP',         area: areas.bmp       || 0, rv: RV['BMP'] },
+    { name: 'Imp Veh',     area: areas.impVeh    || 0, rv: rv('Impervious Vehicular') },
+    { name: 'Imp Non-Veh', area: areas.impNonVeh || 0, rv: rv('Impervious Non-Vehicular') },
+    { name: 'Compacted',   area: areas.comp      || 0, rv: rv('Compacted (Open Space)') },
+    { name: 'Natural',     area: areas.natural   || 0, rv: rv('Natural (Woods)') },
+    { name: 'BMP',         area: areas.bmp       || 0, rv: rv('BMP') },
   ];
   const sumAR = terms.reduce((s, t) => s + t.area * t.rv, 0);
   const value = sumAR * rainfallIn / 12.0;

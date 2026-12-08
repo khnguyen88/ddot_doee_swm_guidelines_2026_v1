@@ -8,6 +8,7 @@ import {
   compositeCn, scsRunoffDepth, tr55UnitPeakDischarge, tr55PeakDischargeCfs, tcFinalMin,
   LAND_USE_TO_DETENTION_KEY, SQFT_PER_SQMI, DEFAULT_TC_HR,
   detentionBmpAdjustedQ, detentionBmpAdjustedCn, detentionBmpRequired,
+  swrvVolume,
 } from './calc.mjs';
 
 // Sorts by the first run of digits, so SDA-2 precedes SDA-10; non-numeric ids compare as 0.
@@ -156,6 +157,28 @@ export function rvProvidedPerBmp(bmps, cdas, params) {
       warning: o.warning,
     };
   });
+}
+
+// Per-SDA compliance rows: SWRv required = P/12 · Σ(post within-LOD area · Rv)
+// with Rv from PARAMS_Rv, and Rv provided from the SDA's BMPs. Feed the result
+// to swrvComplianceTableRows for the SITE TOTAL row.
+export function swrvComplianceRows(sdas, bmps, cdas, params, rainfallIn) {
+  const KEY = {
+    'Impervious Vehicular': 'impVeh', 'Impervious Non-Vehicular': 'impNonVeh',
+    'Compacted (Open Space)': 'comp', 'Natural (Woods)': 'natural', 'BMP': 'bmp',
+  };
+  const bySda = {};
+  for (const row of sdas) {
+    const b = (bySda[row.sdaId] ??= { impVeh: 0, impNonVeh: 0, comp: 0, natural: 0, bmp: 0 });
+    const k = KEY[row.landUse];
+    if (k) b[k] += row.postIn || 0;
+  }
+  const rvBySda = rvProvidedPerSda(bmps, cdas, params);
+  return Object.keys(bySda).map(sdaId => ({
+    sdaId,
+    swrvReqCf:    swrvVolume(bySda[sdaId], rainfallIn, params?.rv).value,
+    rvProvidedCf: rvBySda[sdaId] || 0,
+  }));
 }
 
 // Build SWRv-compliance table rows (SDA + totals) from compliance rows.

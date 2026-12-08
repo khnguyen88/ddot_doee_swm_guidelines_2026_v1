@@ -15,14 +15,15 @@ from typing import Iterable
 # Constants
 # ---------------------------------------------------------------------------
 
-# Runoff coefficients for SWRv — per 2026-10-28 design spec PARAMS table.
-# Note: BMP is 0.00 (differs from legacy script).
+# Runoff coefficients for SWRv — match the workbook's PARAMS_Rv. BMP surface
+# counts as impervious cover (DOEE SWMG Ch. 2: "The surface area of a BMP
+# shall be calculated as part of the impervious cover"), so BMP is 0.95.
 RV = {
     "Impervious Vehicular":     0.95,
     "Impervious Non-Vehicular": 0.95,
     "Compacted (Open Space)":   0.25,
     "Natural (Woods)":          0.00,
-    "BMP":                      0.00,
+    "BMP":                      0.95,
 }
 
 # TR-55 curve numbers by (land use, HSG). Woods = good condition.
@@ -80,8 +81,7 @@ def swrv_volume(imp_veh: float, imp_nonveh: float, comp: float,
 # Official General Retention Compliance Calculator, '2. BMP Data' col P:
 #   P = 1.7/12 * (0*J + 0.25*K + 0.95*SUM(L:M))
 # J/K/L/M = natural / compacted / impervious / BMP cover of the BMP's CDA.
-# BMP cover is 0.95 here (unlike RV above, kept at 0.00 for the legacy SWRv
-# helper); it matches PARAMS_Rv in the workbook.
+# BMP cover is 0.95, the same as RV above and PARAMS_Rv in the workbook.
 MAX_CREDIT_RV = {"natural": 0.0, "compacted": 0.25, "impervious": 0.95, "bmp": 0.95}
 
 
