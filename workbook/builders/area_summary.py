@@ -8,7 +8,9 @@ silently desynchronize the check.
 
 Layout:
     Row 1       : workbook-wide banner
-    Row 2       : Existing-ID coverage checks (SDA in A2, CDA in G2)
+    Row 2       : Existing-ID coverage checks (SDA in A2, CDA in G2) and
+                  the CDA-vs-SDA land-cover check (M2, rolls up
+                  CDA_Proposed col K)
     Row 3       : SDA section banner (merged A3:L3)
     Row 4       : SDA section column headers
     Rows 5..24  : SDA summary data rows (N_SUMMARY_ROWS = 20)
@@ -106,6 +108,18 @@ def _missing_ids_check(kind: str) -> str:
     )
 
 
+def _cda_land_cover_check() -> str:
+    """Roll-up of CDA_Proposed col K (Fits SDA Land Cover?): any ⚠ row means
+    some land cover summed over an SDA's CDAs exceeds the SDA's own area."""
+    k = f"'CDA_Proposed'!$K${INPUT_FIRST_ROW}:$K${INPUT_LAST_ROW}"
+    n = f'COUNTIF({k},"⚠*")'
+    return (
+        f'=IF({n}>0,"⚠ "&{n}&" CDA_Proposed row(s): CDA land cover exceeds '
+        f'its SDA_Proposed land cover (or no SDA_ID) — see CDA_Proposed col K",'
+        f'"✓ CDA land cover fits inside each SDA land cover")'
+    )
+
+
 def build_area_summary(wb: Workbook) -> None:
     ws = wb.create_sheet("Area_Summary")
     ws.sheet_view.showGridLines = False
@@ -126,6 +140,9 @@ def build_area_summary(wb: Workbook) -> None:
     ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=6)
     styles.calc_c(ws, 2, 7, _missing_ids_check("CDA"))
     ws.merge_cells(start_row=2, start_column=7, end_row=2, end_column=12)
+    # CDA-vs-SDA land-cover containment (per SDA × land use × HSG).
+    styles.calc_c(ws, 2, 13, _cda_land_cover_check())
+    styles.cw(ws, 13, 80)
     ws.row_dimensions[2].height = 20
 
     # ── SDA section ──

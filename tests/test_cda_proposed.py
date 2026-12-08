@@ -42,3 +42,28 @@ def test_sheet_has_no_summary_block(wb):
             v = cell.value
             assert not (isinstance(v, str) and "Summary" in v), (
                 f"Unexpected summary content at {cell.coordinate}: {v!r}")
+
+def test_land_cover_check_column(wb):
+    """Col K flags a row whose (SDA, land use, HSG) CDA area, summed over
+    every CDA in that SDA, exceeds the SDA_Proposed area for that cover.
+    HSG is ignored for impervious / BMP rows (any-HSG covers)."""
+    ws = wb["CDA_Proposed"]
+    assert ws.cell(row=3, column=11).value == "Fits SDA Land Cover?"
+    for r in (4, 53):
+        f = ws.cell(row=r, column=11).value
+        assert f.startswith(f'=IF(OR($A{r}="",$C{r}=""),"",'), f[:60]
+        assert f'IF($B{r}="","⚠ No SDA_ID"' in f
+        # CDA side: SUMIFS over this sheet keyed by SDA (B) + land use (C).
+        assert "SUMIFS($E$4:$E$53,$B$4:$B$53,$B" in f
+        # SDA side: SUMIFS over SDA_Proposed keyed by SDA (A) + land use (C).
+        assert "SUMIFS('SDA_Proposed'!$E$4:$E$53,'SDA_Proposed'!$A$4:$A$53,$B" in f
+        # HSG criterion as text so a blank HSG matches blank cells.
+        assert f'$D{r}&""' in f
+        for lu in ("Impervious Vehicular", "Impervious Non-Vehicular", "BMP"):
+            assert f'$C{r}="{lu}"' in f
+        assert '"⚠ Exceeds SDA land cover"' in f and '"✓"' in f
+        assert len(f) < 8192
+
+
+def test_existing_sheet_has_no_land_cover_check(wb):
+    assert wb["CDA_Existing"].cell(row=3, column=11).value is None

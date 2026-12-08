@@ -111,6 +111,14 @@ def test_existing_ids_missing_from_proposed_warning(wb):
     assert cda_chk and "COUNTIF" in cda_chk[0]
 
 
+def test_cda_land_cover_check_summary_cell(wb):
+    """Row 2 (col M) rolls up CDA_Proposed col K: counts flagged rows."""
+    ws = wb["Area_Summary"]
+    f = _ns(ws.cell(row=2, column=13).value)
+    assert "COUNTIF('CDA_Proposed'!$K$4:$K$103,\"⚠*\")" in f, f
+    assert "✓" in f and "⚠" in f
+
+
 def test_sda_cda_input_id_columns_are_free_text(wb):
     """The input sheets' own ID column (A) must not be restricted to the
     summary lists (that would be circular)."""
