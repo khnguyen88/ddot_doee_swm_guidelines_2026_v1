@@ -16,7 +16,7 @@ import {
   renderSiteDaPage, renderSdaCdaExplainedPage, renderRvValuesPage, renderSwrvPerSdaPage,
   renderAreaSummaryEduPage,
   renderBmpCatalogPage, renderPpSizingPage, renderBioSizingPage, renderDrySwaleSizingPage,
-  renderTreeCreditPage, renderRvProvidedPage,
+  renderTreeCreditPage, renderRvProvidedPage, renderTreatmentTrainPage,
   renderMepEduPage, renderEisaIntroPage,
   renderEisaDirectEduPage, renderEisaTr55EduPage, renderEisaTr16EduPage, renderEisaComparisonEduPage,
   renderEisaTimestepEduPage,
@@ -301,6 +301,7 @@ function buildAndRender() {
   push('Bioretention Sizing',            renderBioSizingPage(project, bmps, cdas, params));
   push('Dry Swale Sizing',               renderDrySwaleSizingPage(project, bmps, cdas, params));
   push('Tree Credit',                    renderTreeCreditPage(project, bmps, params));
+  push('Treatment Trains',               renderTreatmentTrainPage(project, bmps, cdas, params));
   push('Rv Provided',                    renderRvProvidedPage(project, bmps, cdas, params));
   push('DDOT MEP (PROW)',                renderMepEduPage(project, sdas, bmps, cdas, params));
   push('EISA 438 Intro',                 renderEisaIntroPage(project));

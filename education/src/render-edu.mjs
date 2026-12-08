@@ -12,7 +12,7 @@ import {
   tcSheetFlow, tcShallowFlow, tcChannelFlow,
   SQFT_PER_ACRE,
 } from './calc.mjs';
-import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse } from './aggregate.mjs';
+import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, TRAIN, bmpWarnings } from './aggregate.mjs';
 import { tr16LookupQ, TR16_CN_LIST } from './tr16-exhibit.mjs';
 
 const esc = (s) => String(s)
@@ -415,8 +415,8 @@ const EDU_SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond
 // Worked block for a BMP whose Type + Sub-Type has no PARAMS_BMP row: the
 // template's PARAMS lookups return "", so Sv and Rv are 0 (only a tree
 // credit on the same row survives).
-function _eduNoParamsBlock(bmp, cdas, params) {
-  const o = bmpOutputs(bmp, cdas, params);
+function _eduNoParamsBlock(bmp, cdas, params, bmps = null) {
+  const o = bmpOutputs(bmp, cdas, params, bmps);
   return renderBlock(`${bmp.name} (${bmp.type} / ${bmp.subType ?? ''})`,
     `<div class="cs-warn">${esc(bmpParamWarning(bmp, params))}</div>` +
     '<p>The template looks up porosities and the retention multiplier by Type AND Sub-Type (Dry / Wet Swale use "—"). With no match those cells are blank, so the BMP earns no storage or retention credit.</p>' +
@@ -426,11 +426,13 @@ function _eduNoParamsBlock(bmp, cdas, params) {
     ]));
 }
 
-// Rv applied steps shared by PP / Bio / Swale pages (template cols AN..AS):
-// structural Rv capped at the CDA Max BMP Credit = 1.7″ runoff from the CDA
-// land cover (official '2. BMP Data' col P), then the tree credit on the
-// same row added uncapped (official col T).
-function _eduRvSteps(bmp, structuralRv, cda, params, structuralLabel) {
+// Rv applied steps shared by PP / Bio / Swale pages (template cols AN..AS,
+// CD..CH): structural Rv capped at R = P + Q — P = CDA Max BMP Credit (1.7″
+// runoff from the CDA land cover, official '2. BMP Data' col P), Q = volume
+// remaining in upstream BMPs routed here (treatment train, col Q) — then the
+// tree credit on the same row added uncapped (official col T). `link` is
+// the row's trainOutputs() entry (null = no routing).
+function _eduRvSteps(bmp, structuralRv, cda, params, structuralLabel, link = null) {
   const steps = [];
   const treeRv = bmp.trees ? treeRetentionCredit(bmp.trees, params.treeCredits || {}).value : 0;
   const rvUncapped = structuralRv + treeRv;
@@ -440,21 +442,102 @@ function _eduRvSteps(bmp, structuralRv, cda, params, structuralLabel) {
       substitution: `${_eduF(structuralRv)} + ${_eduF(treeRv)}`, result: `${_eduF(rvUncapped)} cf` });
   }
   const capTrace = cda ? maxBmpCredit(cda.cover, params.rv) : null;
-  const cap = capTrace ? capTrace.value : null;
+  const parts = link?.upstreamParts ?? [];
   if (capTrace) {
-    steps.push({ label: `${bmp.name} — Max BMP Credit (CDA ${cda.cdaId})`,
+    steps.push({ label: `${bmp.name} — Max BMP Credit P (CDA ${cda.cdaId})`,
       formula: '1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))',
-      substitution: capTrace.steps[0].sub, result: `${_eduF(cap)} cf` });
+      substitution: capTrace.steps[0].sub, result: `${_eduF(capTrace.value)} cf` });
   }
+  if (parts.length) {
+    steps.push({ label: `${bmp.name} — Upstream volume in Q`,
+      formula: 'Σ volume remaining U of the BMPs whose Downstream BMP is this one',
+      substitution: parts.map(u => `${u.name} ${_eduF(u.cf)}`).join(' + '),
+      result: `${_eduF(link.upstreamIn)} cf` });
+    steps.push({ label: `${bmp.name} — Max volume to BMP R`,
+      formula: capTrace ? 'R = P + Q' : 'R = Q (no CDA, P = 0)',
+      substitution: capTrace ? `${_eduF(capTrace.value)} + ${_eduF(link.upstreamIn)}` : `${_eduF(link.upstreamIn)}`,
+      result: `${_eduF(link.maxToBmp)} cf` });
+  }
+  const cap = link ? link.maxToBmp : (capTrace ? capTrace.value : null);
+  const capName = parts.length ? 'R' : 'Max BMP Credit';
   const applied = (cap != null ? Math.min(structuralRv, cap) : structuralRv) + treeRv;
   const treeSub = treeRv > 0 ? ` + ${_eduF(treeRv)}` : '';
   steps.push({ label: `${bmp.name} — Rv_applied`,
-    formula: treeRv > 0 ? 'min(structural Rv, Max BMP Credit) + tree credit' : 'min(Rv, Max BMP Credit)',
+    formula: treeRv > 0 ? `min(structural Rv, ${capName}) + tree credit` : `min(Rv, ${capName})`,
     substitution: cap != null
       ? `min(${_eduF(structuralRv)}, ${_eduF(cap)})${treeSub}`
       : `${_eduF(structuralRv)}${treeSub} (no CDA cap)`,
     result: `${_eduF(applied)} cf` });
+  if (link && link.remaining != null && link.downstream) {
+    steps.push({ label: `${bmp.name} — Volume remaining U`,
+      formula: 'max(R − Rv, 0)',
+      substitution: `max(${_eduF(cap)} − ${_eduF(structuralRv)}, 0)`,
+      result: `${_eduF(link.remaining)} cf` +
+        (link.trainCheck === TRAIN.OK ? ` → ${link.downstream}` : ` (not routed: ${link.trainCheck})`) });
+  }
   return steps;
+}
+
+// Treatment trains: one BMP overflowing into another (official DOEE General
+// Retention Compliance Calculator '2. BMP Data' cols P–U and X).
+export function renderTreatmentTrainPage(project, bmps, cdas, params) {
+  const overview = renderOverview(
+    'A treatment train routes the runoff a BMP cannot hold to a BMP downstream. The official DOEE General Retention Compliance Calculator models it on its "2. BMP Data" sheet: each BMP\'s unretained volume (col U) is added to the volume its downstream BMP (col X) may retain, so the downstream BMP can earn credit for runoff from outside its own drainage area.',
+  );
+  const why = renderWhy(`
+    <p>Each BMP's retention credit is capped at the runoff that actually reaches it. Without a train, that is the 1.7″ runoff from its own contributing drainage area (P). An undersized upstream cell overflows; if that overflow is piped or conveyed to another BMP, the second BMP really does receive more runoff, so its cap rises by the overflow (Q). Trees are credited per tree and stay outside the cap, as on the official sheet, where they sit on their own rows. Retention counts in the SDA of the BMP that holds it, even when the downstream BMP is in another SDA. A routing that points at itself, at a missing or duplicated BMP name, at a tree row, or round a loop is flagged and not routed. The official DOEE General Retention Compliance Calculator is the authoritative compliance source; the template mirrors its columns.</p>
+  `);
+  const formula = renderFormula(`
+    <div class="cs-formula-line">P = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))   <i>[official col P · template col AR]</i></div>
+    <div class="cs-formula-line">Q = Σ U of every BMP whose Downstream BMP (col X) is this BMP   <i>[official col Q = SUMIFS(Volume_Remaining, DownstreamBMP, BMP ID) · template col CE]</i></div>
+    <div class="cs-formula-line">R = P + Q   <i>[official col R · template col CF]</i></div>
+    <div class="cs-formula-line">T = min(Rv, R) (+ tree credit, uncapped)   <i>[official col T · template col AS]</i></div>
+    <div class="cs-formula-line">U = max(R − T, 0) → added to the Downstream BMP's Q   <i>[official col U · template col CG]</i></div>
+    <div class="cs-formula-line">Downstream BMP   <i>[official col X · template col CD; Train Check in col CH]</i></div>
+  `);
+  const outs = trainOutputs(bmps, cdas, params);
+  const inTrain = outs.map((o, i) => ({ o, b: bmps[i] }))
+    .filter(({ o }) => o.downstream || o.upstreamFrom.length);
+  let worked;
+  if (!inTrain.length) {
+    worked = '<p>No BMP in this workbook routes its remaining volume to another BMP (BMP col CD is blank), so every BMP is capped at its own P.</p>';
+  } else {
+    const table = renderDataTable(
+      ['BMP', 'SDA', 'P (cf)', 'Q in (cf)', 'R (cf)', 'Rv (cf)', 'T (cf)', 'U (cf)', 'Downstream'],
+      inTrain.map(({ o, b }) => [
+        b.name, b.sdaId, o.hasCap ? _eduF(o.maxCredit) : '—', _eduF(o.upstreamIn),
+        o.maxToBmp == null ? '—' : _eduF(o.maxToBmp), _eduF(o.structuralRv),
+        _eduF(o.rvApplied - o.treeRv), o.remaining == null ? '—' : _eduF(o.remaining),
+        o.downstream ? (o.trainCheck === TRAIN.OK ? o.downstream : `${o.downstream} (${o.trainCheck})`) : '—',
+      ]));
+    const steps = [];
+    for (const { o, b } of inTrain) {
+      if (o.upstreamFrom.length) {
+        steps.push({ label: `${b.name} — R = P + Q`,
+          formula: o.hasCap ? 'P + Σ upstream U' : 'Σ upstream U (no CDA)',
+          substitution: (o.hasCap ? `${_eduF(o.maxCredit)} + ` : '') +
+            o.upstreamParts.map(u => `${_eduF(u.cf)} (${u.name})`).join(' + '),
+          result: `${_eduF(o.maxToBmp)} cf` });
+      }
+      if (o.maxToBmp != null) {
+        steps.push({ label: `${b.name} — T = min(Rv, R)`, formula: 'min(Rv, R)',
+          substitution: `min(${_eduF(o.structuralRv)}, ${_eduF(o.maxToBmp)})`,
+          result: `${_eduF(o.rvApplied - o.treeRv)} cf` });
+        steps.push({ label: `${b.name} — U = max(R − T, 0)`, formula: 'max(R − T, 0)',
+          substitution: `max(${_eduF(o.maxToBmp)} − ${_eduF(o.rvApplied - o.treeRv)}, 0)`,
+          result: `${_eduF(o.remaining)} cf` + (o.trainCheck === TRAIN.OK ? ` → ${o.downstream}` : '') });
+      }
+    }
+    worked = table + renderArithmeticTrace(steps);
+  }
+  const warnings = bmpWarnings(bmps, cdas, params);
+  const warnHtml = warnings.map(w => `<div class="cs-warn">${esc(w)}</div>`).join('');
+  return renderSheetShell({
+    title: 'Treatment Trains — BMP to BMP Routing',
+    sub:   project.name || '',
+    body: overview + why + formula + renderWorked(worked + warnHtml),
+    footer: "DOEE General Retention Compliance Calculator '2. BMP Data' cols P–U, X",
+  });
 }
 
 export function renderPpSizingPage(project, bmps, cdas, params) {
@@ -473,7 +556,7 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
     <div class="cs-formula-line">Rv_applied = min(Rv, Max BMP Credit) + tree credit   <i>[Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))]</i></div>
   `);
   const traces = ppBmps.map(bmp => {
-    if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params);
+    if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params, bmps);
     const design = bmpDesignFor(bmp, params);
     const cda = _cdaFor(bmp, cdas);
     const typed = typeof bmp.pp.ksat === 'number';
@@ -507,7 +590,7 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
             result: `${_eduF(rvTrace.value)} cf` }
         : { label: `${bmp.name} — Rv`, formula: 'Sv × retention_multiplier',
             substitution: `${_eduF(svTrace.value)} × ${design.retMultiplier}`, result: `${_eduF(rvTrace.value)} cf` },
-      ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv'),
+      ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv', bmpOutputs(bmp, cdas, params, bmps)),
     ];
     return renderBlock(`${bmp.name} (${bmp.subType})`, renderArithmeticTrace(steps));
   }).join('');
@@ -551,7 +634,7 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
     <div class="cs-formula-line">Rv_applied = min(Rv, Max BMP Credit) + tree credit   <i>[Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))]</i></div>
   `);
   const traces = bioBmps.map(bmp => {
-    if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params);
+    if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params, bmps);
     const design = bmpDesignFor(bmp, params);
     const svTrace = bioSizingSv({
       saTop: bmp.bio.saTop, saBot: bmp.bio.saBot,
@@ -566,7 +649,7 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
       ..._eduMediaPondSteps(bmp, bmp.bio, design, c.mediaGravelSv, c.pondSv, c.saAvg, 'Eq. 3.5'),
       { label: `${bmp.name} — Rv`, formula: 'Sv × retention_multiplier',
         substitution: `${_eduF(svTrace.value)} × ${design.retMultiplier}`, result: `${_eduF(rvTrace.value)} cf` },
-      ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv'),
+      ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv', bmpOutputs(bmp, cdas, params, bmps)),
     ]);
     const fb = bioFreeboardFt({
       topElev: bmp.bio.topElev, dPond: bmp.bio.dPond, head15: bmp.bio.head15,
@@ -621,7 +704,7 @@ export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
     <div class="cs-formula-line">Freeboard (per end) = min(top-bank, top-grade, curb-cut, sidewalk) − (invert + H_cd + 15-yr head) ≥ 6″</div>
   `);
   const traces = swaleBmps.map(bmp => {
-    if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params);
+    if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params, bmps);
     const s = bmp.swale;
     const design = bmpDesignFor(bmp, params);
     const svTrace = drySwaleSizingSv({
@@ -659,7 +742,7 @@ export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
         substitution: '', result: `${_eduF(svTrace.value)} cf` },
       { label: `${bmp.name} — Rv`, formula: 'Sv × retention_multiplier',
         substitution: `${_eduF(svTrace.value)} × ${design.retMultiplier}`, result: `${_eduF(rvTrace.value)} cf` },
-      ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv'),
+      ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv', bmpOutputs(bmp, cdas, params, bmps)),
     );
     const arith = renderArithmeticTrace(steps);
     const notes =
@@ -750,7 +833,7 @@ export function renderRvProvidedPage(project, bmps, cdas, params) {
     'Rv provided per SDA sums every BMP\'s applied Rv (after CDA cap) grouped by the SDA the BMP serves. This is the number compared against SWRv required for per-SDA compliance.',
   );
   const why = renderWhy(`
-    <p>Each BMP's structural Rv is already capped at its CDA's maximum credit (the 1.7″ runoff from the CDA land cover); tree credits are added uncapped. The sum per SDA is then compared directly against the SWRv target for that SDA. If Σ Rv_applied ≥ SWRv_required, the SDA passes.</p>
+    <p>Each BMP's structural Rv is already capped at its CDA's maximum credit (the 1.7″ runoff from the CDA land cover) plus any volume routed in from upstream BMPs (treatment trains, R = P + Q); tree credits are added uncapped. Retention counts in the SDA of the BMP that holds it. The sum per SDA is then compared directly against the SWRv target for that SDA. If Σ Rv_applied ≥ SWRv_required, the SDA passes.</p>
   `);
   const rvPerSda = rvProvidedPerSda(bmps, cdas, params);
   const perBmp = rvProvidedPerBmp(bmps, cdas, params).filter(b => b.rvCf > 0);

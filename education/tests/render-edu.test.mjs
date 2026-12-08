@@ -719,3 +719,34 @@ test('renderBioSizingPage: caps structural Rv only, then adds the tree credit', 
   assert.ok(html.includes('min(170.00, 94.92) + 60.00'), 'structural capped, tree credit added after');
   assert.ok(html.includes('154.92 cf'));
 });
+
+// ─── Treatment trains (official General Retention '2. BMP Data' P–U) ─────────
+import { renderTreatmentTrainPage, renderDrySwaleSizingPage as _ttSwalePage } from '../src/render-edu.mjs';
+
+test('edu treatment-train page: four blocks citing official cols P–U', () => {
+  const html = renderTreatmentTrainPage(_tm.project, _tm.bmps, _tm.cdas, _tm.params);
+  for (const cls of ['cs-edu-overview', 'cs-edu-why', 'cs-edu-formula', 'cs-edu-worked']) {
+    assert.ok(html.includes(cls), cls);
+  }
+  for (const col of ['col P', 'col Q', 'col R', 'col T', 'col U', 'col X']) {
+    assert.ok(html.includes(col), col);
+  }
+  assert.ok(html.includes('authoritative'));
+  const w = _worked(html);
+  assert.ok(w.includes('BMP-01-BIO-A') && w.includes('BMP-03-SW-DOEE'));
+  assert.ok(w.includes('189.56'), 'U of the bio = Q of the swale');
+  assert.ok(w.includes('458.73'), 'R and T of the DOEE swale');
+  assert.ok(w.includes('105.11'), 'U of the Actual swale');
+});
+
+test('edu treatment-train page: no trains → explains, no worked rows', () => {
+  const bmps = _tm.bmps.map(b => ({ ...b, downstream: null }));
+  const html = renderTreatmentTrainPage(_tm.project, bmps, _tm.cdas, _tm.params);
+  assert.ok(html.includes('No BMP in this workbook routes'));
+});
+
+test('edu swale page caps at R = P + Q for the swale fed by a bio', () => {
+  const w = _worked(_ttSwalePage(_tm.project, _tm.bmps, _tm.cdas, _tm.params));
+  assert.ok(w.includes('Upstream volume in'));
+  assert.ok(w.includes('458.73'));
+});
