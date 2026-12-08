@@ -93,9 +93,11 @@ SDA_ROWS = [
 #   CDA-PA-B  34,051 + 13,500 = 47,551 sf   (HSG B)
 #   CDA-PA-C  71,188 + 28,000 = 99,188 sf   (HSG C)
 # The PP storage (Ap x dp x 0.4 plus the infiltration term) is far above
-# the DOEE 1.7" cap on the CDA, so each PP's retention credit is capped at
-# Max BMP Credit = CDA x 1.7 / 12 (4,316 / 6,736 / 14,052 CF): the PP
-# retains the full 1.7" storm from its whole CDA.
+# the 1.7" runoff from the CDA, so each PP's retention credit is capped at
+# Max BMP Credit = 1.7/12 x 0.95 x CDA (all impervious + BMP cover:
+# 4,100 / 6,400 / 13,349 CF): the PP retains the full 1.7" runoff from its
+# whole CDA. The grass in the bioretention CDAs counts at Rv 0.25, so
+# SW-BR-B and SW-BR-C are capped at 802 / 1,988 CF.
 #
 # Bioretention / bio-swale CDAs sit in the regraded grass: BMP footprint
 # (= SA_top) + a strip of trail impervious + grass. SA:CDA stays inside
