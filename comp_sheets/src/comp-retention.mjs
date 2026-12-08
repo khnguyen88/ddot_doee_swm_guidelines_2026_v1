@@ -1,7 +1,7 @@
 // Retention section: storage (per BMP type), structural Rv, and the
 // treatment-train cap from the official General Retention Compliance
 // Calculator '2. BMP Data' (P, Q, R, T, U). Values come from the engine.
-import { bioSizingSv, ppSizingSv, ppRetentionValue, PP_TF_DAYS, DOEE_MAX_CREDIT_RV } from './calc.mjs';
+import { bioSizingSv, drySwaleSizingSv, ppSizingSv, ppRetentionValue, PP_TF_DAYS, DOEE_MAX_CREDIT_RV } from './calc.mjs';
 import { bmpDesignFor, bmpKsat, cdaCoverByLandUse } from './aggregate.mjs';
 import { cuLine, cuNum, cuZ, SECTION_TITLES } from './comp-util.mjs';
 
@@ -59,8 +59,6 @@ export function crRvStructLine(sv, design, rv) {
     value: rv, units: 'cf', note: 'PARAMS_BMP retention multiplier' });
 }
 
-// Storage builders: (bmp, design, ctx, o) → lines (must include sv and rvStruct).
-// Tasks 11 and 12 add 'pp' and 'swale'.
 function crStoragePp(bmp, design, ctx, o) {
   const g = bmp.pp;
   const k = cuZ(bmpKsat(bmp, ctx.cdas, ctx.params));
@@ -83,20 +81,102 @@ function crStoragePp(bmp, design, ctx, o) {
   ];
 }
 
+export const SWALE_ACTUAL_NOTE =
+  'Actual mode replaces DOEE’s SA_avg × d_pond with check-dam wedge storage. The official ' +
+  'DOEE SWMP-BMP Calc uses Eq. 3.23; confirm acceptance with the DOEE reviewer. The wedge ' +
+  'assumes a rectangular channel of bottom width w_s (side slopes ignored), so it is ' +
+  'conservative relative to the trapezoidal section.';
+
+function crStorageSwale(bmp, design) {
+  const g = bmp.swale;
+  const t = drySwaleSizingSv({
+    saTop: g.saTop, saBot: g.saBot, dTopsoil: g.dTopsoil, dMedia: g.dMedia, nMedia: design.nMedia,
+    dChoker: g.dChoker, dGravel: g.dGravel, nGravel: design.nGravel, dPond: g.dPond,
+    method: g.method, length: g.length, bottomWidth: g.bottomWidth, invUs: g.invUs, invDs: g.invDs,
+    checkDamHeight: g.checkDamHeight, checkDamSpacing: g.checkDamSpacing,
+  });
+  const c = t.components;
+  const bot = g.saBot ?? g.saTop;
+  const tr = t.pondTrace;
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const slope = isNum(g.length) && isNum(g.invUs) && isNum(g.invDs) && g.length !== 0
+    ? (g.invUs - g.invDs) / g.length : null;
+  const nCd = isNum(g.length) && isNum(g.checkDamSpacing) && g.checkDamSpacing !== 0
+    ? Math.floor(g.length / g.checkDamSpacing) : null;
+  const H = g.checkDamHeight, X = g.checkDamSpacing;
+  const fullBase = slope != null && slope > 0 && isNum(H) ? H / slope : null;
+  const truncated = tr ? tr.truncated : null;
+  const actual = t.method === 'Actual';
+  return {
+    warnings: t.warnings.map(w => `${bmp.name}: ${w}`),
+    lines: [
+      crL({ key: 'saAvg', cell: 'cs', label: 'Average surface area', symbol: 'SA_avg',
+        equation: 'SA_avg = (SA_top + SA_bot) / 2',
+        substituted: `(${crN(g.saTop, 0)} + ${crN(bot, 0)}) / 2`, value: c.saAvg, units: 'sf' }),
+      crL({ key: 'svMedia', cell: 'cs', label: 'Media and gravel storage', symbol: 'Sv_media',
+        equation: 'Sv_media = SA_bot × ((d_topsoil + d_media) × η_media + (d_choker + d_gravel) × η_gravel)',
+        substituted: `${crN(bot, 0)} × ((${crN(cuZ(g.dTopsoil))} + ${crN(cuZ(g.dMedia))}) × ${design.nMedia} + (${crN(cuZ(g.dChoker))} + ${crN(cuZ(g.dGravel))}) × ${design.nGravel})`,
+        value: c.mediaGravelSv, units: 'cf' }),
+      crL({ key: 'svPond', cell: 'cs', label: 'Ponding storage, DOEE', symbol: 'Sv_pond',
+        equation: 'Sv_pond = SA_avg × d_pond   (template col CB)',
+        substituted: `${crN(c.saAvg, 1)} × ${crN(cuZ(g.dPond))}`, value: c.pondDoee, units: 'cf' }),
+      crL({ key: 'svDoee', cell: 'cs', label: 'Storage volume, DOEE Eq. 3.23', symbol: 'Sv_DOEE',
+        equation: 'Sv_DOEE = Sv_media + Sv_pond',
+        substituted: `${crN(c.mediaGravelSv, 2)} + ${crN(c.pondDoee, 2)}`,
+        value: c.mediaGravelSv + c.pondDoee, units: 'cf' }),
+      crL({ key: 'slope', cell: 'cs', label: 'Longitudinal slope', symbol: 'S',
+        equation: 'S = (Inv_US − Inv_DS) / L_s   (template col BX)',
+        substituted: `(${crN(g.invUs)} − ${crN(g.invDs)}) / ${crN(g.length, 1)}`, value: slope, units: 'ft/ft' }),
+      crL({ key: 'nCd', cell: 'cs', label: 'Number of check dams', symbol: 'N_cd',
+        equation: 'N_cd = FLOOR(L_s / X_cd)   (template col BY)',
+        substituted: `FLOOR(${crN(g.length, 1)} / ${crN(X, 1)})`, value: nCd, units: 'ea' }),
+      crL({ key: 'fullBase', cell: 'cs', label: 'Full wedge length', symbol: 'H/S',
+        equation: 'H/S = H_cd / S', substituted: `${crN(H)} / ${crN(slope, 4)}`, value: fullBase, units: 'ft',
+        note: fullBase == null ? 'S ≤ 0 or missing: no wedge'
+          : truncated ? `X_cd = ${crN(X, 1)} < H/S: the next dam truncates the wedge` : 'X_cd ≥ H/S: full wedge' }),
+      crL({ key: 'wedge', cell: 'cs', label: 'Ponding storage, check-dam wedge', symbol: 'Sv_wedge',
+        equation: truncated === false
+          ? 'Sv_wedge = N_cd·w_s·H²/(2S)   (template col CC)'
+          : 'Sv_wedge = N_cd·w_s·X·(H − S·X/2)   (template col CC)',
+        substituted: c.pondWedge == null ? '—'
+          : truncated === false
+            ? `${nCd}·${crN(g.bottomWidth, 1)}·${crN(H)}²/(2·${crN(slope, 4)})`
+            : `${nCd}·${crN(g.bottomWidth, 1)}·${crN(X, 1)}·(${crN(H)} − ${crN(slope, 4)}·${crN(X, 1)}/2)`,
+        value: c.pondWedge, units: 'cf',
+        note: 'Geometric refinement, not DOEE Eq. 3.23; used only when Swale Method = Actual' }),
+      crL({ key: 'sv', cell: 'cs', label: actual ? 'Storage volume, Actual (wedge)' : 'Storage volume, DOEE Eq. 3.23',
+        symbol: 'Sv',
+        equation: t.pondModel === 'wedge' ? 'Sv = Sv_media + Sv_wedge' : 'Sv = Sv_media + Sv_pond',
+        substituted: `${crN(c.mediaGravelSv, 2)} + ${crN(t.pondModel === 'wedge' ? c.pondWedge : c.pondDoee, 2)}`,
+        value: t.value, units: 'cf',
+        note: actual ? SWALE_ACTUAL_NOTE : 'Template col AO; the DOEE spreadsheet is the authoritative compliance source' }),
+    ],
+  };
+}
+
+// Storage builders: (bmp, design, ctx, o) → { lines (incl. sv and rvStruct), warnings? }.
 const CR_STORAGE = {
-  bio: (bmp, design, ctx, o) => [
+  bio: (bmp, design, ctx, o) => ({ lines: [
     ...crStorageBio(bmp, design),
     crRvStructLine(o.sv, design, o.structuralRv),
     crDSumpLine(bmp.bio),
-  ],
-  pp: crStoragePp,
+  ] }),
+  pp: (bmp, design, ctx, o) => ({ lines: crStoragePp(bmp, design, ctx, o) }),
+  swale: (bmp, design, ctx, o) => {
+    const s = crStorageSwale(bmp, design);
+    return { warnings: s.warnings, lines: [
+      ...s.lines,
+      crRvStructLine(o.sv, design, o.structuralRv),
+      crDSumpLine(bmp.swale),
+    ] };
+  },
 };
 
 export function buildRetention(ctx, bmp, i, kind) {
   const design = bmpDesignFor(bmp, ctx.params) || {};
   const o = ctx.train[i];
-  const storage = CR_STORAGE[kind];
-  const lines = storage ? storage(bmp, design, ctx, o) : [];
+  const st = CR_STORAGE[kind](bmp, design, ctx, o);
+  const lines = st.lines;
   const inputs = {};
   const add = (l) => { lines.push(l); if (l.cell === 'in') inputs[l.key] = l.value; };
 
@@ -151,6 +231,7 @@ export function buildRetention(ctx, bmp, i, kind) {
   return {
     section: { id: 'retention', title: SECTION_TITLES.retention, lines },
     inputs,
+    warnings: st.warnings || [],
     values: { sv: o.sv, structuralRv: o.structuralRv, treeRv: o.treeRv, P, Q: o.upstreamIn,
               R: o.maxToBmp, rvApplied: o.rvApplied, remaining: o.remaining },
   };

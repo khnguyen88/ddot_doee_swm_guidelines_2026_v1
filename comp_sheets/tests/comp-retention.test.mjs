@@ -78,3 +78,44 @@ test('retention: PP Underdrained Enhanced uses the official C67 form', () => {
   approx(val(m, 'rvStruct'), 14241.4576, 1e-6);
   assert.match(ret(m).lines.find(l => l.key === 'rvStruct').equation, /5 × Ap \/ 100/);
 });
+test('retention: TwoMethods BMP-03-SW-DOEE (DOEE Eq. 3.23) hand values', () => {
+  const m = model(ctxTwo, 'BMP-03-SW-DOEE');
+  approx(val(m, 'saAvg'), 560, 1e-9);
+  approx(val(m, 'svMedia'), 333.36, 1e-9);
+  approx(val(m, 'svPond'), 560, 1e-9);
+  approx(val(m, 'svDoee'), 893.36, 1e-9);
+  approx(val(m, 'slope'), 0.01, 1e-12);
+  assert.equal(val(m, 'nCd'), 2);
+  approx(val(m, 'fullBase'), 100, 1e-9);
+  approx(val(m, 'wedge'), 256, 1e-9);
+  approx(val(m, 'sv'), 893.36, 1e-9);
+  approx(val(m, 'rvStruct'), 536.016, 1e-9);
+  approx(val(m, 'qUpstream'), 189.5625, 1e-9);
+  approx(val(m, 'R'), 458.729166667, 1e-6);
+  approx(val(m, 'rvApplied'), 458.729166667, 1e-6);
+  approx(val(m, 'remaining'), 0, 1e-9);
+  assert.match(ret(m).lines.find(l => l.key === 'qUpstream').note, /BMP-01-BIO-A/);
+});
+
+test('retention: TwoMethods BMP-04-SW-ACT (Actual, truncated wedge) hand values', () => {
+  const m = model(ctxTwo, 'BMP-04-SW-ACT');
+  // wedge = N·w·X·(H − S·X/2) = 2·4·40·(1 − 0.01·40/2) = 256
+  approx(val(m, 'wedge'), 256, 1e-9);
+  approx(val(m, 'sv'), 589.36, 1e-9);
+  approx(val(m, 'rvStruct'), 353.616, 1e-9);
+  approx(val(m, 'R'), 458.729166667, 1e-6);
+  approx(val(m, 'rvApplied'), 353.616, 1e-9);
+  approx(val(m, 'remaining'), 105.113166667, 1e-6);
+  assert.match(ret(m).lines.find(l => l.key === 'wedge').equation, /X·\(H − S·X\/2\)/);
+  assert.match(ret(m).lines.find(l => l.key === 'sv').note, /confirm acceptance with the DOEE reviewer/);
+});
+
+test('retention: Actual with invert DS ≥ US falls back to DOEE and warns', () => {
+  const p = structuredClone(two);
+  const b = p.bmps.find(x => x.name === 'BMP-04-SW-ACT');
+  b.swale.invDs = 100.5;
+  const m = model(buildCompContext(p), 'BMP-04-SW-ACT');
+  assert.equal(val(m, 'wedge'), null);
+  approx(val(m, 'sv'), 893.36, 1e-9);
+  assert.ok(m.warnings.some(w => /no check-dam wedge/.test(w)));
+});
