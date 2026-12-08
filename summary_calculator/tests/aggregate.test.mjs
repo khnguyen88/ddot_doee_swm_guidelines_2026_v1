@@ -22,7 +22,7 @@ test('rvProvidedPerSda: PP uses sa*d*n * retMultiplier capped by maxBmpCredit', 
     { name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement',
       subType: 'Enhanced', pp: { sa: 100, dReservoir: 1 } },
   ];
-  const cdas = [{ cdaId: 'CDA-1', postIn: 10000 }]; // cap = 10000*1.7/12 ≈ 1417
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 10000 }]; // cap = 10000*0.95*1.7/12 ≈ 1346
   const result = rvProvidedPerSda(bmps, cdas, params);
   // Sv = 100 * 1 * 0.4 = 40; Rv = 40 * 1 = 40; cap = 1416.67 → not capped
   assert.equal(result['SDA-1'], 40);
@@ -33,9 +33,9 @@ test('rvProvidedPerSda: PP Rv capped by CDA max credit when oversized', () => {
     { name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement',
       subType: 'Enhanced', pp: { sa: 10000, dReservoir: 5 } }, // Sv = 20000 cf
   ];
-  const cdas = [{ cdaId: 'CDA-1', postIn: 100 }]; // cap = 100*1.7/12 ≈ 14.17
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 100 }]; // cap = 100*0.95*1.7/12 ≈ 13.46
   const result = rvProvidedPerSda(bmps, cdas, params);
-  const expectedCap = 100 * 1.7 / 12;
+  const expectedCap = 100 * 0.95 * 1.7 / 12;
   assert.ok(Math.abs(result['SDA-1'] - expectedCap) < 1e-9,
     `expected capped Rv ${expectedCap}, got ${result['SDA-1']}`);
 });
@@ -72,13 +72,13 @@ test('rvProvidedPerBmp: correct shape, uncapped Bio, capped PP, zero for unsuppo
     // Bio with no matching CDA → Sv = 100*(2*0.4 + 0.5*0.4 + 0.5) = 150, Rv = 150*1.0 = 150
     { name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-X', type: 'Bioretention', subType: 'Enhanced',
       bio: { saBot: 100, saTop: 100, saPondTop: null, dMedia: 2, dGravel: 0.5, dPond: 0.5 } },
-    // PP with matching CDA → Sv = 10000*5*0.4 = 20000, capped at 100*1.7/12 ≈ 14.17
+    // PP with matching CDA → Sv = 10000*5*0.4 = 20000, capped at 100*0.95*1.7/12 ≈ 13.46
     { name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement', subType: 'Enhanced',
       pp: { sa: 10000, dReservoir: 5 } },
     // Unsupported type → rvCf = 0
     { name: 'GR-1', sdaId: 'SDA-2', cdaId: null, type: 'Green Roof', subType: 'Intensive' },
   ];
-  const cdas = [{ cdaId: 'CDA-1', postIn: 100 }];
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 100 }];
   const result = rvProvidedPerBmp(bmps, cdas, params);
 
   // Correct length
@@ -95,8 +95,8 @@ test('rvProvidedPerBmp: correct shape, uncapped Bio, capped PP, zero for unsuppo
   assert.equal(result[0].name, 'B-1');
   assert.equal(result[0].rvCf, 150);
 
-  // PP row — capped at 100*1.7/12
-  const expectedCap = 100 * 1.7 / 12;
+  // PP row — capped at 100*0.95*1.7/12
+  const expectedCap = 100 * 0.95 * 1.7 / 12;
   assert.ok(Math.abs(result[1].rvCf - expectedCap) < 1e-9,
     `expected capped PP rvCf ${expectedCap}, got ${result[1].rvCf}`);
 
@@ -164,7 +164,7 @@ test('rvProvidedPerBmp: tree credit is added even on a structural row', () => {
   assert.equal(rvProvidedPerBmp(bmps, [], params)[0].rvCf, 160);
 });
 
-test('rvProvidedPerBmp: CDA cap uses the CDA total post area across land-cover rows', () => {
+test('rvProvidedPerBmp: CDA cap sums the Rv-weighted runoff of every land-cover row', () => {
   const bmps = [
     { name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement',
       subType: 'Enhanced', pp: { sa: 1000, dReservoir: 1, ksat: 0 } },
@@ -173,13 +173,53 @@ test('rvProvidedPerBmp: CDA cap uses the CDA total post area across land-cover r
     { cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 2000 },
     { cdaId: 'CDA-1', landUse: 'BMP', postIn: 1000 },
   ];
-  // Sv = 400; cap = 3000 × 1.7/12 = 425 → not capped (first row alone would cap at 283.3)
+  // Sv = 400; cap = 3000 × 0.95 × 1.7/12 = 403.75 → not capped (first row alone would cap at 269.2)
   assert.equal(rvProvidedPerBmp(bmps, cdas, params)[0].rvCf, 400);
+  assert.ok(Math.abs(rvProvidedPerBmp(bmps, cdas, params)[0].maxCreditCf - 403.75) < 1e-9);
+});
+
+test('rvProvidedPerBmp: natural and compacted cover cap at 0 and 0.25 (official col P)', () => {
+  const bmps = [
+    { name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement',
+      subType: 'Enhanced', pp: { sa: 1000, dReservoir: 1, ksat: 0 } },
+  ];
+  const cdas = [
+    { cdaId: 'CDA-1', landUse: 'Impervious Non-Vehicular', postIn: 1000 },
+    { cdaId: 'CDA-1', landUse: 'BMP', postIn: 200 },
+    { cdaId: 'CDA-1', landUse: 'Compacted (Open Space)', postIn: 400 },
+    { cdaId: 'CDA-1', landUse: 'Natural (Woods)', postIn: 400 },
+  ];
+  // Sv = 400; cap = 1.7/12 × (0.95 × 1200 + 0.25 × 400) = 175.67 → capped (old 2000 × 1.7/12 = 283.3)
+  const r = rvProvidedPerBmp(bmps, cdas, params)[0];
+  approx(r.maxCreditCf, 175.6667);
+  approx(r.rvCf, 175.6667);
+});
+
+test('rvProvidedPerBmp: an all-natural CDA caps structural Rv at 0', () => {
+  const bmps = [
+    { name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement',
+      subType: 'Enhanced', pp: { sa: 1000, dReservoir: 1, ksat: 0 } },
+  ];
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Natural (Woods)', postIn: 5000 }];
+  assert.equal(rvProvidedPerBmp(bmps, cdas, params)[0].rvCf, 0);
+});
+
+test('rvProvidedPerBmp: tree credit on a BMP row is added after the cap (official col T)', () => {
+  const bmps = [
+    { name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement',
+      subType: 'Enhanced', pp: { sa: 1000, dReservoir: 1, ksat: 0 },
+      trees: { plantedLarge: 3 } },
+  ];
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 1000 }];
+  // structural 400 capped at 1000 × 0.95 × 1.7/12 = 134.58; + 3 × 10 tree credit uncapped
+  const r = rvProvidedPerBmp(bmps, cdas, params)[0];
+  approx(r.rvCf, 134.5833 + 30);
+  approx(r.rvUncappedCf, 430);
 });
 
 test('rvProvidedPerBmp: PP Ksat null → default from CDA HSG; typed 0 is an override', () => {
   const p = { ...params, ksatByHsg: { A: 4.8, B: 1.0, C: 0.2, D: 0.06 } };
-  const cdas = [{ cdaId: 'CDA-1', hsg: 'B', postIn: 100000 }];
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Compacted (Open Space)', hsg: 'B', postIn: 100000 }];
   const mk = (ksat) => [{ name: 'PP-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement',
     subType: 'Enhanced', pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat } }];
   approx(rvProvidedPerBmp(mk(null), cdas, p)[0].rvCf, 1000 * (0.4 + 1.0 * 0.083));
@@ -211,18 +251,32 @@ test('Excel parity: MinnesotaAve per-BMP Rv applied (col AS) and per-SDA totals'
   const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
   const expected = [
     ['BMP-02-A', 328.125], ['BMP-02-B', 60], ['BMP-03-A', 516], ['BMP-04-A', 372],
-    ['BMP-04-T', 20], ['BMP-05-A', 529.8333], ['BMP-05-S', 115.005], ['BMP-05-T', 120],
+    // BMP-05-A / BMP-08-A are capped at the Rv-weighted Max BMP Credit
+    // (was CDA area × 1.7/12 = 529.8333 / 1513.7083).
+    ['BMP-04-T', 20], ['BMP-05-A', 503.3417], ['BMP-05-S', 115.005], ['BMP-05-T', 120],
     ['BMP-06-A', 351.5625], ['BMP-06-T', 20], ['BMP-07-A', 343.75], ['BMP-07-T', 10],
-    ['BMP-08-A', 1513.7083], ['BMP-08-T', 30], ['BMP-09-T', 30], ['BMP-10-T', 20],
+    ['BMP-08-A', 1438.0229], ['BMP-08-T', 30], ['BMP-09-T', 30], ['BMP-10-T', 20],
   ];
   const per = rvProvidedPerBmp(d.bmps, d.cdas, d.params);
   assert.deepEqual(per.map(b => b.name), expected.map(e => e[0]), 'sheet order');
   per.forEach((b, i) => approx(b.rvCf, expected[i][1]));
   const sda = rvProvidedPerSda(d.bmps, d.cdas, d.params);
-  const expSda = { 'SDA-2': 388.125, 'SDA-3': 516, 'SDA-4': 392, 'SDA-5': 764.8383,
-    'SDA-6': 371.5625, 'SDA-7': 353.75, 'SDA-8': 1543.7083, 'SDA-9': 30, 'SDA-10': 20 };
+  const expSda = { 'SDA-2': 388.125, 'SDA-3': 516, 'SDA-4': 392, 'SDA-5': 738.3467,
+    'SDA-6': 371.5625, 'SDA-7': 353.75, 'SDA-8': 1468.0229, 'SDA-9': 30, 'SDA-10': 20 };
   assert.deepEqual(Object.keys(sda).sort(), Object.keys(expSda).sort());
   for (const [k, v] of Object.entries(expSda)) approx(sda[k], v);
+});
+
+test('Excel parity: Trail per-BMP Max BMP Credit (col AR) and Rv applied (col AS)', async () => {
+  const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx');
+  const expected = [
+    ['SW-PA-A', 4099.9467, 4099.9467], ['SW-PA-B', 6399.5721, 6399.5721],
+    ['SW-PA-C', 13349.0517, 13349.0517], ['SW-BR-B', 802.23, 802.23],
+    ['SW-BR-C', 1987.6258, 1987.6258], ['SW-BS-B', 531.25, 335.01],
+  ];
+  const per = rvProvidedPerBmp(d.bmps, d.cdas, d.params);
+  assert.deepEqual(per.map(b => b.name), expected.map(e => e[0]), 'sheet order');
+  per.forEach((b, i) => { approx(b.maxCreditCf, expected[i][1]); approx(b.rvCf, expected[i][2]); });
 });
 
 // ─── areaSummaryRollup ───────────────────────────────────────────────────────
@@ -242,14 +296,17 @@ test('areaSummaryRollup: splits Pre/Post by land use and flags Area Match', () =
     { sdaId: 'SDA-1', landUse: 'BMP',                      areaIn: 0   },
   ];
   const cdaExisting = [{ cdaId: 'CDA-1', sdaId: 'SDA-1', areaIn: 500 }];
-  const cdaProposed = [{ cdaId: 'CDA-1', sdaId: 'SDA-1', areaIn: 500 }];
+  const cdaProposed = [
+    { cdaId: 'CDA-1', sdaId: 'SDA-1', landUse: 'Impervious Vehicular',   areaIn: 300 },
+    { cdaId: 'CDA-1', sdaId: 'SDA-1', landUse: 'Compacted (Open Space)', areaIn: 200 },
+  ];
   const r = areaSummaryRollup(sdaExisting, sdaProposed, cdaExisting, cdaProposed);
   assert.equal(r.sdaRows.length, 1);
   assert.equal(r.sdaRows[0].preImp, 1500);
   assert.equal(r.sdaRows[0].preTotal, 1800);
   assert.equal(r.sdaRows[0].postTotal, 1800);
   assert.equal(r.sdaRows[0].areaMatch, 'OK');
-  assert.equal(r.cdaRows[0].maxBmpCredit, 500 * 1.7 / 12);
+  approx(r.cdaRows[0].maxBmpCredit, 1.7 / 12 * (0.95 * 300 + 0.25 * 200));
   assert.equal(r.cdaRows[0].areaMatch, 'OK');
 });
 

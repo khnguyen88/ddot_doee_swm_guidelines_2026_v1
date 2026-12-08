@@ -17,7 +17,7 @@ import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE,
 } from './calc.mjs';
-import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs } from './aggregate.mjs';
+import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse } from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
   const cls = landscape ? 'calc-sheet landscape' : 'calc-sheet';
@@ -185,7 +185,7 @@ export function renderCdaPreSheet(project, cdas) {
     ['CDA', 'SDA', 'Land Use', 'Inside LOD (sf)', 'Outside LOD (sf)'],
     (c) => [c.cdaId, c.sdaId, c.landUse, fmtN(c.preIn), fmtN(c.preOut)],
     'CDA — Pre-development',
-    'Max BMP credit = CDA area × 1.7″ / 12',
+    'Max BMP credit (from Post land cover) = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))',
   );
 }
 
@@ -197,7 +197,7 @@ export function renderCdaPostSheet(project, cdas) {
     ['CDA', 'SDA', 'Land Use', 'Inside LOD (sf)', 'Outside LOD (sf)'],
     (c) => [c.cdaId, c.sdaId, c.landUse, fmtN(c.postIn), fmtN(c.postOut)],
     'CDA — Post-development',
-    'Max BMP credit = CDA area × 1.7″ / 12',
+    'Max BMP credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))',
   );
 }
 
@@ -216,12 +216,14 @@ const _scF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Num
 const _scLine = (html, bold = false) =>
   `<div class="cs-formula-line">${bold ? `<b>${html}</b>` : html}</div>`;
 
-// CDA total post area (Area_Summary col D) — every CDA row with this id.
-// `rows` feeds the default-Ksat HSG lookup.
+// CDA total post area (Area_Summary col D) and land cover by land use (the
+// Max BMP Credit input) — every CDA row with this id. `rows` feeds the
+// default-Ksat HSG lookup.
 function _cdaFor(bmp, cdas) {
   const rows = (cdas || []).filter(c => c.cdaId === bmp.cdaId);
   if (!bmp.cdaId || !rows.length) return null;
-  return { cdaId: bmp.cdaId, postIn: rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0), rows };
+  return { cdaId: bmp.cdaId, postIn: rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0),
+           cover: cdaCoverByLandUse(cdas, bmp.cdaId), rows };
 }
 
 // Most restrictive HSG (D > C > B > A) with area in the CDA — the default-Ksat source.
@@ -231,23 +233,28 @@ function _scRestrictiveHsg(cda) {
     cda.rows.some(r => r.hsg === h && ((r.postIn ?? r.areaIn) || 0) > 0)) || null;
 }
 
-// Rv applied block (template cols AN..AS): structural Rv + tree credit on the
-// same row, capped at the CDA total post area × 1.7″/12.
+// Rv applied block (template cols AN..AS): structural Rv capped at the CDA
+// Max BMP Credit = 1.7″ runoff from the CDA land cover (official '2. BMP
+// Data' col P), then the tree credit on the same row added uncapped
+// (official col T).
 function _scRvBlock(title, structuralTrace, bmp, cda, params) {
   const treeTrace = bmp.trees ? treeRetentionCredit(bmp.trees, params.treeCredits || {}) : null;
   const treeRv = treeTrace ? treeTrace.value : 0;
-  const rvUncapped = structuralTrace.value + treeRv;
-  const cdaArea = cda ? cda.postIn : 0;
-  const maxTrace = maxBmpCredit(cdaArea);
-  const rvApplied = maxTrace.value === 0 ? rvUncapped : Math.min(rvUncapped, maxTrace.value);
+  const structuralRv = structuralTrace.value;
+  const rvUncapped = structuralRv + treeRv;
+  const maxTrace = cda ? maxBmpCredit(cda.cover, params.rv) : null;
+  const rvApplied = (maxTrace ? Math.min(structuralRv, maxTrace.value) : structuralRv) + treeRv;
   const pass = rvApplied === rvUncapped;
   const treeHtml = treeRv > 0
     ? _scLine(`Tree credit on this row = Σ count × credit = ${esc(treeTrace.steps[0].sub)} = ${_scF(treeRv)} cf`) +
-      _scLine(`Rv (uncapped) = structural Rv + tree credit = ${_scF(structuralTrace.value)} + ${_scF(treeRv)} = ${_scF(rvUncapped)} cf`, true)
+      _scLine(`Rv (uncapped) = structural Rv + tree credit = ${_scF(structuralRv)} + ${_scF(treeRv)} = ${_scF(rvUncapped)} cf`, true)
     : '';
-  const capHtml = cda
-    ? _scLine(`Max BMP Credit = CDA total post area × 1.7″ / 12 = ${fmtN(cdaArea)} × 1.7 / 12 = ${_scF(maxTrace.value)} cf`) +
-      _scLine(`Rv applied = min(Rv uncapped, Max Credit) = min(${_scF(rvUncapped)}, ${_scF(maxTrace.value)}) = ${_scF(rvApplied)} cf`, true)
+  const capHtml = maxTrace
+    ? _scLine(`Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP)) = ${esc(maxTrace.steps[0].sub)} = ${_scF(maxTrace.value)} cf`) +
+      (treeRv > 0
+        ? _scLine(`Rv applied = min(structural Rv, Max Credit) + tree credit = min(${_scF(structuralRv)}, ${_scF(maxTrace.value)}) + ${_scF(treeRv)} = ${_scF(rvApplied)} cf`, true) +
+          renderNote('Tree credit is not capped (official DOEE General Retention Calculator).')
+        : _scLine(`Rv applied = min(Rv, Max Credit) = min(${_scF(structuralRv)}, ${_scF(maxTrace.value)}) = ${_scF(rvApplied)} cf`, true))
     : renderNote('No CDA assigned — no Max BMP Credit cap applies.');
   // Engine sub/eval strings carry raw floats (589.3600000000002) — trim for print.
   const tidy = (str) => String(str ?? '').replace(/\d+\.\d{5,}/g, m => String(Number(Number(m).toFixed(4))));
@@ -258,7 +265,7 @@ function _scRvBlock(title, structuralTrace, bmp, cda, params) {
       capHtml +
       renderResult(
         pass ? 'Rv provided ≤ Max Credit — OK'
-             : `Rv capped at ${fmtN(maxTrace.value, 0)} cf (Max Credit)`,
+             : `Rv capped at ${fmtN(maxTrace.value, 0)} cf (Max Credit)${treeRv > 0 ? ' + tree credit' : ''}`,
         rvApplied, 'cf', pass,
       ));
 }
@@ -997,7 +1004,7 @@ export function renderAreaSummarySheet(project, areaSummary) {
     _asN(r.postTotal), _asN(r.swrvReq), _asBadge(r.areaMatch),
   ]);
   const cdaHeaders = ['CDA_ID', 'SDA_ID',
-    'Pre Total (SF)', 'Post Total (SF)', 'Max BMP Credit (CF)', 'Area Match?'];
+    'Pre Total (SF)', 'Post Total (SF)', 'Max BMP Credit (CF) — 1.7″ runoff', 'Area Match?'];
   const cdaRows = areaSummary.cdaRows.map(r => [
     r.cdaId, r.sdaId,
     _asN(r.preTotal), _asN(r.postTotal), _asN(r.maxBmpCredit), _asBadge(r.areaMatch),
@@ -1005,7 +1012,7 @@ export function renderAreaSummarySheet(project, areaSummary) {
   const body = [
     renderBlock('SDA Summary — Pre vs. Post land cover + SWRv per SDA_ID',
       renderDataTable(sdaHeaders, sdaRows)),
-    renderBlock('CDA Summary — Max BMP Credit per CDA (DOEE 1.7″ cap)',
+    renderBlock('CDA Summary — Max BMP Credit per CDA (1.7″ runoff from CDA land cover)',
       renderDataTable(cdaHeaders, cdaRows)),
   ].join('\n');
   // Portrait: this page sits between portrait CDA-Post and BMP pages; a

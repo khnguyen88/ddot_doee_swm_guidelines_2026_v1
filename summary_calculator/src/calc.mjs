@@ -369,15 +369,40 @@ export function rvFromSv(sv, retMultiplier) {
   };
 }
 
-export function maxBmpCredit(cdaAreaSf, maxCreditInches = 1.7) {
-  const value = cdaAreaSf * maxCreditInches / 12;
+// Official General Retention Compliance Calculator, '2. BMP Data' col P:
+//   P = 1.7/12 × (0·J + 0.25·K + 0.95·SUM(L:M))
+// J/K/L/M = natural / compacted / impervious / BMP cover of the BMP's CDA.
+// Same coefficients as PARAMS_Rv; Area_Summary col E sums them per land use.
+export const MAX_CREDIT_LAND_USES = [
+  'Natural (Woods)', 'Compacted (Open Space)',
+  'Impervious Vehicular', 'Impervious Non-Vehicular', 'BMP',
+];
+export const DOEE_MAX_CREDIT_RV = {
+  'Natural (Woods)': 0, 'Compacted (Open Space)': 0.25,
+  'Impervious Vehicular': 0.95, 'Impervious Non-Vehicular': 0.95, 'BMP': 0.95,
+};
+
+// areaByLandUse: { [landUse]: sf } for one CDA (Within LOD, proposed).
+// rvByLandUse: PARAMS_Rv table; a missing / non-numeric entry falls back
+// to the DOEE coefficient. Other land uses add nothing (template SUMIFS).
+export function maxBmpCredit(areaByLandUse = {}, rvByLandUse = DOEE_MAX_CREDIT_RV, maxCreditInches = 1.7) {
+  const rvOf = (lu) => {
+    const v = rvByLandUse?.[lu];
+    return typeof v === 'number' && Number.isFinite(v) ? v : DOEE_MAX_CREDIT_RV[lu];
+  };
+  const terms = MAX_CREDIT_LAND_USES
+    .map(lu => ({ lu, rv: rvOf(lu), area: Number(areaByLandUse?.[lu]) || 0 }));
+  const weighted = terms.reduce((s, t) => s + t.rv * t.area, 0);
+  const value = maxCreditInches / 12 * weighted;
+  const used = terms.filter(t => t.area !== 0);
+  const sub = used.length ? used.map(t => `${t.rv} × ${t.area}`).join(' + ') : '0';
   return {
     value,
     units: 'cf',
     steps: [
-      { expr:   'Max BMP Credit = CDA area × 1.7 / 12',
-        sub:    `${cdaAreaSf} × ${maxCreditInches} / 12`,
-        eval:   `${(cdaAreaSf * maxCreditInches).toFixed(2)} / 12`,
+      { expr:   'Max BMP Credit = 1.7 / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))',
+        sub:    `${maxCreditInches} / 12 × (${sub})`,
+        eval:   `${maxCreditInches} / 12 × ${Number(weighted.toFixed(4))}`,
         result: value },
     ],
   };

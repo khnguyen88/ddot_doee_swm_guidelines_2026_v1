@@ -98,7 +98,7 @@ function buildDeck(parsed) {
   const areaSummary = areaSummaryRollup(
     parsed.sdaExisting, parsed.sdaProposed,
     parsed.cdaExisting, parsed.cdaProposed,
-    reqBySda,
+    reqBySda, params.rv,
   );
   const bmpPages    = renderBmpSheets(project, bmps, cdas, params);
 

@@ -325,7 +325,7 @@ test('renderMepSheet: shows derived table when PROW SDAs exist', () => {
     { name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
       bio: { saTop: 500, saBot: 500, dMedia: 2, dGravel: 0.5, dPond: 0.5 } },
   ];
-  const cdas = [{ cdaId: 'CDA-1', postIn: 10000 }];
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 10000 }];
   const html = renderMepSheet(sampleProject, sdas, bmps, cdas, paramsForMep);
   // MEP target: 10000 * 1.2 / 12 = 1000 cf
   assert.ok(html.includes('1,000'), `target 1000 not found; got: ${html.slice(0, 400)}`);
@@ -749,20 +749,39 @@ test('Swale freeboard detail uses per-end tops; no NaN with only top-bank / curb
   assert.ok(/DS freeboard[^<]*—/.test(html), 'DS end without tops shows a dash');
 });
 
-test('Bio page adds tree credit on a mixed row and caps at CDA total × 1.7/12', () => {
+test('Bio page adds tree credit on a mixed row; cap = 1.7/12 × Rv-weighted CDA cover', () => {
   const bmps = [{
     name: 'B-T', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
     bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5 },
     trees: { plantedSmall: 0, plantedLarge: 2, preservedSmall: 0, preservedLarge: 0, preservedSpecial: 0, preservedHeritage: 0 },
   }];
-  const cdas = [{ cdaId: 'CDA-1', postIn: 3000 }, { cdaId: 'CDA-1', postIn: 1000 }];
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 3000 },
+                { cdaId: 'CDA-1', landUse: 'BMP', postIn: 1000 }];
   const params = { bmpDesign: { 'Bioretention / Enhanced': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1 } },
     treeCredits: { 'T-1 Large': 10 } };
   const html = renderBmpSheets(sampleProject, bmps, cdas, params)[0];
-  // Sv = 100·(2·0.25 + 1·0.4) + 100·0.5 = 140; Rv = 140 + 20 = 160; cap = 4000·1.7/12 = 566.67
+  // Sv = 100·(2·0.25 + 1·0.4) + 100·0.5 = 140; Rv = 140 + 20 = 160; cap = 1.7/12·0.95·4000 = 538.33
   assert.ok(html.includes('Tree credit'));
   assert.ok(html.includes('160'));
-  assert.ok(html.includes('4,000') || html.includes('4000'));
+  assert.ok(html.includes('538.33'), 'cap = 1.7/12 × 0.95 × 4000');
+  assert.ok(html.includes('0.95 × 3000'), 'cap substitution shows the Rv weights');
+});
+
+test('Bio page: tree credit is added after the cap (official col T, trees uncapped)', () => {
+  const bmps = [{
+    name: 'B-T', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
+    bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5 },
+    trees: { plantedSmall: 0, plantedLarge: 2, preservedSmall: 0, preservedLarge: 0, preservedSpecial: 0, preservedHeritage: 0 },
+  }];
+  // cap = 1.7/12 × (0.95 × 600 + 0.25 × 400) = 94.92 < structural 140
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Impervious Non-Vehicular', postIn: 600 },
+                { cdaId: 'CDA-1', landUse: 'Compacted (Open Space)', postIn: 400 },
+                { cdaId: 'CDA-1', landUse: 'Natural (Woods)', postIn: 500 }];
+  const params = { bmpDesign: { 'Bioretention / Enhanced': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1 } },
+    treeCredits: { 'T-1 Large': 10 } };
+  const html = renderBmpSheets(sampleProject, bmps, cdas, params)[0];
+  assert.ok(html.includes('94.92'), 'Max Credit');
+  assert.ok(html.includes('min(140.00, 94.92) + 20.00 = 114.92'), 'structural capped, then + tree credit');
 });
 
 test('PP page shows Ksat·t_f term, HSG default and drawdown', () => {

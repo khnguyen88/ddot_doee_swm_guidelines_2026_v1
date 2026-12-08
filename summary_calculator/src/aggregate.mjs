@@ -80,12 +80,19 @@ function _svForBmp(bmp, params, cdaRows = []) {
   return 0;
 }
 
-// CDA total post area (Area_Summary col D): every CDA row with this id.
-function _cdaPostTotal(cdas, cdaId) {
+// CDA post land cover (CDA_Proposed col E, Within LOD) summed by land use:
+// every CDA row with this id. null when the BMP has no CDA or the CDA has
+// no rows (template BMP col AR = "" → no cap).
+export function cdaCoverByLandUse(cdas, cdaId) {
   if (!cdaId) return null;
   const rows = (cdas || []).filter(c => c.cdaId === cdaId);
   if (!rows.length) return null;
-  return rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0);
+  const out = {};
+  for (const c of rows) {
+    if (!c.landUse) continue;
+    out[c.landUse] = (out[c.landUse] || 0) + ((c.postIn ?? c.areaIn) || 0);
+  }
+  return out;
 }
 
 // Template cols AO..AS for one BMP row.
@@ -107,11 +114,15 @@ export function bmpOutputs(bmp, cdas, params) {
   }
   // AQ: structural Rv + tree credit (tree credit kept even with no multiplier).
   const rvUncapped = structuralRv + treeRv;
-  // AR/AS: cap at the CDA Max BMP Credit when the CDA has one.
-  const cdaArea = _cdaPostTotal(cdas, bmp.cdaId);
-  const maxCredit = cdaArea == null ? 0 : maxBmpCredit(cdaArea).value;
-  const rvApplied = maxCredit === 0 ? rvUncapped : Math.min(rvUncapped, maxCredit);
-  return { sv, structuralRv, treeRv, rvUncapped, maxCredit, rvApplied,
+  // AR: Max BMP Credit = 1.7″ runoff from the CDA land cover (official
+  // '2. BMP Data' col P). AS: only the structural Rv is capped; the tree
+  // credit is added after the cap (official col T gives tree groups
+  // count × credit with no MIN). No CDA → no cap.
+  const cover = cdaCoverByLandUse(cdas, bmp.cdaId);
+  const hasCap = cover != null;
+  const maxCredit = hasCap ? maxBmpCredit(cover, params?.rv).value : 0;
+  const rvApplied = (hasCap ? Math.min(structuralRv, maxCredit) : structuralRv) + treeRv;
+  return { sv, structuralRv, treeRv, rvUncapped, maxCredit, hasCap, rvApplied,
            warning: bmpParamWarning(bmp, params) };
 }
 
@@ -174,7 +185,7 @@ export function swrvComplianceTableRows(rows, shortStatus = false) {
   return { perRow, siteTotal };
 }
 
-export function areaSummaryRollup(sdaExisting, sdaProposed, cdaExisting, cdaProposed, swrvBySda = {}) {
+export function areaSummaryRollup(sdaExisting, sdaProposed, cdaExisting, cdaProposed, swrvBySda = {}, rvByLandUse) {
   const _sumBy = (rows, sdaId, landUse) =>
     rows.filter(r => r.sdaId === sdaId && r.landUse === landUse)
         .reduce((a, r) => a + (r.areaIn || 0), 0);
@@ -226,7 +237,12 @@ export function areaSummaryRollup(sdaExisting, sdaProposed, cdaExisting, cdaProp
     const areaMatch = (!hasPre || !hasPost) ? '—'
                     : Math.abs(postTotal - preTotal) <= 1 ? 'OK'
                     : 'MISMATCH';
-    const maxCredit = maxBmpCredit(postTotal).value;
+    const cover = {};
+    for (const r of cdaProposed) {
+      if (r.cdaId !== cdaId || !r.landUse) continue;
+      cover[r.landUse] = (cover[r.landUse] || 0) + (r.areaIn || 0);
+    }
+    const maxCredit = maxBmpCredit(cover, rvByLandUse).value;
     return { cdaId, sdaId, preTotal, postTotal, maxBmpCredit: maxCredit, areaMatch };
   });
 

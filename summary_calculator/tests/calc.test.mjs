@@ -107,10 +107,27 @@ test('rvFromSv: applies retention multiplier', () => {
   approx(r2.value, 151.2, 1e-3);
 });
 
-test('maxBmpCredit: 1.7 inches × CDA area / 12', () => {
-  const r = maxBmpCredit(10000);
-  // 10000 × 1.7 / 12 = 1416.67 CF
-  approx(r.value, 1416.667, 1e-2);
+test('maxBmpCredit: official 2. BMP Data col P = 1.7/12 × (0·nat + 0.25·comp + 0.95·(imp + BMP))', () => {
+  // 1000 imp + 200 BMP + 400 compacted + 400 natural
+  // = 1.7/12 × (0.95 × 1200 + 0.25 × 400) = 175.67 CF
+  const r = maxBmpCredit({
+    'Impervious Non-Vehicular': 1000, 'BMP': 200,
+    'Compacted (Open Space)': 400, 'Natural (Woods)': 400,
+  });
+  approx(r.value, 175.6667, 1e-3);
+  assert.match(r.steps[0].expr, /0\.95/);
+});
+
+test('maxBmpCredit: vehicular and non-vehicular impervious both at 0.95; natural only → 0', () => {
+  approx(maxBmpCredit({ 'Impervious Vehicular': 600, 'Impervious Non-Vehicular': 400 }).value,
+         1.7 / 12 * 0.95 * 1000);
+  assert.equal(maxBmpCredit({ 'Natural (Woods)': 5000 }).value, 0);
+});
+
+test('maxBmpCredit: takes Rv from the PARAMS_Rv table when given', () => {
+  const rv = { 'Natural (Woods)': 0, 'Compacted (Open Space)': 0.25,
+               'Impervious Vehicular': 0.95, 'Impervious Non-Vehicular': 0.95, 'BMP': 0.95 };
+  approx(maxBmpCredit({ 'Compacted (Open Space)': 1200 }, rv).value, 1.7 / 12 * 300);
 });
 
 test('treeRetentionCredit sums per PARAMS_Trees table', () => {
