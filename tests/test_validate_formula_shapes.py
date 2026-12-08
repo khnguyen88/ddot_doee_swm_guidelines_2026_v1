@@ -132,10 +132,11 @@ def test_validator_fails_on_missing_symbol(tmp_path):
 
 
 def test_validator_counts_match_spec():
-    """Verbose output should surface all five canonical formulas and the
-    8-implementation total so a future regression (e.g. silently removing
+    """Verbose output should surface all six canonical formulas and the
+    11-implementation total so a future regression (e.g. silently removing
     a mirrored implementation) is caught."""
     result = _run("-v")
     assert result.returncode == 0, result.stderr
-    # 5 canonical formulas as listed in the spec §6.
-    assert "5 canonical formulas" in result.stdout
+    # 5 canonical formulas as listed in the spec §6, plus the treatment
+    # train (official General Retention '2. BMP Data' P-U).
+    assert "6 canonical formulas" in result.stdout

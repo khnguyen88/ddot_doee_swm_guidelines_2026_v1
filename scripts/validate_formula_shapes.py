@@ -26,7 +26,10 @@ Formulas covered (per spec §6):
   4. EISA Direct runoff depth
      max(0, P - depression_storage - horton_integral(f_max, f_min, k, 24))
 
-  5. TR-55 unit peak discharge lookup
+  5. Treatment train (official General Retention '2. BMP Data' P-U)
+     Q = SUMIFS(U, X, B) ; R = P + Q ; T = MIN(Rv, R) ; U = MAX(R - T, 0)
+
+  6. TR-55 unit peak discharge lookup
      log10(qu) = C0 + C1*log10(Tc) + C2*(log10(Tc))**2
      C0 / C1 / C2 linearly interpolated across Ia/P bins.
 
@@ -155,6 +158,45 @@ CANONICAL_FORMULAS = [
                     'IF(O{r}=', 'N{r}', 'O{r})', '*', '(', '(', 'Q{r}', '+', 'R{r}', ')', '*',
                     'S{r}', '+', '(', 'T{r}', '+', 'U{r}', ')', '*', 'Z{r}',
                     ')', '+', 'P{r}', '*', 'AA{r}',
+                ],
+            },
+        ],
+    },
+    {
+        'name': 'Treatment train (official General Retention P-U routing)',
+        'citation': (
+            "DOEE General Retention Compliance Calculator '2. BMP Data' rows "
+            '7..55: Q = SUMIFS(Volume_Remaining, BMP_ID, "<>", DownstreamBMP, B), '
+            'R = P + Q, T = MIN(Rv, R), U = MAX(R - T, 0).'
+        ),
+        'implementations': [
+            {
+                'file': 'workbook/builders/bmp.py',
+                'symbol': r'def _populate_treatment_train\b',
+                'end_pattern': r'^def ',
+                'expected_tokens_in_order': [
+                    'SUMIFS({cg},{cd},A{r},{ch},',
+                    'AR{r}+CE{r}',
+                    'MAX(CF{r}-(AQ{r}-N(AN{r})),0)',
+                ],
+            },
+            {
+                'file': 'workbook/builders/bmp.py',
+                'symbol': r'# .. AS: Rv Applied',
+                'end_pattern': r'^\s*# .. AT',
+                'expected_tokens_in_order': [
+                    'IF(CF{r}=""', 'AQ{r}', 'MIN(AQ{r}-N(AN{r}),CF{r})+N(AN{r})',
+                ],
+            },
+            {
+                'file': 'summary_calculator/src/aggregate.mjs',
+                'symbol': r'export function trainOutputs\b',
+                'end_pattern': r'^\}',
+                'expected_tokens_in_order': [
+                    'upstreamIn += solve(j).remaining',
+                    'b.maxCredit + upstreamIn',
+                    'Math.min(b.structuralRv, maxToBmp)',
+                    'Math.max(maxToBmp - b.structuralRv, 0)',
                 ],
             },
         ],
