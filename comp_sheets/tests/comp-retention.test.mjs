@@ -1,0 +1,57 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadParsed, SAMPLES, approx } from './helpers.mjs';
+import { buildCompContext, buildCompModel } from '../src/comp-model.mjs';
+
+const two = loadParsed(SAMPLES.two);
+const ctxTwo = buildCompContext(two);
+const model = (ctx, name) => buildCompModel(ctx, ctx.bmps.find(b => b.name === name));
+const ret = (m) => m.sections.find(s => s.id === 'retention');
+const val = (m, key) => ret(m).lines.find(l => l.key === key).value;
+
+test('retention: TwoMethods BMP-01-BIO-A hand values (Sv, P, U)', () => {
+  const m = model(ctxTwo, 'BMP-01-BIO-A');
+  approx(val(m, 'saAvg'), 150, 1e-9);
+  approx(val(m, 'svMedia'), 159.375, 1e-9);
+  approx(val(m, 'svPond'), 75, 1e-9);
+  approx(val(m, 'sv'), 234.375, 1e-9);
+  approx(val(m, 'rvStruct'), 234.375, 1e-9);
+  approx(val(m, 'P'), 423.9375, 1e-9);
+  approx(val(m, 'qUpstream'), 0, 1e-9);
+  approx(val(m, 'R'), 423.9375, 1e-9);
+  approx(val(m, 'rvApplied'), 234.375, 1e-9);
+  approx(val(m, 'remaining'), 189.5625, 1e-9);
+  assert.equal(val(m, 'downstream'), 'BMP-03-SW-DOEE');
+  assert.equal(val(m, 'trainCheck'), '✓');
+  assert.equal(val(m, 'capApplies'), 'Y');
+  approx(m.values.sv, 234.375, 1e-9);
+  approx(m.values.remaining, 189.5625, 1e-9);
+});
+
+test('retention: P equation inputs are the CDA land cover and PARAMS Rv', () => {
+  const m = model(ctxTwo, 'BMP-01-BIO-A');
+  assert.equal(m.inputs.aImpVeh, 3000);
+  assert.equal(m.inputs.aBmp, 150);
+  assert.equal(m.inputs.rvImpVeh, 0.95);
+  assert.equal(m.inputs.rvNatural, 0);
+  const p = ret(m).lines.find(l => l.key === 'P');
+  assert.match(p.equation, /1\.7 \/ 12/);
+});
+
+test('retention: every Excel input line has its key in model.inputs', () => {
+  const m = model(ctxTwo, 'BMP-01-BIO-A');
+  for (const l of ret(m).lines.filter(l => l.cell === 'in')) assert.ok(l.key in m.inputs, l.key);
+  assert.ok(ret(m).lines.every(l => l.key && l.cell));
+});
+
+test('retention: no CDA and nothing routed in → no cap (capApplies N, R and U blank)', () => {
+  const p = structuredClone(two);
+  const b = p.bmps.find(x => x.name === 'BMP-01-BIO-A');
+  b.cdaId = null;
+  b.downstream = null;
+  const m = model(buildCompContext(p), 'BMP-01-BIO-A');
+  assert.equal(val(m, 'capApplies'), 'N');
+  assert.equal(val(m, 'R'), null);
+  assert.equal(val(m, 'remaining'), null);
+  approx(val(m, 'rvApplied'), 234.375, 1e-9);
+});
