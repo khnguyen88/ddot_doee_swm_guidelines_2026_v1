@@ -9,6 +9,7 @@ import { COMP_KIND_BY_TYPE, KIND_LABEL } from './comp-util.mjs';
 import { buildGivens } from './comp-givens.mjs';
 import { buildRetention } from './comp-retention.mjs';
 import { buildChecks } from './comp-checks.mjs';
+import { buildDetention } from './comp-detention.mjs';
 
 export const LEGACY_WARNING =
   'Old BMP layout: this workbook predates the 81/86-column BMP sheet. ' +
@@ -16,7 +17,7 @@ export const LEGACY_WARNING =
   'Regenerate from the current template for a complete comp sheet.';
 
 // Section builders, in print order (Tasks 9–16 add to this list).
-const SECTION_BUILDERS = [buildGivens, buildRetention, buildChecks];
+const SECTION_BUILDERS = [buildGivens, buildRetention, buildChecks, buildDetention];
 
 function cmGeo(bmp, kind) {
   return kind === 'pp' ? bmp.pp : kind === 'bio' ? bmp.bio : bmp.swale;
