@@ -62,6 +62,102 @@ function cell(sheet, row, col) {
   return c == null || c.t === 'z' ? null : c.v;
 }
 
+// ---------------------------------------------------------------------------
+// Text matching the way the template does it.
+//
+// Excel's =, VLOOKUP, SUMIFS, COUNTIF and MATCH compare text without regard
+// to case, so "dry swale", "actual", "y" or "cda-1" give the same template
+// result as the dropdown spelling. Excel does NOT trim (" Actual" <> "Actual"
+// in a formula) and the template never wraps an input in TRIM, so values are
+// case-folded only.
+//   - Enumerated fields map to the canonical dropdown / PARAMS spelling; an
+//     unknown value is kept as typed (it matches nothing, as in Excel).
+//   - SDA / CDA IDs are free text: rows join case-insensitively and every
+//     occurrence takes the first-seen spelling (SDA_Existing, SDA_Proposed,
+//     CDA_Existing, CDA_Proposed, then BMP order).
+// Lists that live on PARAMS (land use = PARAMS_Rv, HSG = PARAMS_Ksat, BMP
+// Type / Sub-Type = PARAMS_BMP) are read from the parsed sheet. Only the
+// inline dropdown lists the template does not store anywhere are listed here
+// (workbook/builders/project.py, sda.py, bmp.py).
+// ---------------------------------------------------------------------------
+const _fold = (s) => s.toLowerCase();
+
+const DROPDOWN_YES_NO       = ['Yes', 'No'];           // PROJECT AWDZ / EISA, SDA In PROW?
+const DROPDOWN_MS4          = ['MS4', 'CSS'];          // PROJECT MS4 / CSS
+const DROPDOWN_TRIGGER      = ['MLD', 'MSI', 'PROW'];  // PROJECT Trigger Type
+const DROPDOWN_Y_N          = ['Y', 'N'];              // BMP Underdrain
+const DROPDOWN_SWALE_METHOD = ['DOEE', 'Actual'];      // BMP Swale Method
+const DROPDOWN_TREE_TYPES   = ['Planted Trees', 'Preserve Trees'];  // BMP Type (no PARAMS_BMP row)
+
+function _enumCanon(list) {
+  const byKey = new Map();
+  for (const v of list) {
+    if (typeof v === 'string' && !byKey.has(_fold(v))) byKey.set(_fold(v), v);
+  }
+  return (v) => (typeof v === 'string' ? (byKey.get(_fold(v)) ?? v) : v);
+}
+
+function _idCanon() {
+  const firstSeen = new Map();
+  return (v) => {
+    if (typeof v !== 'string') return v;
+    const k = _fold(v);
+    if (!firstSeen.has(k)) firstSeen.set(k, v);
+    return firstSeen.get(k);
+  };
+}
+
+function _makeCanon(params) {
+  const types = [], subTypes = [];
+  for (const key of Object.keys(params.bmpDesign || {})) {
+    const i = key.indexOf(' / ');
+    if (i < 0) continue;
+    types.push(key.slice(0, i));
+    subTypes.push(key.slice(i + 3));
+  }
+  return {
+    yesNo:    _enumCanon(DROPDOWN_YES_NO),
+    ms4:      _enumCanon(DROPDOWN_MS4),
+    trigger:  _enumCanon(DROPDOWN_TRIGGER),
+    yN:       _enumCanon(DROPDOWN_Y_N),
+    method:   _enumCanon(DROPDOWN_SWALE_METHOD),
+    landUse:  _enumCanon(Object.keys(params.rv || {})),
+    hsg:      _enumCanon(Object.keys(params.ksatByHsg || {})),
+    bmpType:  _enumCanon([...types, ...DROPDOWN_TREE_TYPES]),
+    subType:  _enumCanon(subTypes),
+    sdaId:    _idCanon(),
+    cdaId:    _idCanon(),
+  };
+}
+
+function _canonProject(project, canon) {
+  project.ms4 = canon.ms4(project.ms4);
+  project.awdz = canon.yesNo(project.awdz);
+  project.trigger = canon.trigger(project.trigger);
+  project.eisa438Applies = canon.yesNo(project.eisa438Applies);
+  return project;
+}
+
+function _canonSdaRows(rows, canon) {
+  for (const r of rows) {
+    r.sdaId = canon.sdaId(r.sdaId);
+    r.inProw = canon.yesNo(r.inProw);
+    r.landUse = canon.landUse(r.landUse);
+    r.hsg = canon.hsg(r.hsg);
+  }
+  return rows;
+}
+
+function _canonCdaRows(rows, canon) {
+  for (const r of rows) {
+    r.cdaId = canon.cdaId(r.cdaId);
+    r.sdaId = canon.sdaId(r.sdaId);
+    r.landUse = canon.landUse(r.landUse);
+    r.hsg = canon.hsg(r.hsg);
+  }
+  return rows;
+}
+
 // PROJECT layout (from workbook/builders/project.py):
 //   col A = labels; col B = values (rows 3-12):
 //   3=name, 4=number, 5=ms4, 6=awdz, 7=doeeReview,
@@ -237,7 +333,7 @@ const _TREE_LABELS = [
   ['preservedHeritage', '# Preserved Heritage'],
 ];
 
-function _parseBmpNewRow(sheet, r, row, hdr) {
+function _parseBmpNewRow(sheet, r, row, hdr, canon) {
   const col = (label, nth = 0) => (hdr.get(label) || [])[nth] ?? null;
   const raw = (c) => (c == null ? null : cell(sheet, r, c));
   const opt = (label, nth) => _numOrNull(raw(col(label, nth)));
@@ -260,7 +356,8 @@ function _parseBmpNewRow(sheet, r, row, hdr) {
     const saTop = req('SA top (SF)');
     const dGravel = req('d_gravel (ft)');
     const udRaw = raw(col('Underdrain'));
-    const underdrain = typeof udRaw === 'string' && udRaw.trim() ? udRaw.trim() : null;
+    // Case-folded, not trimmed: IF(V="Y",…) is FALSE for " Y" in Excel.
+    const underdrain = typeof udRaw === 'string' && udRaw.trim() ? canon.yN(udRaw) : null;
     const udDiameterIn = opt('UD Ø (in)');
     const udHeadspace = opt('UD headspace (ft)');
     // Mirrors template col Y: =IF(V="Y", MAX(0, U - X - W/12), U)
@@ -315,8 +412,7 @@ function _parseBmpNewRow(sheet, r, row, hdr) {
       head15:          _numOrNull(raw(swaleHeadCol)),
       checkDamHeight:  opt('H_cd (ft)'),
       checkDamSpacing: opt('X_cd (ft)'),
-      method:          (typeof methodRaw === 'string' && methodRaw.trim() === 'Actual')
-                         ? 'Actual' : 'DOEE',
+      method:          canon.method(methodRaw) === 'Actual' ? 'Actual' : 'DOEE',
     };
   } else if (type === 'Wet Swale') {
     row.wetSwale = {
@@ -392,7 +488,7 @@ function _parseBmpOldRow(sheet, r, row) {
   }
 }
 
-function parseBmp(sheet) {
+function parseBmp(sheet, canon) {
   const rows = [];
   const firstRow = _detectBmpFirstRow(sheet);
   const hdr = firstRow === 6 ? _bmpHeaderMap(sheet) : null;
@@ -402,12 +498,12 @@ function parseBmp(sheet) {
     if (!name) break;
     const row = {
       name,
-      sdaId: cell(sheet, r, 2),
-      cdaId: cell(sheet, r, 3),
-      type: cell(sheet, r, 4),
-      subType: cell(sheet, r, 5),
+      sdaId: canon.sdaId(cell(sheet, r, 2)),
+      cdaId: canon.cdaId(cell(sheet, r, 3)),
+      type: canon.bmpType(cell(sheet, r, 4)),
+      subType: canon.subType(cell(sheet, r, 5)),
     };
-    if (hdr) _parseBmpNewRow(sheet, r, row, hdr);
+    if (hdr) _parseBmpNewRow(sheet, r, row, hdr, canon);
     else _parseBmpOldRow(sheet, r, row);
     rows.push(row);
   }
@@ -638,11 +734,16 @@ export function parseWorkbook(wb) {
   rejectLegacySchema(wb);
   for (const name of REQUIRED_SHEETS) requireSheet(wb, name);
 
-  const project = parseProject(requireSheet(wb, 'PROJECT'));
-  const sdaExisting = parseSdaSheet(requireSheet(wb, 'SDA_Existing'));
-  const sdaProposed = parseSdaSheet(requireSheet(wb, 'SDA_Proposed'));
-  const cdaExisting = parseCdaSheet(requireSheet(wb, 'CDA_Existing'));
-  const cdaProposed = parseCdaSheet(requireSheet(wb, 'CDA_Proposed'));
+  // PARAMS first: it supplies the canonical land-use / HSG / BMP spellings.
+  // Sheets are canonicalized in this order, which fixes each ID's first-seen
+  // display spelling.
+  const params = parseParams(requireSheet(wb, 'PARAMS'));
+  const canon = _makeCanon(params);
+  const project = _canonProject(parseProject(requireSheet(wb, 'PROJECT')), canon);
+  const sdaExisting = _canonSdaRows(parseSdaSheet(requireSheet(wb, 'SDA_Existing')), canon);
+  const sdaProposed = _canonSdaRows(parseSdaSheet(requireSheet(wb, 'SDA_Proposed')), canon);
+  const cdaExisting = _canonCdaRows(parseCdaSheet(requireSheet(wb, 'CDA_Existing')), canon);
+  const cdaProposed = _canonCdaRows(parseCdaSheet(requireSheet(wb, 'CDA_Proposed')), canon);
 
   // rainfallIn alias — downstream rendering uses this name; it maps to the
   // retention target (SWRv storm), not the EISA depth.
@@ -656,8 +757,8 @@ export function parseWorkbook(wb) {
     cdaProposed,
     sdas: _mergeSdaCompat(sdaExisting, sdaProposed),
     cdas: _mergeCdaCompat(cdaExisting, cdaProposed),
-    bmps: parseBmp(requireSheet(wb, 'BMP')),
-    params: parseParams(requireSheet(wb, 'PARAMS')),
+    bmps: parseBmp(requireSheet(wb, 'BMP'), canon),
+    params,
     tcPaths: parseTcPath(optionalSheet(wb, 'TC_PATH')),
   };
 }

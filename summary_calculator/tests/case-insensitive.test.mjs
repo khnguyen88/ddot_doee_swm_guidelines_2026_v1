@@ -1,0 +1,117 @@
+// Excel's =, VLOOKUP, SUMIFS, COUNTIF and MATCH compare text without regard
+// to case, so a user who types "dry swale", "actual", "y" or "cda-1" gets the
+// same template result as the dropdown spelling. The parser canonicalizes
+// enumerated fields to the dropdown spelling and joins IDs case-insensitively.
+// Excel does NOT trim: " Actual" is not "Actual" in a template formula.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const sheetjsSrc = await readFile(join(__dirname, '..', 'lib', 'sheetjs-bundle.js'), 'utf8');
+const XLSX = new Function(sheetjsSrc + '; return XLSX;')();
+
+const { parseWorkbook } = await import('../src/parse.mjs');
+const { rvProvidedPerBmp, rvProvidedPerSda, areaSummaryRollup } = await import('../src/aggregate.mjs');
+
+const SAMPLE = join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx');
+const bytes = new Uint8Array(await readFile(SAMPLE));
+const load = () => XLSX.read(bytes, { type: 'array', sheetStubs: true });
+const put = (wb, sheet, ref, v) => { wb.Sheets[sheet][ref] = { t: 's', v }; };
+
+// TwoMethods rows: BMP 6 = BMP-01-BIO-A (Bioretention / Enhanced, CDA-1),
+// BMP 9 = BMP-04-SW-ACT (Dry Swale / —, CDA-4, method Actual).
+function canonical() {
+  const wb = load();
+  put(wb, 'BMP', 'V6', 'Y');
+  wb.Sheets.BMP.W6 = { t: 'n', v: 4 };
+  wb.Sheets.BMP.X6 = { t: 'n', v: 0.25 };
+  return wb;
+}
+
+function variant() {
+  const wb = canonical();
+  put(wb, 'BMP', 'D6', 'BIORETENTION');
+  put(wb, 'BMP', 'E6', 'enhanced');
+  put(wb, 'BMP', 'V6', 'y');
+  put(wb, 'BMP', 'C6', 'cda-1');
+  put(wb, 'BMP', 'B6', 'sda-1');
+  put(wb, 'BMP', 'D9', 'dry swale');
+  put(wb, 'BMP', 'CA9', 'actual');
+  put(wb, 'CDA_Proposed', 'A4', 'cda-1');
+  put(wb, 'CDA_Proposed', 'A8', 'Cda-1');
+  put(wb, 'CDA_Proposed', 'C4', 'impervious vehicular');
+  put(wb, 'CDA_Proposed', 'C8', 'bmp');
+  put(wb, 'SDA_Proposed', 'A5', 'sda-1');
+  put(wb, 'SDA_Proposed', 'C5', 'Bmp');
+  put(wb, 'SDA_Existing', 'D5', 'c');
+  put(wb, 'SDA_Existing', 'B4', 'no');
+  return wb;
+}
+
+test('case-insensitive: enum spellings canonicalize to the dropdown value', () => {
+  const p = parseWorkbook(variant());
+  const bio = p.bmps.find(b => b.name === 'BMP-01-BIO-A');
+  assert.equal(bio.type, 'Bioretention');
+  assert.equal(bio.subType, 'Enhanced');
+  assert.equal(bio.bio.underdrain, 'Y');
+  assert.equal(bio.bio.dSump, 1 - 0.25 - 4 / 12, 'underdrain "y" drives the template col Y sump depth');
+  const sw = p.bmps.find(b => b.name === 'BMP-04-SW-ACT');
+  assert.equal(sw.type, 'Dry Swale');
+  assert.equal(sw.subType, '—');
+  assert.ok(sw.swale, 'swale sub-object parsed for "dry swale"');
+  assert.equal(sw.swale.method, 'Actual');
+  assert.equal(p.sdaExisting[1].hsg, 'C');
+  assert.equal(p.sdaExisting[0].inProw, 'No');
+  assert.equal(p.sdaProposed[1].landUse, 'BMP');
+  assert.equal(p.cdaProposed[0].landUse, 'Impervious Vehicular');
+});
+
+test('case-insensitive: IDs join like SUMIFS and keep the first-seen spelling', () => {
+  const p = parseWorkbook(variant());
+  const bio = p.bmps.find(b => b.name === 'BMP-01-BIO-A');
+  // CDA_Existing (read before CDA_Proposed) spells it "CDA-1".
+  assert.equal(bio.cdaId, 'CDA-1');
+  assert.equal(bio.sdaId, 'SDA-1');
+  assert.equal(p.cdaProposed[0].cdaId, 'CDA-1');
+  assert.equal(p.sdaProposed[1].sdaId, 'SDA-1');
+});
+
+test('case-insensitive: Sv / Rv / caps match the canonical spelling exactly', () => {
+  const c = parseWorkbook(canonical());
+  const v = parseWorkbook(variant());
+  assert.deepEqual(v.bmps, c.bmps);
+  assert.deepEqual(v.cdas, c.cdas);
+  assert.deepEqual(v.sdas, c.sdas);
+  assert.deepEqual(rvProvidedPerBmp(v.bmps, v.cdas, v.params),
+                   rvProvidedPerBmp(c.bmps, c.cdas, c.params));
+  assert.deepEqual(rvProvidedPerSda(v.bmps, v.cdas, v.params),
+                   rvProvidedPerSda(c.bmps, c.cdas, c.params));
+  assert.deepEqual(
+    areaSummaryRollup(v.sdaExisting, v.sdaProposed, v.cdaExisting, v.cdaProposed),
+    areaSummaryRollup(c.sdaExisting, c.sdaProposed, c.cdaExisting, c.cdaProposed));
+  const act = rvProvidedPerBmp(v.bmps, v.cdas, v.params).find(r => r.name === 'BMP-04-SW-ACT');
+  assert.ok(act.svCf > 0 && act.maxCreditCf > 0);
+});
+
+test('case-insensitive: Excel does not trim, so " Actual" / " Y" stay non-matching', () => {
+  const wb = canonical();
+  put(wb, 'BMP', 'CA9', ' Actual');
+  put(wb, 'BMP', 'V6', ' Y');
+  const p = parseWorkbook(wb);
+  assert.equal(p.bmps.find(b => b.name === 'BMP-04-SW-ACT').swale.method, 'DOEE');
+  const bio = p.bmps.find(b => b.name === 'BMP-01-BIO-A').bio;
+  assert.notEqual(bio.underdrain, 'Y');
+  assert.equal(bio.dSump, 1, 'IF(V="Y",…) is FALSE for " Y": sump = full gravel depth');
+});
+
+test('case-insensitive: PROJECT dropdown fields canonicalize', () => {
+  const wb = canonical();
+  put(wb, 'PROJECT', 'B11', 'mld');
+  put(wb, 'PROJECT', 'B12', 'yes');
+  const p = parseWorkbook(wb);
+  assert.equal(p.project.trigger, 'MLD');
+  assert.equal(p.project.eisa438Applies, 'Yes');
+});
