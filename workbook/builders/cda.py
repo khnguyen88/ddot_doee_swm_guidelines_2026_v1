@@ -24,18 +24,19 @@ HEADERS = [
 HSG_FREE_LAND_USES = ("Impervious Vehicular", "Impervious Non-Vehicular", "BMP")
 
 LAND_COVER_CHECK_HEADER = "Fits SDA Land Cover?"
-LAND_COVER_CHECK_COL = 11   # K (CDA_Proposed only)
+LAND_COVER_CHECK_COL = 11   # K
 
 
-def land_cover_check_formula(r: int, data_start: int, data_end: int) -> str:
-    """CDA_Proposed col K: for this row's SDA + land use (+ HSG for pervious
+def land_cover_check_formula(r: int, data_start: int, data_end: int,
+                             sda_sheet: str = "SDA_Proposed") -> str:
+    """CDA_<phase> col K: for this row's SDA + land use (+ HSG for pervious
     covers), the CDA area summed over every CDA in that SDA must not exceed
-    the SDA_Proposed area for the same cover (±1 SF). Non-CSE SUMIFS only,
+    the SDA_<phase> area for the same cover (±1 SF). Non-CSE SUMIFS only,
     so it works in Excel 2010/2016. The HSG criterion is $D&"" so a blank
     HSG matches blank cells (a bare reference to an empty cell matches 0)."""
     def rng(col, sheet=""):
         return f"{sheet}${col}${data_start}:${col}${data_end}"
-    sp = "'SDA_Proposed'!"
+    sp = f"'{sda_sheet}'!"
     cda_lu = f"SUMIFS({rng('E')},{rng('B')},$B{r},{rng('C')},$C{r}"
     sda_lu = (f"SUMIFS({rng('E', sp)},{rng('A', sp)},$B{r},"
               f"{rng('C', sp)},$C{r}")
@@ -84,23 +85,23 @@ def build_cda_existing_sheet(wb: Workbook, n_rows: int = DEFAULT_N_ROWS) -> None
     _build_cda_sheet(wb, "CDA_Existing",
                      "CDA_Existing — Pre-development makeup of contributing "
                      "drainage areas (audit trail — one row per CDA × Land Use × HSG)",
-                     LAND_USES_EXISTING, n_rows)
+                     LAND_USES_EXISTING, n_rows, check_sda_sheet="SDA_Existing")
 
 
 def build_cda_proposed_sheet(wb: Workbook, n_rows: int = DEFAULT_N_ROWS) -> None:
     _build_cda_sheet(wb, "CDA_Proposed",
                      "CDA_Proposed — Proposed contributing drainage areas "
                      "(one row per CDA × Land Use × HSG)",
-                     LAND_USES_PROPOSED, n_rows, land_cover_check=True)
+                     LAND_USES_PROPOSED, n_rows, check_sda_sheet="SDA_Proposed")
 
 
 def _build_cda_sheet(wb: Workbook, sheet_name: str, banner: str,
                      land_uses: list[str], n_rows: int,
-                     land_cover_check: bool = False) -> None:
+                     check_sda_sheet: str) -> None:
     ws = wb.create_sheet(sheet_name)
     ws.sheet_view.showGridLines = False
 
-    headers = HEADERS + ([LAND_COVER_CHECK_HEADER] if land_cover_check else [])
+    headers = HEADERS + [LAND_COVER_CHECK_HEADER]
     n_cols = len(headers)
 
     widths = [14, 12, 24, 8, 14, 14, 8, 11, 14, 14, 24]
@@ -118,9 +119,9 @@ def _build_cda_sheet(wb: Workbook, sheet_name: str, banner: str,
     data_end = data_start + n_rows - 1
 
     _build_data_rows(ws, data_start, data_end)
-    if land_cover_check:
-        for r in range(data_start, data_end + 1):
-            styles.calc_c(ws, r, LAND_COVER_CHECK_COL,
-                          land_cover_check_formula(r, data_start, data_end))
+    for r in range(data_start, data_end + 1):
+        styles.calc_c(ws, r, LAND_COVER_CHECK_COL,
+                      land_cover_check_formula(r, data_start, data_end,
+                                               check_sda_sheet))
     _add_dropdowns(ws, data_start, data_end, land_uses)
     styles.apply_bottom_divider(ws, data_end, 1, n_cols)

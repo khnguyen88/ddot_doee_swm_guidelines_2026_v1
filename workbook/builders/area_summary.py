@@ -9,8 +9,8 @@ silently desynchronize the check.
 Layout:
     Row 1       : workbook-wide banner
     Row 2       : Existing-ID coverage checks (SDA in A2, CDA in G2) and
-                  the CDA-vs-SDA land-cover check (M2, rolls up
-                  CDA_Proposed col K)
+                  the CDA-vs-SDA land-cover check (M2, rolls up col K
+                  of CDA_Proposed and CDA_Existing)
     Row 3       : SDA section banner (merged A3:L3)
     Row 4       : SDA section column headers
     Rows 5..24  : SDA summary data rows (N_SUMMARY_ROWS = 20)
@@ -109,14 +109,18 @@ def _missing_ids_check(kind: str) -> str:
 
 
 def _cda_land_cover_check() -> str:
-    """Roll-up of CDA_Proposed col K (Fits SDA Land Cover?): any ⚠ row means
-    some land cover summed over an SDA's CDAs exceeds the SDA's own area."""
-    k = f"'CDA_Proposed'!$K${INPUT_FIRST_ROW}:$K${INPUT_LAST_ROW}"
-    n = f'COUNTIF({k},"⚠*")'
+    """Roll-up of col K (Fits SDA Land Cover?) on CDA_Proposed and
+    CDA_Existing: any ⚠ row means some land cover summed over an SDA's CDAs
+    exceeds the SDA's own area on the matching SDA sheet."""
+    def n(sheet):
+        k = f"'{sheet}'!$K${INPUT_FIRST_ROW}:$K${INPUT_LAST_ROW}"
+        return f'COUNTIF({k},"⚠*")'
+    n_p, n_e = n("CDA_Proposed"), n("CDA_Existing")
     return (
-        f'=IF({n}>0,"⚠ "&{n}&" CDA_Proposed row(s): CDA land cover exceeds '
-        f'its SDA_Proposed land cover (or no SDA_ID) — see CDA_Proposed col K",'
-        f'"✓ CDA land cover fits inside each SDA land cover")'
+        f'=IF({n_p}+{n_e}>0,"⚠ CDA land cover exceeds its SDA land cover '
+        f'(or no SDA_ID): "&{n_p}&" CDA_Proposed row(s), "&{n_e}&'
+        f'" CDA_Existing row(s) — see col K on those sheets",'
+        f'"✓ CDA land cover fits inside each SDA land cover (Existing and Proposed)")'
     )
 
 

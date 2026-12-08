@@ -65,5 +65,12 @@ def test_land_cover_check_column(wb):
         assert len(f) < 8192
 
 
-def test_existing_sheet_has_no_land_cover_check(wb):
-    assert wb["CDA_Existing"].cell(row=3, column=11).value is None
+def test_existing_sheet_checks_against_sda_existing(wb):
+    """CDA_Existing col K: same check, against SDA_Existing."""
+    ws = wb["CDA_Existing"]
+    assert ws.cell(row=3, column=11).value == "Fits SDA Land Cover?"
+    f = ws.cell(row=4, column=11).value
+    assert f.startswith('=IF(OR($A4="",$C4=""),"",')
+    assert "SUMIFS('SDA_Existing'!$E$4:$E$53,'SDA_Existing'!$A$4:$A$53,$B4" in f
+    assert "SDA_Proposed" not in f
+    assert '$D4&""' in f and '"⚠ Exceeds SDA land cover"' in f

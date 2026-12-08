@@ -116,6 +116,7 @@ def test_cda_land_cover_check_summary_cell(wb):
     ws = wb["Area_Summary"]
     f = _ns(ws.cell(row=2, column=13).value)
     assert "COUNTIF('CDA_Proposed'!$K$4:$K$103,\"⚠*\")" in f, f
+    assert "COUNTIF('CDA_Existing'!$K$4:$K$103,\"⚠*\")" in f, f
     assert "✓" in f and "⚠" in f
 
 
