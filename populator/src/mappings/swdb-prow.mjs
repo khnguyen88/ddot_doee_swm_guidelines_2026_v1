@@ -133,6 +133,7 @@
 // Signature sheets pick up likely template drift indicators.
 
 import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
+import { trainWarnings, SHARED_CDA_WARNING } from './train.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix } from './tree-rows.mjs';
 
 export const target = {
@@ -143,7 +144,10 @@ export const target = {
   // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
   // is left blank (bmpSv → null) because the template gives them no credit.
   build(parsed) {
-    return { warnings: bmpParamWarnings(parsed) };
+    // One CDA per structural BMP: each SWDB BMP row carries its CDA land
+    // cover, so a shared CDA would be counted on two rows.
+    const shared = trainWarnings(parsed).filter(w => w.includes(SHARED_CDA_WARNING));
+    return { warnings: [...bmpParamWarnings(parsed), ...shared] };
   },
   signatureSheets: ['Drainage Areas', 'BMPs'],
 

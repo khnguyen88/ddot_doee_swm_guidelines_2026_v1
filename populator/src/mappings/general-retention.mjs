@@ -23,6 +23,9 @@
 //       J-M = CDA Pre-Construction Land Cover (Natural/Compacted/Impervious/BMP)
 //       N = Vehicular Access Area in CDA
 //       S = Storage Volume Provided by BMP (Sv, CF) — user entry
+//       P..W = calculated (P = own-CDA 1.7" runoff, Q = SUMIFS(U, X, B),
+//              R = P + Q, T = MIN(Rv, R), U = MAX(R - T, 0))
+//       X = Downstream BMP (dropdown of the col B BMP IDs) — treatment train
 //
 //   Sheet "3. Detention":
 //     Per-SDA table starts at row 8 (rows 8..24 available). Columns B-F, H, J, L
@@ -37,6 +40,7 @@
 
 import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix, isTreeType } from './tree-rows.mjs';
+import { trainWarnings, officialDownstreamId } from './train.mjs';
 
 export const target = {
   id: 'general-retention',
@@ -46,7 +50,7 @@ export const target = {
   // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
   // is left blank (bmpSv → null) because the template gives them no credit.
   build(parsed) {
-    return { warnings: bmpParamWarnings(parsed) };
+    return { warnings: [...bmpParamWarnings(parsed), ...trainWarnings(parsed)] };
   },
   signatureSheets: [
     'Compliance Check Summary',
@@ -106,6 +110,10 @@ export const target = {
         { col: 'M', from: '*derive:cdaBmpSf' },
         // Storage volume provided by this BMP
         { col: 'S', from: '*derive:sv' },
+        // Treatment train: official BMP ID (col B = C-D) of the downstream
+        // BMP's row, only when the template routes this row (Train Check ✓).
+        // The official Q/R/T/U formulas then route the same volume.
+        { col: 'X', from: '*derive:downstreamBmpId' },
       ],
     },
 
@@ -155,6 +163,7 @@ export const target = {
     cdaBmpSf:                (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['BMP']),
 
     sv:                      (bmp, p) => bmpSv(bmp, p),
+    downstreamBmpId:         (bmp, p) => officialDownstreamId(bmp, p),
 
     // ---------- Detention CNs ----------
     detentionNaturalCn:      (_row, p) => p.params.detentionCn?.Natural ?? 70,
