@@ -301,6 +301,32 @@ export function rvProvidedPerBmp(bmps, cdas, params) {
   });
 }
 
+// Ksat the template uses for a BMP (PP col I / Bio col AB): the typed value,
+// else the HSG default. Dry Swale / Wet Swale have no Ksat → null.
+export function bmpKsat(bmp, cdas, params) {
+  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp
+    : bmp.type === 'Bioretention' ? bmp.bio : null;
+  if (!sub) return null;
+  return _ksatFor(bmp, sub, cdas, params);
+}
+
+// EISA 438 credit per BMP — template 'EISA_Direct' / 'EISA_TR55' "Volume
+// Infiltrated in BMPs": SUMPRODUCT((V="Y")*AT + (V<>"Y")*AS).
+// AT (Rv Reservoir) = Y·Z·SA_bot = d_sump · n_gravel · SA_bot, AS = Rv applied.
+export function eisaBmpCredits(bmps, cdas, params) {
+  const train = trainOutputs(bmps, cdas, params);
+  return bmps.map((bmp, i) => {
+    const geo = bmp.bio || bmp.swale || null;
+    const design = _designFor(bmp, params);
+    const saBot = geo ? (geo.saBot ?? geo.saTop ?? 0) : 0;
+    const rvReservoirCf = geo && design ? (geo.dSump || 0) * (design.nGravel || 0) * saBot : 0;
+    const underdrain = geo ? geo.underdrain ?? null : null;
+    const rvAppliedCf = train[i].rvApplied;
+    return { name: bmp.name, type: bmp.type, underdrain, rvReservoirCf, rvAppliedCf,
+             creditCf: underdrain === 'Y' ? rvReservoirCf : rvAppliedCf };
+  });
+}
+
 // Per-SDA compliance rows: SWRv required = P/12 · Σ(post within-LOD area · Rv)
 // with Rv from PARAMS_Rv, and Rv provided from the SDA's BMPs. Feed the result
 // to swrvComplianceTableRows for the SITE TOTAL row.

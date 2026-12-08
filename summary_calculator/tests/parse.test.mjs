@@ -411,3 +411,35 @@ test('parse: duplicate CDA / SDA rows (same id + land use + HSG) are summed, not
   assert.equal(sum(p.sdas, 'sdaId', sdaId, 'postIn'), sum(p.sdaProposed, 'sdaId', sdaId, 'areaIn'));
   assert.equal(sum(p.sdas, 'sdaId', sdaId, 'preIn'), sum(p.sdaExisting, 'sdaId', sdaId, 'areaIn'));
 });
+
+// ─── Comp-sheet support: layout flag, blank inputs, cleanouts, swale UD ─────
+
+async function compLoad(name) {
+  const bytes = await readFile(join(__dirname, '..', '..', name));
+  return parseWorkbook(XLSX.read(new Uint8Array(bytes), { type: 'array', sheetStubs: true }));
+}
+const compTwo = await compLoad('SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx');
+
+test('parseWorkbook: bmpSchema is "current" for the 86-col template', () => {
+  assert.equal(compTwo.bmpSchema, 'current');
+});
+
+test('parseWorkbook: bmpSchema is "legacy" for the old BMP layout (frozen fixture, read only)', async () => {
+  const old = await compLoad('summary_calculator/tests/fixtures/minnesota-ave-pre-81col.xlsx');
+  assert.equal(old.bmpSchema, 'legacy');
+});
+
+test('parse: bio and swale rows carry cleanouts; swale rows carry underdrain + dSump', () => {
+  const bio = compTwo.bmps.find(b => b.name === 'BMP-01-BIO-A');
+  const sw = compTwo.bmps.find(b => b.type === 'Dry Swale');
+  assert.equal(typeof bio.bio.cleanouts, 'number');
+  assert.ok('underdrain' in sw.swale);
+  assert.equal(sw.swale.dSump, sw.swale.underdrain === 'Y' ? sw.swale.dSump : sw.swale.dGravel);
+  assert.ok('cleanouts' in sw.swale);
+});
+
+test('parse: blankLabels lists required inputs read as blank', () => {
+  const bio = compTwo.bmps.find(b => b.name === 'BMP-01-BIO-A');
+  assert.ok(Array.isArray(bio.blankLabels));
+  assert.ok(!bio.blankLabels.includes('SA top (SF)'));
+});

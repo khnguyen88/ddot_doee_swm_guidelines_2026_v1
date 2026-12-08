@@ -639,3 +639,31 @@ test('bmpParamWarning: matched rows and tree rows carry no warning', async () =>
   assert.equal(bmpParamWarning({ name: 'A', type: 'Permeable Pavement', subType: 'Enhanced' }, params), null);
   assert.equal(bmpParamWarning({ name: 'T', type: 'Planted Trees', subType: null }, params), null);
 });
+
+import { bmpKsat, eisaBmpCredits } from '../src/aggregate.mjs';
+
+test('bmpKsat: typed value wins, else the HSG default (template PP col I / Bio col AB)', () => {
+  const params = { ksatByHsg: { A: 4.8, B: 1.0, C: 0.2, D: 0.06 } };
+  const cdas = [{ cdaId: 'C1', landUse: 'Natural', hsg: 'C', postIn: 100 }];
+  assert.equal(bmpKsat({ type: 'Bioretention', subType: 'Enhanced', cdaId: 'C1', bio: { ksat: 1.5 } }, cdas, params), 1.5);
+  assert.equal(bmpKsat({ type: 'Bioretention', subType: 'Enhanced', cdaId: 'C1', bio: { ksat: null } }, cdas, params), 0.2);
+  assert.equal(bmpKsat({ type: 'Dry Swale', subType: 'Dry Swale', cdaId: 'C1', swale: {} }, cdas, params), null);
+});
+
+test('eisaBmpCredits: underdrain rows credit Y·Z·SA_bot (AT), others Rv applied (AS)', () => {
+  const params = { bmpDesign: {
+    'Bioretention / Enhanced w/ Underdrain': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1 },
+    'Bioretention / Enhanced': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1 } },
+    treeCredits: {}, rv: {}, ksatByHsg: {} };
+  const bmps = [
+    { name: 'U', type: 'Bioretention', subType: 'Enhanced w/ Underdrain', cdaId: null,
+      bio: { saTop: 100, saBot: 80, dMedia: 2, dGravel: 1, underdrain: 'Y', dSump: 0.5, dPond: 0.5, ksat: 1 } },
+    { name: 'N', type: 'Bioretention', subType: 'Enhanced', cdaId: null,
+      bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, underdrain: 'N', dSump: 1, dPond: 0.5, ksat: 1 } },
+  ];
+  const [u, n] = eisaBmpCredits(bmps, [], params);
+  assert.equal(u.rvReservoirCf, 0.5 * 0.4 * 80);
+  assert.equal(u.creditCf, u.rvReservoirCf);
+  assert.equal(n.creditCf, n.rvAppliedCf);
+  assert.ok(n.rvAppliedCf > 0);
+});
