@@ -198,6 +198,33 @@ def _area_failures(wb):
     return fails
 
 
+# Land uses whose HSG does not change Rv or CN (the EISA sheets treat them as
+# "any HSG"). CDA rows may still tag the underlying soil for the BMP Ksat
+# lookup, so HSG is not part of the key for these.
+HSG_FREE = ("Impervious Vehicular", "Impervious Non-Vehicular", "BMP")
+
+
+def _cover_key(land_use, hsg):
+    return (land_use, "" if land_use in HSG_FREE else (hsg or ""))
+
+
+def _cover_overlaps(wb):
+    """For each SDA: the CDA_Proposed area per (land use, HSG), summed over
+    the SDA's CDAs, must not exceed the SDA_Proposed area for that cover."""
+    sda_area, cda_area = defaultdict(float), defaultdict(float)
+    for sid, _p, lu, h, a in _rows(wb["SDA_Proposed"]):
+        sda_area[(sid,) + _cover_key(lu, h)] += a
+    for _c, sid, lu, h, a in _rows(wb["CDA_Proposed"]):
+        cda_area[(sid,) + _cover_key(lu, h)] += a
+    return [f"{k}: CDA {cda_area[k]:,.0f} > SDA {sda_area[k]:,.0f}"
+            for k in sorted(cda_area) if cda_area[k] > sda_area[k] + 1]
+
+
+@pytest.mark.parametrize("fixture", ["minnesota", "trail", "two_methods"])
+def test_cda_land_cover_fits_inside_sda_land_cover(fixture, request):
+    assert _cover_overlaps(request.getfixturevalue(fixture)) == []
+
+
 @pytest.mark.parametrize("fixture", ["minnesota", "trail", "two_methods"])
 def test_structural_bmps_pass_sizing_rules(fixture, request):
     wb = request.getfixturevalue(fixture)
@@ -229,6 +256,21 @@ def test_trail_bioretention_is_sloped_with_explicit_sa_bot(trail):
     for r in bios:
         assert ws.cell(r, 15).value is not None
         assert ws.cell(r, 15).value < ws.cell(r, 14).value
+
+
+def test_trail_pp_footprint_is_bmp_land_cover(trail):
+    """Porous-asphalt surfaces are BMP land cover (= Ap) in their CDA, and
+    each PP CDA keeps a row tagged with the underlying HSG for Ksat."""
+    ws = trail["BMP"]
+    cda_p = _rows(trail["CDA_Proposed"])
+    pps = [r for r in _bmps(trail) if ws.cell(r, 4).value == "Permeable Pavement"]
+    assert len(pps) == 3
+    for r in pps:
+        cda_id, ap = ws.cell(r, 3).value, ws.cell(r, 6).value
+        bmp_area = sum(a for c, _s, lu, _h, a in cda_p if c == cda_id and lu == "BMP")
+        assert bmp_area == ap, f"{cda_id}: BMP land cover {bmp_area} != Ap {ap}"
+        hsgs = {h for c, _s, _lu, h, _a in cda_p if c == cda_id and h}
+        assert hsgs == {ws.cell(r, 1).value[-1]}, f"{cda_id}: HSGs {hsgs}"
 
 
 def test_minnesota_planters_vertical_walled(minnesota):
