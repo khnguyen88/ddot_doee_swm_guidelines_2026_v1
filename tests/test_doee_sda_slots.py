@@ -53,3 +53,11 @@ def test_site_total_sums_all_slots_below_them(wb):
 @pytest.mark.parametrize("sheet", ["DOEE_SDA", "DOEE_DETENTION"])
 def test_nothing_below_last_slot(wb, sheet):
     assert wb[sheet].max_row == LAST
+
+
+def test_site_total_status_dash_when_nothing_required(wb):
+    """Matches the per-SDA rows: no SWRv required → "—", not a PASS."""
+    ws = wb["DOEE_COMPLIANCE"]
+    total_r = LAST + 2
+    assert ws.cell(total_r, 5).value == (
+        f'=IF(B{total_r}=0,"—",IF(C{total_r}>=B{total_r},"✓ PASS","✗ FAIL"))')

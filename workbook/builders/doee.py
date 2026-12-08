@@ -497,7 +497,7 @@ def build_doee_compliance(wb: Workbook) -> None:
     styles.calc_c(ws, total_r, 4, f"=IFERROR(C{total_r}/B{total_r},0)")
     ws.cell(row=total_r, column=4).number_format = "0%"
     styles.calc_c(ws, total_r, 5,
-                  f'=IF(C{total_r}>=B{total_r},"✓ PASS","✗ FAIL")')
+                  f'=IF(B{total_r}=0,"—",IF(C{total_r}>=B{total_r},"✓ PASS","✗ FAIL"))')
     # Promote the total-row's B-E cells to bold + BH fill (matching the SITE TOTAL label).
     for col in range(2, 7):
         cell = ws.cell(row=total_r, column=col)
