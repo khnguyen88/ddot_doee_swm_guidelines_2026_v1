@@ -84,3 +84,49 @@ test('checks: Standard bioretention shows the 72-hour lines as N/A', () => {
   assert.equal(line(m, 'chk72h').check, 'N/A');
   assert.equal(line(m, 'chkKsat').check, 'N/A');
 });
+import { ccAvSwale, ccAvPp } from '../src/comp-checks.mjs';
+
+const SW_OK = {
+  r: SIZING_RULES['Dry Swale'], saCda: 0.094, hCd: 1, dPond: 1, dMedia: 2, dGravel: 1,
+  freeboard: 1, shared: false, footprintArea: 800, saTop: 800, cleanouts: 1, method: 'DOEE', slope: 0.01,
+};
+
+test('ccAvSwale: template cascade, including the blank-slope quirk', () => {
+  assert.equal(ccAvSwale(SW_OK), '✓');
+  assert.equal(ccAvSwale({ ...SW_OK, hCd: 0.5 }), AV.HCD);
+  assert.equal(ccAvSwale({ ...SW_OK, hCd: null }), AV.HCD);          // blank H_cd reads as 0
+  assert.equal(ccAvSwale({ ...SW_OK, dMedia: 1 }), AV.MEDIA);
+  assert.equal(ccAvSwale({ ...SW_OK, freeboard: 0.1 }), AV.FB);
+  assert.equal(ccAvSwale({ ...SW_OK, cleanouts: 0 }), AV.CLEANOUT);
+  assert.equal(ccAvSwale({ ...SW_OK, method: 'Actual', slope: -0.005 }), AV.NO_WEDGE);
+  assert.equal(ccAvSwale({ ...SW_OK, slope: 0.05 }), AV.SLOPE);
+  assert.equal(ccAvSwale({ ...SW_OK, slope: null }), AV.SLOPE);      // template quirk
+});
+
+test('ccAvPp: drawdown, reservoir depth, shared CDA', () => {
+  const r = SIZING_RULES['Permeable Pavement / Enhanced'];
+  assert.equal(ccAvPp({ r, td: 0.08, dp: 1, shared: false }), '✓');
+  assert.equal(ccAvPp({ r, td: 2.5, dp: 1, shared: false }), AV.TD);
+  assert.equal(ccAvPp({ r, td: null, dp: 1, shared: false }), '✓');   // Ksat 0 → no drawdown check
+  assert.equal(ccAvPp({ r, td: 1, dp: 0.5, shared: false }), AV.PP_GRAVEL);
+  assert.equal(ccAvPp({ r, td: 1, dp: 1, shared: true }), AV.SHARED);
+});
+
+test('checks: TwoMethods BMP-03-SW-DOEE passes every swale rule', () => {
+  const m = model(two, 'BMP-03-SW-DOEE');
+  approx(line(m, 'saCda').value, 800 / 8500, 1e-12);
+  assert.equal(line(m, 'chkHcd').check, 'OK');
+  approx(line(m, 'freeboard').value, 1, 1e-9);
+  assert.equal(line(m, 'chkSlope').check, 'OK');
+  assert.equal(line(m, 'chkWedgeInvert').check, 'N/A');
+  assert.equal(m.avResult, '✓');
+  assert.ok('maxSlope' in m.inputs);
+});
+
+test('checks: Trail SW-PA-A drawdown 1 × 0.4 / 4.8', () => {
+  const m = model(trail, 'SW-PA-A');
+  approx(line(m, 'td').value, 0.4 / 4.8, 1e-12);
+  assert.equal(line(m, 'chkTd').check, 'OK');
+  assert.equal(line(m, 'chkReservoir').check, 'OK');
+  assert.ok(['✓', AV.SHARED].includes(m.avResult));
+});

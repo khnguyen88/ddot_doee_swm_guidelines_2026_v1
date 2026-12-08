@@ -2,7 +2,8 @@
 // the official '3.6 Bioretention' 72-hour lines. ccAv* reproduce the AV
 // cascade exactly (order, messages, Excel blank-as-0 behaviour).
 import {
-  bioInfiltrationCheck, bioFreeboardFt, BIO_MIN_KSAT, BIO_TD_DAYS, BIO_SUMP_NR,
+  bioInfiltrationCheck, bioFreeboardFt, drySwaleFreeboardFt, ppDrawdownDays,
+  BIO_MIN_KSAT, BIO_TD_DAYS, BIO_SUMP_NR,
 } from './calc.mjs';
 import { bmpKsat, SHARED_CDA_WARNING } from './aggregate.mjs';
 import { cuLine, cuNum, cuZ, SECTION_TITLES } from './comp-util.mjs';
@@ -204,12 +205,111 @@ function ccChecksBio(ctx, bmp, model) {
   return { lines, inputs, avResult };
 }
 
-// Per-kind check builders (Task 14 adds swale and pp).
-const CC_KIND = { bio: ccChecksBio };
+export function ccAvSwale(f) {
+  const r = f.r;
+  if (cuZ(f.saCda) < r.saCdaMin) return AV.SA_MIN;
+  if (cuZ(f.saCda) > r.saCdaMax) return AV.SA_MAX;
+  if (Math.abs(cuZ(f.hCd) - cuZ(f.dPond)) > 0.01) return AV.HCD;
+  if (cuZ(f.dMedia) < r.minMedia) return AV.MEDIA;
+  if (cuZ(f.dGravel) < r.minGravel) return AV.GRAVEL;
+  if (f.freeboard != null && f.freeboard < r.minFb) return AV.FB;
+  const fp = ccFootprint(f);
+  if (fp) return fp;
+  if (f.freeboard == null) return AV.FB_NOT;
+  if (cuZ(f.cleanouts) < r.minCleanouts) return AV.CLEANOUT;
+  if (f.method === 'Actual' && f.slope != null && f.slope <= 0) return AV.NO_WEDGE;
+  // Template quirk: BX = "" > max_slope is TRUE in Excel.
+  if (f.slope == null || f.slope > r.maxSlope) return AV.SLOPE;
+  return AV.OK;
+}
+
+export function ccAvPp(f) {
+  if (f.td != null && f.td > 2) return AV.TD;
+  if (cuZ(f.dp) < f.r.minGravel) return AV.PP_GRAVEL;
+  if (f.shared) return AV.SHARED;
+  return AV.OK;
+}
+
+function ccChecksSwale(ctx, bmp, model) {
+  const g = bmp.swale;
+  const r = sizingRulesFor(bmp);
+  const lines = [];
+  const inputs = {};
+  const add = (l) => { lines.push(l); if (l.cell === 'in') inputs[l.key] = l.value; };
+  const { saCda } = ccCommonStack(ctx, bmp, g, r, add);
+
+  const hcdOk = Math.abs(cuZ(g.checkDamHeight) - cuZ(g.dPond)) <= 0.01;
+  add(ccL({ key: 'chkHcd', cell: 'cs', label: 'Check-dam height equals ponding depth', symbol: 'H_cd',
+    equation: '|H_cd − d_pond| ≤ 0.01 ft', substituted: `|${ccN(cuZ(g.checkDamHeight))} − ${ccN(cuZ(g.dPond))}|`,
+    value: cuZ(g.checkDamHeight), units: 'ft', check: hcdOk ? 'OK' : 'NG' }));
+
+  const fb = drySwaleFreeboardFt({ invUs: g.invUs, invDs: g.invDs, checkDamHeight: g.checkDamHeight,
+    head15: g.head15, topBankUs: g.topBankUs, topBankDs: g.topBankDs, topUs: g.topUs, topDs: g.topDs,
+    curbCutUs: g.curbCutUs, curbCutDs: g.curbCutDs, sidewalkUs: g.sidewalkUs, sidewalkDs: g.sidewalkDs });
+  add(ccL({ key: 'minFb', cell: 'in', label: 'Minimum freeboard', symbol: '', value: r.minFb, units: 'ft', note: 'DDOT §33.14.5.5: 3 in' }));
+  add(ccL({ key: 'freeboard', cell: 'cs', label: 'Freeboard (lower of the two ends)', symbol: 'FB',
+    equation: 'FB = MIN over ends of [MIN(tops at end) − (Inv + H_cd + h_15)]   (template col BZ)',
+    substituted: fb == null ? 'Check-dam height, inverts or tops blank'
+      : `US ${ccN(g.invUs)} + ${ccN(cuZ(g.checkDamHeight))} + ${ccN(cuZ(g.head15))}; DS ${ccN(g.invDs)} + ${ccN(cuZ(g.checkDamHeight))} + ${ccN(cuZ(g.head15))}`,
+    value: fb, units: 'ft', check: fb == null ? 'WARN' : fb >= r.minFb ? 'OK' : 'NG' }));
+
+  const { shared, footprintArea } = ccFootprintLines(ctx, bmp, g, r, add);
+
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const slope = isNum(g.length) && isNum(g.invUs) && isNum(g.invDs) && g.length !== 0
+    ? (g.invUs - g.invDs) / g.length : null;
+  const actual = g.method === 'Actual';
+  add(ccL({ key: 'chkWedgeInvert', cell: 'cs', label: 'Wedge needs a falling invert', symbol: 'S',
+    equation: 'Actual: S > 0', substituted: actual ? `${ccN(slope, 4)} > 0` : 'DOEE method: not used',
+    value: slope, units: 'ft/ft',
+    check: !actual ? 'N/A' : (slope != null && slope <= 0) ? 'WARN' : 'OK' }));
+  add(ccL({ key: 'maxSlope', cell: 'in', label: 'Maximum slope', symbol: '', value: r.maxSlope, units: 'ft/ft', note: 'PARAMS_BMPSizingRules' }));
+  const slopeOk = slope != null && slope <= r.maxSlope;
+  add(ccL({ key: 'chkSlope', cell: 'cs', label: 'Longitudinal slope', symbol: 'S',
+    equation: 'S ≤ maximum', substituted: `${ccN(slope, 4)} ≤ ${ccN(r.maxSlope, 2)}`,
+    value: slope, units: 'ft/ft', check: slopeOk ? 'OK' : 'WARN',
+    note: slope == null ? 'Slope blank: the template reports "⚠ Slope > max" (Excel ranks a blank text above numbers)' : '' }));
+
+  const avResult = ccAvSwale({ r, saCda, hCd: g.checkDamHeight, dPond: g.dPond, dMedia: g.dMedia,
+    dGravel: g.dGravel, freeboard: fb, shared, footprintArea, saTop: g.saTop, cleanouts: g.cleanouts,
+    method: g.method, slope });
+  return { lines, inputs, avResult };
+}
+
+function ccChecksPp(ctx, bmp) {
+  const g = bmp.pp;
+  const r = sizingRulesFor(bmp);
+  const lines = [];
+  const inputs = {};
+  const add = (l) => { lines.push(l); if (l.cell === 'in') inputs[l.key] = l.value; };
+  const design = ctx.params.bmpDesign[`${bmp.type} / ${bmp.subType}`];
+  const ksat = cuZ(bmpKsat(bmp, ctx.cdas, ctx.params));
+  const dd = ppDrawdownDays({ subType: bmp.subType, dReservoir: g.dReservoir, dSump: g.dSump,
+    nReservoir: design.nReservoir, ksat });
+  add(ccL({ key: 'td', cell: 'cs', label: 'Drawdown time', symbol: 't_d',
+    equation: `t_d = ${dd.depthLabel} × η_r / Ksat   (DOEE Eq. 3.3, template col L)`,
+    substituted: dd.value == null ? 'Ksat = 0: no drawdown check' : `${ccN(dd.depth)} × ${design.nReservoir} / ${ccN(ksat)}`,
+    value: dd.value, units: 'd' }));
+  add(ccL({ key: 'maxTd', cell: 'in', label: 'Maximum drawdown time', symbol: '', value: 2, units: 'd',
+    note: "Official '3.5 Permeable Pavement': within 2 days" }));
+  add(ccL({ key: 'chkTd', cell: 'cs', label: 'Drawdown within 2 days', symbol: '',
+    equation: 't_d ≤ 2 d', substituted: dd.value == null ? '—' : `${ccN(dd.value)} ≤ 2`,
+    value: dd.value == null ? 'N/A' : dd.value <= 2 ? 'Within time' : 'Not within time', units: '',
+    check: dd.value == null ? 'N/A' : dd.value <= 2 ? 'OK' : 'NG' }));
+  add(ccL({ key: 'minGravel', cell: 'in', label: 'Minimum reservoir depth', symbol: '', value: r.minGravel, units: 'ft', note: 'PARAMS_BMPSizingRules' }));
+  add(ccL({ key: 'chkReservoir', cell: 'cs', label: 'Reservoir depth', symbol: 'dp',
+    equation: 'dp ≥ minimum', substituted: `${ccN(cuZ(g.dReservoir))} ≥ ${ccN(r.minGravel)}`,
+    value: cuZ(g.dReservoir), units: 'ft', check: cuZ(g.dReservoir) >= r.minGravel ? 'OK' : 'NG' }));
+  const shared = ctx.shared.has(bmp);
+  add(ccL({ key: 'sharedCda', cell: 'in', label: 'CDA shared with another BMP', symbol: '',
+    value: shared ? 'Y' : 'N', units: 'Y/N', check: shared ? 'WARN' : 'OK', note: 'One CDA per structural BMP' }));
+  return { lines, inputs, avResult: ccAvPp({ r, td: dd.value, dp: g.dReservoir, shared }) };
+}
+
+const CC_KIND = { bio: ccChecksBio, swale: ccChecksSwale, pp: ccChecksPp };
 
 export function buildChecks(ctx, bmp, i, kind, model) {
-  const builder = CC_KIND[kind];
-  const out = builder ? builder(ctx, bmp, model) : { lines: [], inputs: {}, avResult: null };
+  const out = CC_KIND[kind](ctx, bmp, model);
   out.lines.push(ccL({ key: 'av', cell: 'cs', label: 'Template Sizing Check (BMP col AV)', symbol: '',
     equation: 'First failing rule above, in the template order; ✓ when none fails',
     value: ctx.legacy ? null : out.avResult, units: '',
