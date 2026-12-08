@@ -10,7 +10,9 @@ Layout:
     Row 1       : workbook-wide banner
     Row 2       : Existing-ID coverage checks (SDA in A2, CDA in G2) and
                   the CDA-vs-SDA land-cover check (M2, rolls up col K
-                  of CDA_Proposed and CDA_Existing)
+                  of CDA_Proposed and CDA_Existing), the one-CDA-per-
+                  structural-BMP check (N2) and the treatment-train check
+                  (O2, BMP col CH)
     Row 3       : SDA section banner (merged A3:L3)
     Row 4       : SDA section column headers
     Rows 5..24  : SDA summary data rows (N_SUMMARY_ROWS = 20)
@@ -126,6 +128,45 @@ def _cda_land_cover_check() -> str:
     )
 
 
+# BMP sheet data rows (bmp.py build_bmp_sheet n_rows=50 → rows 6..55). Not
+# imported from bmp.py, which imports this module.
+BMP_FIRST_ROW = 6
+BMP_LAST_ROW  = 55
+
+
+def _bmp_rng(col: str) -> str:
+    return f"'BMP'!${col}${BMP_FIRST_ROW}:${col}${BMP_LAST_ROW}"
+
+
+def _shared_cda_check() -> str:
+    """Roll-up of the one-CDA-per-structural-BMP rule (BMP col AV warning
+    "⚠ CDA shared with another BMP"): structural rows (type set, not a tree
+    type) whose CDA_ID is used by another structural row. Counted directly,
+    not from col AV, which shows only the first failing check."""
+    c, d = _bmp_rng("C"), _bmp_rng("D")
+    countifs = (f'COUNTIFS({c},{c},{d},"<>Planted Trees",'
+                f'{d},"<>Preserve Trees",{d},"<>")')
+    n = (f'SUMPRODUCT(({c}<>"")*({d}<>"")*({d}<>"Planted Trees")'
+         f'*({d}<>"Preserve Trees")*({countifs}>1))')
+    return (
+        f'=IF({n}>0,"⚠ "&{n}&" structural BMP row(s) on a CDA shared with '
+        f'another BMP — give each structural BMP its own CDA (BMP col AV)",'
+        f'"✓ Each structural BMP has its own CDA")'
+    )
+
+
+def _train_check() -> str:
+    """Roll-up of BMP col CH (Train Check): rows whose Downstream BMP
+    cannot route (itself, not found, not unique, loop, tree row)."""
+    ch = _bmp_rng("CH")
+    n = f'COUNTIF({ch},"⚠*")'
+    return (
+        f'=IF({n}>0,"⚠ "&{n}&" BMP row(s) with a Downstream BMP problem — '
+        f'their volume is not routed (BMP col CH)",'
+        f'"✓ Treatment trains route cleanly (or none set)")'
+    )
+
+
 # Land covers summed into the Max BMP Credit, each weighted by its PARAMS_Rv
 # coefficient (0 / 0.25 / 0.95 / 0.95 / 0.95). Matches the official
 # '2. BMP Data'!P = 1.7/12*(0*J + 0.25*K + 0.95*SUM(L:M)), where J..M are the
@@ -176,6 +217,12 @@ def build_area_summary(wb: Workbook) -> None:
     # CDA-vs-SDA land-cover containment (per SDA × land use × HSG).
     styles.calc_c(ws, 2, 13, _cda_land_cover_check())
     styles.cw(ws, 13, 80)
+    # One CDA per structural BMP (BMP col AV).
+    styles.calc_c(ws, 2, 14, _shared_cda_check())
+    styles.cw(ws, 14, 60)
+    # Treatment-train routing problems (BMP col CH).
+    styles.calc_c(ws, 2, 15, _train_check())
+    styles.cw(ws, 15, 60)
     ws.row_dimensions[2].height = 20
 
     # ── SDA section ──

@@ -2,21 +2,28 @@
 from openpyxl import Workbook
 from openpyxl.styles import Side, Border
 from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.comments import Comment
 
 from workbook import styles
 
 # Columns that mark the right edge of each BMP zone (1-based column numbers).
-# Updated for the 81-col layout:
+# Updated for the 86-col layout:
 # ID (A-E=5), PP (F-M=13), Bio/Dry Swale (N-AD=30), Wet Swale (AE-AG=33),
 # Trees (AH-AN=40), Outputs (AO-AT=46), Checks (AU-AV=48),
-# Supplemental Bio (AW-BE=57), Supplemental Swale (BF-BZ=78), Swale Pond (CA-CC=81)
-_ZONE_DIVIDER_COLS = (5, 13, 30, 33, 40, 46, 48, 57, 78, 81)
+# Supplemental Bio (AW-BE=57), Supplemental Swale (BF-BZ=78), Swale Pond (CA-CC=81),
+# Treatment Train (CD-CH=86)
+_ZONE_DIVIDER_COLS = (5, 13, 30, 33, 40, 46, 48, 57, 78, 81, 86)
+N_COLS = 86
 
 _MEDIUM_RIGHT = Side(style="medium", color="000000")
 
 # CDA data table range (used by Ksat HSG lookup formulas)
 CDA_D1 = 4
 CDA_DL = 103   # must match DEFAULT_N_ROWS in sda.py (data rows 4..n_rows+3)
+
+# BMP data rows (build_bmp_sheet default n_rows=50 → rows 6..55).
+BMP_FIRST = 6
+BMP_LAST = 55
 
 # Area_Summary CDA section anchors — kept in sync with
 # workbook.builders.area_summary module constants. BMP's Max-BMP-Credit and
@@ -83,10 +90,11 @@ ZONE_BANNERS = [
     (49, 57, "Supplemental Bioretention Info"),
     (58, 78, "Supplemental Swale Info"),
     (79, 81, "Swale Pond Method + Sv"),
+    (82, 86, "Treatment Train (official General Retention '2. BMP Data' P–U, X)"),
 ]
 
 # ---------------------------------------------------------------------------
-# Row 4 column headers — 81 entries (cols A through CC)
+# Row 4 column headers — 86 entries (cols A through CH)
 # ---------------------------------------------------------------------------
 HEADERS = [
     # A-E: ID (5)
@@ -132,12 +140,15 @@ HEADERS = [
     "Slope S (ft/ft)", "N_cd", "Freeboard (ft)",
     # CA-CC: Swale Method + Sv (3)
     "Swale Method", "Pond Sv DOEE (CF)", "Pond Sv Wedge (CF)",
+    # CD-CH: Treatment Train (5)
+    "Downstream BMP", "Upstream Volume In (CF)", "Max Volume To BMP (CF)",
+    "Volume Remaining (CF)", "Train Check",
 ]
-assert len(HEADERS) == 81, f"Expected 81 headers, got {len(HEADERS)}"
+assert len(HEADERS) == N_COLS, f"Expected {N_COLS} headers, got {len(HEADERS)}"
 
 
 # ---------------------------------------------------------------------------
-# Row 5 INPUT/AUTO tags — 81 entries (same order as HEADERS)
+# Row 5 INPUT/AUTO tags — 86 entries (same order as HEADERS)
 # ---------------------------------------------------------------------------
 ROW5_TAGS = [
     # A-E
@@ -172,8 +183,10 @@ ROW5_TAGS = [
     "AUTO", "AUTO", "AUTO",
     # CA-CC (Swale method + Sv)
     "DROPDOWN", "AUTO", "AUTO",
+    # CD-CH (Treatment train)
+    "DROPDOWN", "AUTO", "AUTO", "AUTO", "AUTO",
 ]
-assert len(ROW5_TAGS) == 81, f"Expected 81 tags, got {len(ROW5_TAGS)}"
+assert len(ROW5_TAGS) == N_COLS, f"Expected {N_COLS} tags, got {len(ROW5_TAGS)}"
 
 
 TAG_FILL = {
@@ -373,11 +386,13 @@ def _populate_outputs(ws, r: int) -> None:
         f"'{AREA_SHEET}'!$A${AREA_CDA_FIRST}:$E${AREA_CDA_LAST},5,FALSE),\"\"))")
     ws.cell(row=r, column=44).fill = styles.fill(styles.CDA_TINT)
 
-    # ── AS: Rv Applied = MIN(structural Rv, AR) + tree credit ──
+    # ── AS: Rv Applied = MIN(structural Rv, R) + tree credit ──
     # Official '2. BMP Data' col T: tree groups earn count × credit with no
-    # cap; every other group is MIN(Rv, R). Structural Rv = AQ − AN.
+    # cap; every other group is MIN(Rv, R), R = P + Q (col CF: own-CDA
+    # Max BMP Credit + volume routed from upstream BMPs). Structural Rv =
+    # AQ − AN. CF = "" (no CDA, nothing routed in) → no cap.
     styles.calc_c(ws, r, 45,
-        f'=IFERROR(IF(AR{r}="",AQ{r},MIN(AQ{r}-N(AN{r}),AR{r})+N(AN{r})),0)')
+        f'=IFERROR(IF(CF{r}="",AQ{r},MIN(AQ{r}-N(AN{r}),CF{r})+N(AN{r})),0)')
 
     # ── AT: Rv Reservoir = Y * Z * SA_bot (EISA-only credit) ──
     styles.calc_c(ws, r, 46, f"=IFERROR(Y{r}*Z{r}*{_sa_bot(r)},0)")
@@ -390,6 +405,24 @@ def _sa_cda_pct_formula(r: int) -> str:
         f"=IFERROR(N{r}/VLOOKUP(C{r},"
         f"'{AREA_SHEET}'!$A${AREA_CDA_FIRST}:$D${AREA_CDA_LAST},4,FALSE),0)"
     )
+
+
+SHARED_CDA_MSG = "⚠ CDA shared with another BMP"
+TREE_TYPES = ("Planted Trees", "Preserve Trees")
+
+
+def _structural_countifs(crit_range: str, crit: str) -> str:
+    """COUNTIFS of structural BMP rows (D non-blank and not a tree type)
+    whose <crit_range> matches <crit>."""
+    d = f"$D${BMP_FIRST}:$D${BMP_LAST}"
+    return (f'COUNTIFS({crit_range},{crit},{d},"<>{TREE_TYPES[0]}",'
+            f'{d},"<>{TREE_TYPES[1]}",{d},"<>")')
+
+
+def shared_cda_condition(r: int) -> str:
+    """TRUE when row r's CDA_ID (col C) is used by 2+ structural BMP rows."""
+    return (f'AND(C{r}<>"",'
+            f'{_structural_countifs(f"$C${BMP_FIRST}:$C${BMP_LAST}", f"C{r}")}>1)')
 
 
 def _sizing_check_formula(r: int) -> str:
@@ -430,9 +463,15 @@ def _sizing_check_formula(r: int) -> str:
     # plan footprint. Warning only; placed after the ✗ checks.
     bmp_area = _cda_bmp_area(r)
 
+    # One CDA per structural BMP: two or more structural rows (any type
+    # with Sv, i.e. not a tree-only row) on the same CDA_ID. COUNTIFS
+    # compares the IDs case-insensitively, as Excel's lookups do.
+    shared = shared_cda_condition(r)
+
     def footprint(rest: str) -> str:
-        return (f'IF({bmp_area}=0,"⚠ No BMP land cover in CDA",'
-                f'IF(ABS({bmp_area}-N{r})>1,"⚠ CDA BMP area ≠ SA top",{rest}))')
+        return (f'IF({shared},"{SHARED_CDA_MSG}",'
+                f'IF({bmp_area}=0,"⚠ No BMP land cover in CDA",'
+                f'IF(ABS({bmp_area}-N{r})>1,"⚠ CDA BMP area ≠ SA top",{rest})))')
 
     # Bio checks: SA:CDA, pond, media, gravel, freeboard (BD), cleanouts (BE)
     bio_check = (
@@ -468,7 +507,8 @@ def _sizing_check_formula(r: int) -> str:
     # reservoir depth dp (G ≥ 1.0 ft)
     pp_check = (
         f'IF(AND(ISNUMBER(L{r}),L{r}>2),"✗ Drawdown > 2 d",'
-        f'IF(G{r}<{min_gravel},"✗ d_gravel < 1 ft","✓"))'
+        f'IF(G{r}<{min_gravel},"✗ d_gravel < 1 ft",'
+        f'IF({shared},"{SHARED_CDA_MSG}","✓")))'
     )
 
     # Top-level: pick branch by BMP Type; Wet Swale and Trees → "—"
@@ -477,7 +517,8 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(D{r}="","",'
         f'IF(D{r}="Bioretention",{bio_check},'
         f'IF(D{r}="Dry Swale",{swale_check},'
-        f'IF(D{r}="Permeable Pavement",{pp_check},"—"))))'
+        f'IF(D{r}="Permeable Pavement",{pp_check},'
+        f'IF(D{r}="Wet Swale",IF({shared},"{SHARED_CDA_MSG}","—"),"—")))))'
         f',"—")'
     )
     return top
@@ -617,6 +658,102 @@ def _populate_swale_method(ws, r: int) -> None:
         f'BV{r}*(BU{r}-BX{r}*BV{r}/2)))),"")')
 
 
+# ---------------------------------------------------------------------------
+# Treatment train (CD-CH) — official General Retention Compliance Calculator
+# '2. BMP Data' rows 7..55:
+#   P = 1.7/12*(0*nat + 0.25*comp + 0.95*(imp + BMP))   → our AR
+#   Q = SUMIFS(Volume_Remaining, BMP_ID, "<>", DownstreamBMP, B) → our CE
+#   R = P + Q                                           → our CF
+#   T = trees: count × credit; else MIN(Rv, R)          → our AS
+#   U = MAX(R − T, 0)                                   → our CG
+#   X = Downstream BMP (dropdown of the BMP IDs)        → our CD
+# ---------------------------------------------------------------------------
+TRAIN_OK = "✓"
+TRAIN_SELF = "⚠ Downstream BMP is itself"
+TRAIN_NOT_FOUND = "⚠ Downstream BMP not found"
+TRAIN_NOT_UNIQUE = "⚠ Downstream BMP name not unique"
+TRAIN_LOOP = "⚠ Treatment-train loop"
+TRAIN_TREE_SENDER = "⚠ Tree rows do not route downstream"
+TRAIN_TREE_TARGET = "⚠ Downstream BMP is a tree row"
+TRAIN_LOOP_DEPTH = 4   # loops of 2..4 BMPs are detected; see TRAIN_HEADER_NOTE
+
+TRAIN_HEADER_NOTE = (
+    "Treatment train (official DOEE General Retention Calculator "
+    "'2. BMP Data' cols P-U, X). Pick the BMP this BMP overflows to. Its "
+    "Volume Remaining (CG = R - structural Rv) is added to the downstream "
+    "BMP's Upstream Volume In (CE), raising that BMP's cap R (CF = own-CDA "
+    "Max BMP Credit AR + CE). Rv Applied (AS) = MIN(structural Rv, R) + "
+    "tree credit. Only rows whose Train Check (CH) is ✓ route volume. "
+    "A BMP with no CDA receives R = upstream volume only; with no CDA and "
+    "nothing routed in it has no cap. Loops of 2-4 BMPs are flagged and "
+    "their members receive no upstream volume. A loop of 5 or more BMPs "
+    "is a circular reference in Excel - do not build one."
+)
+
+
+def _train_check_formula(r: int) -> str:
+    """Col CH: "" (no downstream), ✓, or the first failing guard."""
+    a = f"$A${BMP_FIRST}:$A${BMP_LAST}"
+    cd = f"$CD${BMP_FIRST}:$CD${BMP_LAST}"
+    d = f"$D${BMP_FIRST}:$D${BMP_LAST}"
+
+    def hop(x: str) -> str:
+        return f"INDEX({cd},MATCH({x},{a},0))"
+
+    hops = []
+    cur = f"CD{r}"
+    for _ in range(TRAIN_LOOP_DEPTH - 1):        # d2, d3, d4
+        cur = hop(cur)
+        hops.append(f"IFERROR({cur}=A{r},FALSE)")
+    loop = "OR(" + ",".join(hops) + ")"
+    target_type = f"INDEX({d},MATCH(CD{r},{a},0))"
+    trees = lambda x: f'OR({x}="{TREE_TYPES[0]}",{x}="{TREE_TYPES[1]}")'
+    return (
+        f'=IF(OR(A{r}="",CD{r}=""),"",'
+        f'IF({trees(f"D{r}")},"{TRAIN_TREE_SENDER}",'
+        f'IF(CD{r}=A{r},"{TRAIN_SELF}",'
+        f'IF(COUNTIF({a},CD{r})=0,"{TRAIN_NOT_FOUND}",'
+        f'IF(COUNTIF({a},CD{r})>1,"{TRAIN_NOT_UNIQUE}",'
+        f'IF(IFERROR({trees(target_type)},FALSE),"{TRAIN_TREE_TARGET}",'
+        f'IF({loop},"{TRAIN_LOOP}","{TRAIN_OK}")))))))'
+    )
+
+
+def _populate_treatment_train(ws, r: int) -> None:
+    """Populate Treatment Train zone (CD-CH) for row r."""
+    cd = f"$CD${BMP_FIRST}:$CD${BMP_LAST}"
+    cg = f"$CG${BMP_FIRST}:$CG${BMP_LAST}"
+    ch = f"$CH${BMP_FIRST}:$CH${BMP_LAST}"
+
+    # CD: Downstream BMP — DROPDOWN (validation added in build_bmp_sheet)
+    styles.inp(ws, r, 82)
+    ws.cell(row=r, column=82).fill = styles.fill(styles.DROPDOWN_TINT)
+
+    # CE: Upstream Volume In = official Q: Volume Remaining of every BMP
+    # whose Downstream BMP is this row. Only ✓-routed rows count; a row that
+    # routes to itself or sits in a loop receives nothing, which also keeps
+    # Excel from seeing a circular reference (the IF never evaluates SUMIFS).
+    styles.calc_c(ws, r, 83,
+        f'=IF(A{r}="","",IF(OR(CH{r}="{TRAIN_SELF}",CH{r}="{TRAIN_LOOP}"),0,'
+        f'SUMIFS({cg},{cd},A{r},{ch},"{TRAIN_OK}")))')
+
+    # CF: Max Volume To BMP = official R = P + Q. No CDA (AR = ""): R = Q
+    # when a valid upstream BMP routes here (official P = 0), else "" — no
+    # cap, as before treatment trains.
+    styles.calc_c(ws, r, 84,
+        f'=IF(A{r}="","",IF(AR{r}="",'
+        f'IF(COUNTIFS({cd},A{r},{ch},"{TRAIN_OK}")>0,CE{r},""),AR{r}+CE{r}))')
+
+    # CG: Volume Remaining = official U = MAX(R − T, 0) with T the structural
+    # retention MIN(AQ − AN, R): MAX(R − (AQ − AN), 0). Tree credit (AN)
+    # does not consume R (official tree rows are separate rows).
+    styles.calc_c(ws, r, 85,
+        f'=IF(OR(A{r}="",CF{r}=""),"",MAX(CF{r}-(AQ{r}-N(AN{r})),0))')
+
+    # CH: Train Check
+    styles.calc_c(ws, r, 86, _train_check_formula(r))
+
+
 def _apply_zone_dividers(ws, row_first: int, row_last: int) -> None:
     """Apply a medium right border to zone-dividing columns for the given row range."""
     for col in _ZONE_DIVIDER_COLS:
@@ -665,17 +802,17 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     ws.sheet_view.showGridLines = False
 
     # Column widths: default 12, wider for first 5 and output label cols
-    for i in range(1, 82):
+    for i in range(1, N_COLS + 1):
         styles.cw(ws, i, 12)
     styles.cw(ws, 1,  18)   # BMP Name
     styles.cw(ws, 4,  20)   # BMP Type
     styles.cw(ws, 5,  22)   # Sub-Type
     styles.cw(ws, 48, 24)   # Sizing Check (wider for text output)
 
-    # Row 1: title banner (spans all 81 cols)
+    # Row 1: title banner (spans all cols)
     styles.hdr(ws, 1, 1,
                "BMP — Best Management Practices (sizing + retention credits)",
-               styles.BH, span=81)
+               styles.BH, span=N_COLS)
     ws.row_dimensions[1].height = 24
 
     # Row 2: legend bar (text-only, single wide cell)
@@ -686,7 +823,7 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
         "[■ pale green] AUTO ← PARAMS   "
         "[▼ amber] DROPDOWN"
     )
-    styles.lbl(ws, 2, 1, legend_text, styles.WARN, span=81)
+    styles.lbl(ws, 2, 1, legend_text, styles.WARN, span=N_COLS)
     ws.row_dimensions[2].height = 22
 
     # Row 3: zone banners
@@ -722,6 +859,8 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
         _populate_swale_supp(ws, r)
         # CA-CC (79-81): Swale Method + Sv DOEE + Sv Actual
         _populate_swale_method(ws, r)
+        # CD-CH (82-86): Treatment train
+        _populate_treatment_train(ws, r)
 
     # ── Data Validations ──
     # SDA_ID column B — named range SDA_IDs
@@ -771,6 +910,17 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
                                 allow_blank=False, showDropDown=False)
     ws.add_data_validation(dv_method)
     dv_method.sqref = f"CA{data_start}:CA{data_end}"
+
+    # Downstream BMP — col CD: dropdown of this sheet's BMP names (col A),
+    # like the official '2. BMP Data'!X (list of the BMP IDs in col B).
+    dv_down = DataValidation(type="list",
+                             formula1=f"=$A${data_start}:$A${data_end}",
+                             allow_blank=True, showDropDown=False)
+    ws.add_data_validation(dv_down)
+    dv_down.sqref = f"CD{data_start}:CD{data_end}"
+    ws.cell(row=4, column=82).comment = Comment(TRAIN_HEADER_NOTE, "SWM template")
+    ws.cell(row=4, column=82).comment.width = 420
+    ws.cell(row=4, column=82).comment.height = 300
 
     # Zone dividers on header rows and data rows
     _apply_zone_dividers(ws, 3, data_end)

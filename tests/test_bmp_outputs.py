@@ -43,10 +43,11 @@ def test_rv_reservoir_formula_uses_y_z_o(wb):
 
 def test_rv_applied_caps_structural_rv_only_trees_uncapped(wb):
     """Official '2. BMP Data' col T: tree groups earn count × credit with no
-    MIN(…, R); only structural Rv is capped. So AS = MIN(AQ − AN, AR) + AN,
-    and a BMP with no CDA on Area_Summary (AR = "") is not capped."""
+    MIN(…, R); only structural Rv is capped. So AS = MIN(AQ − AN, R) + AN
+    with R = CF (AR + upstream volume), and a BMP with no CDA and nothing
+    routed in (CF = "") is not capped."""
     f = wb["BMP"].cell(row=6, column=45).value.replace(" ", "")
-    assert f == '=IFERROR(IF(AR6="",AQ6,MIN(AQ6-N(AN6),AR6)+N(AN6)),0)'
+    assert f == '=IFERROR(IF(CF6="",AQ6,MIN(AQ6-N(AN6),CF6)+N(AN6)),0)'
 
 
 def test_max_credit_blank_when_no_cda(wb):
@@ -60,9 +61,11 @@ def test_max_credit_blank_when_no_cda(wb):
 
 def test_rv_applied_caps_by_max_credit(wb):
     f = wb["BMP"].cell(row=6, column=45).value
-    for ref in ["AQ6", "AR6"]:
+    for ref in ["AQ6", "CF6"]:
         assert ref in f
     assert "MIN" in f
+    # R (CF) = Max BMP Credit (AR) + upstream volume in (CE)
+    assert "AR6+CE6" in wb["BMP"].cell(row=6, column=84).value
 
 
 def test_pp_drawdown_includes_porosity(wb):

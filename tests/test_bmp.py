@@ -78,11 +78,12 @@ def test_retention_multiplier_lookup(wb):
 
 def test_rv_applied_is_min_capped(wb):
     ws = wb["BMP"]
-    # AS6 (col 45) = MIN(AQ6, AR6)
+    # AS6 (col 45) = MIN(structural Rv, R) + trees; R = CF6 = AR6 + CE6
+    # (own-CDA Max BMP Credit + treatment-train upstream volume).
     f_val = ws.cell(row=6, column=45).value
     assert "MIN" in f_val
     assert "AQ6" in f_val
-    assert "AR6" in f_val
+    assert "CF6" in f_val
 
 
 def test_max_bmp_credit_lookup_from_area_summary(wb):
