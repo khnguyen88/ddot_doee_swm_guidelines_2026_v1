@@ -1,0 +1,123 @@
+"""Comp sheet Excel blanks (workbook/comp_sheets.py)."""
+import re
+
+import pytest
+from openpyxl import load_workbook
+
+from workbook import comp_sheets as cs
+
+BANNED = ("IFS(", "MAXIFS(", "MINIFS(", "SWITCH(", "XLOOKUP(", "XMATCH(", "CONCAT(",
+          "TEXTJOIN(", "LET(", "FILTER(", "UNIQUE(", "SEQUENCE(")
+KINDS = ("bio", "swale", "pp")
+
+
+@pytest.fixture(scope="module", params=KINDS)
+def built(request):
+    return request.param, cs.build_blank(request.param)
+
+
+def _names(wb):
+    return {n: d.attr_text for n, d in wb.defined_names.items()}
+
+
+def test_sheet_and_title_names(built):
+    kind, wb = built
+    assert wb.sheetnames == ["Comp Sheet"]
+    names = _names(wb)
+    for key in ("projectName", "projectNumber", "bmpId", "subType", "sdaId", "cdaId", "by", "checked", "date"):
+        assert f"in_{key}" in names, key
+    assert names["in_bmpId"] == "'Comp Sheet'!$B$3"
+
+
+def test_names_point_at_b_or_e_cells(built):
+    kind, wb = built
+    for name, ref in _names(wb).items():
+        assert re.fullmatch(r"'Comp Sheet'!\$[A-E]\$\d+", ref), (name, ref)
+        col = ref.split("$")[1]
+        if name.startswith("ck_"):
+            assert col == "E", name
+        elif name.startswith("cs_"):
+            assert col == "B", name
+
+
+def test_formulas_are_excel_2010_and_short(built):
+    kind, wb = built
+    ws = wb["Comp Sheet"]
+    names = set(_names(wb))
+    for row in ws.iter_rows():
+        for c in row:
+            v = c.value
+            if isinstance(v, str) and v.startswith("="):
+                assert len(v) < 8192, c.coordinate
+                for b in BANNED:
+                    assert b not in v.upper().replace("IFERROR(", ""), (c.coordinate, b)
+                for ref in re.findall(r"\b(?:in|cs|ck)_[A-Za-z0-9]+\b", v):
+                    assert ref in names, (c.coordinate, ref)
+
+
+def test_inputs_unlocked_and_sheet_unprotected(built):
+    kind, wb = built
+    ws = wb["Comp Sheet"]
+    assert not ws.protection.sheet
+    for name, ref in _names(wb).items():
+        if name.startswith("in_"):
+            coord = ref.split("!")[1].replace("$", "")
+            assert ws[coord].protection.locked is False, name
+
+
+def test_kind_specific_rows():
+    bio = _names(cs.build_blank("bio"))
+    swale = _names(cs.build_blank("swale"))
+    pp = _names(cs.build_blank("pp"))
+    assert "cs_chk72h" in bio and "cs_chk72h" not in swale
+    assert "cs_wedge" in swale and "cs_wedge" not in bio
+    assert "cs_td" in pp and "cs_saAvg" not in pp
+    assert "ck_av" in bio and "ck_av" in swale and "ck_av" in pp
+
+
+def test_av_formula_reproduces_the_template_messages():
+    wb = cs.build_blank("bio")
+    ref = _names(wb)["cs_av"].split("!")[1].replace("$", "")
+    f = wb["Comp Sheet"][ref].value
+    for msg in ("✗ SA:CDA below min", "✗ Ksat < 0.1 ft/d", "✗ Exceeds 72 hours (Sv > Sv_infiltrate)",
+                "✗ Exceeds 72 hours (d_sump > Ksat·3/0.4)", "⚠ CDA shared with another BMP",
+                "⚠ No cleanout/obs well", '"✓"'):
+        assert msg in f, msg
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_committed_blank_matches_generator(kind, tmp_path):
+    out = tmp_path / cs.FILE_NAMES[kind]
+    cs.build_blank(kind).save(out)
+    committed = cs.OUT_DIR / cs.FILE_NAMES[kind]
+    assert committed.exists(), f"missing {committed}; run python -m workbook.comp_sheets"
+    a, b = load_workbook(committed), load_workbook(out)
+    assert _names(a) == _names(b), "defined names differ; run python -m workbook.comp_sheets"
+    wa, wb_ = a["Comp Sheet"], b["Comp Sheet"]
+    diffs = [c.coordinate for row in wb_.iter_rows() for c in row if wa[c.coordinate].value != c.value]
+    assert not diffs, f"{committed.name} is stale; first diffs {diffs[:10]}"
+
+
+def test_every_formula_is_blank_safe(built):
+    """Blank inputs never show an Excel error: every formula is IFERROR-wrapped."""
+    kind, wb = built
+    for row in wb["Comp Sheet"].iter_rows():
+        for c in row:
+            if isinstance(c.value, str) and c.value.startswith("="):
+                assert c.value.startswith("=IFERROR(") and c.value.endswith(',"—")'), c.coordinate
+
+
+def test_template_details_reproduced():
+    """SA_bot blank → SA_top (template _sa_bot); PP sub-types are the template's two;
+    a blank bio / PP sub-type shows "Select Sub-type", as the template's AV gives no rule."""
+    bio = cs.build_blank("bio")
+    n = _names(bio)
+    f = lambda wb, key: wb["Comp Sheet"][_names(wb)[key].split("!")[1].replace("$", "")].value
+    assert 'IF(in_saBot="",in_saTop,in_saBot)' in f(bio, "cs_saAvg")
+    assert 'IF(in_saBot="",in_saTop,in_saBot)' in f(bio, "cs_rvReservoir")
+    assert cs.SUBTYPES["pp"] == "Enhanced,Underdrained Enhanced"
+    pp = cs.build_blank("pp")
+    assert "Standard" not in f(pp, "cs_rvStruct")
+    assert f(bio, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
+    assert f(pp, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
+    assert "N/A" in f(bio, "ck_av")
