@@ -28,8 +28,9 @@ const paths = {
   xlsx:     join(SRC,  'xlsx-surgical.mjs'),
   populate: join(SRC,  'populate.mjs'),
   ui:       join(SRC,  'ui.mjs'),
-  // Shared by several mappings (imported, not a target itself).
+  // Shared by several mappings (imported, not targets themselves).
   bmpSv:    join(SRC,  'mappings', 'bmp-sv.mjs'),
+  treeRows: join(SRC,  'mappings', 'tree-rows.mjs'),
   mappings: [
     join(SRC, 'mappings', 'general-retention.mjs'),
     join(SRC, 'mappings', 'ddot-mep.mjs'),
@@ -78,7 +79,7 @@ async function toDataUrl(filePath, mimeType) {
 }
 
 async function main() {
-  const [devHtml, stylesCss, parseJs, xlsxJs, populateJs, uiJs, bmpSvJs, sheetjs, jszip, ...mappingJs] =
+  const [devHtml, stylesCss, parseJs, xlsxJs, populateJs, uiJs, bmpSvJs, treeRowsJs, sheetjs, jszip, ...mappingJs] =
     await Promise.all([
       readFile(paths.dev,      'utf8'),
       readFile(paths.styles,   'utf8'),
@@ -87,6 +88,7 @@ async function main() {
       readFile(paths.populate, 'utf8'),
       readFile(paths.ui,       'utf8'),
       readFile(paths.bmpSv,    'utf8'),
+      readFile(paths.treeRows, 'utf8'),
       readFile(paths.sheetjs,  'utf8'),
       readFile(paths.jszip,    'utf8'),
       ...paths.mappings.map(p => readFile(p, 'utf8')),
@@ -111,11 +113,20 @@ async function main() {
     );
   }
 
-  // Every name bmp-sv.mjs exports is exposed from its IIFE, so a mapping that
-  // imports a new helper never hits "not defined" in the built single file.
-  const bmpSvExports = [...bmpSvJs.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/gm)]
-    .map(m => m[1]);
-  if (bmpSvExports.length === 0) throw new Error('bmp-sv.mjs: no exports found');
+  // Shared mapping modules are each wrapped in an IIFE so their private
+  // helpers stay out of the shared scope; every name they export is exposed,
+  // so a mapping that imports a new helper never hits "not defined" in the
+  // built single file.
+  function sharedModule(name, src) {
+    const exports = [...src.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/gm)]
+      .map(m => m[1]);
+    if (exports.length === 0) throw new Error(`${name}: no exports found`);
+    return `// ─ src/mappings/${name} ─
+const { ${exports.join(', ')} } = (() => {
+${stripRelativeImports(src)}
+return { ${exports.join(', ')} };
+})();`;
+  }
 
   // Combined module body: calc engines first, then orchestrator, mappings, ui.
   const combinedModule = [
@@ -125,13 +136,8 @@ async function main() {
     deduplicateColToLetters(stripRelativeImports(xlsxJs)),
     '// ─ src/populate.mjs ─',
     stripRelativeImports(populateJs),
-    // Wrapped in an IIFE so its private helpers stay out of the shared scope;
-    // only the names the mappings import are exposed.
-    '// ─ src/mappings/bmp-sv.mjs ─',
-    `const { ${bmpSvExports.join(', ')} } = (() => {
-${stripRelativeImports(bmpSvJs)}
-return { ${bmpSvExports.join(', ')} };
-})();`,
+    sharedModule('bmp-sv.mjs', bmpSvJs),
+    sharedModule('tree-rows.mjs', treeRowsJs),
     ...mappingJs.flatMap((m, i) => [
       `// ─ src/mappings/${MAPPING_NAMES[i]}.mjs ─`,
       stripMappingFile(m, i),
