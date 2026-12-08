@@ -96,8 +96,9 @@ export function cdaCoverByLandUse(cdas, cdaId) {
   return out;
 }
 
-// Template cols AO..AS for one BMP row.
-export function bmpOutputs(bmp, cdas, params) {
+// Template cols AO..AR for one BMP row, before any treatment-train routing:
+// Sv, structural Rv, tree credit, Max BMP Credit (own-CDA P).
+function _bmpBase(bmp, cdas, params) {
   const design = _designFor(bmp, params);
   const sv = _svForBmp(bmp, params, cdas);
   const treeRv = bmp.trees ? treeRetentionCredit(bmp.trees, params.treeCredits || {}).value : 0;
@@ -116,34 +117,171 @@ export function bmpOutputs(bmp, cdas, params) {
   // AQ: structural Rv + tree credit (tree credit kept even with no multiplier).
   const rvUncapped = structuralRv + treeRv;
   // AR: Max BMP Credit = 1.7″ runoff from the CDA land cover (official
-  // '2. BMP Data' col P). AS: only the structural Rv is capped; the tree
-  // credit is added after the cap (official col T gives tree groups
-  // count × credit with no MIN). No CDA → no cap.
+  // '2. BMP Data' col P). No CDA → "" (hasCap false).
   const cover = cdaCoverByLandUse(cdas, bmp.cdaId);
   const hasCap = cover != null;
   const maxCredit = hasCap ? maxBmpCredit(cover, params?.rv).value : 0;
-  const rvApplied = (hasCap ? Math.min(structuralRv, maxCredit) : structuralRv) + treeRv;
-  return { sv, structuralRv, treeRv, rvUncapped, maxCredit, hasCap, rvApplied,
+  return { sv, structuralRv, treeRv, rvUncapped, maxCredit, hasCap,
            warning: bmpParamWarning(bmp, params) };
 }
 
-function _rvForBmp(bmp, cdas, params) {
-  return bmpOutputs(bmp, cdas, params).rvApplied;
+// ─── Treatment trains (template BMP cols CD..CH) ────────────────────────────
+// Official DOEE General Retention Compliance Calculator, '2. BMP Data':
+//   P = own-CDA 1.7″ runoff (col AR)       Q = Σ U of BMPs whose X = this BMP
+//   R = P + Q (col CF)                      T = MIN(Rv, R); trees uncapped
+//   U = MAX(R − T, 0) (col CG)              X = Downstream BMP (col CD)
+// Only rows whose Train Check (col CH) is ✓ route volume. Self-routed rows
+// and loop members receive nothing. A BMP with no CDA gets R = Q when a ✓
+// row routes to it, else no cap. Names match case-insensitively (Excel).
+export const TRAIN = {
+  OK:          '✓',
+  SELF:        '⚠ Downstream BMP is itself',
+  NOT_FOUND:   '⚠ Downstream BMP not found',
+  NOT_UNIQUE:  '⚠ Downstream BMP name not unique',
+  LOOP:        '⚠ Treatment-train loop',
+  TREE_SENDER: '⚠ Tree rows do not route downstream',
+  TREE_TARGET: '⚠ Downstream BMP is a tree row',
+};
+const TRAIN_TREE_TYPES = new Set(['Planted Trees', 'Preserve Trees']);
+const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
+
+// Template col CH for every row (same order). '' = no Downstream BMP.
+// The template detects loops of 2..4 BMPs (a longer loop is an Excel
+// circular reference); here any loop length is flagged.
+export function trainChecks(bmps) {
+  const list = bmps || [];
+  const firstIdx = new Map();
+  const count = new Map();
+  list.forEach((b, i) => {
+    const k = _trainKey(b.name);
+    if (!firstIdx.has(k)) firstIdx.set(k, i);
+    count.set(k, (count.get(k) || 0) + 1);
+  });
+  const next = (i) => {
+    const d = list[i].downstream;
+    if (d == null || d === '') return -1;
+    const j = firstIdx.get(_trainKey(d));
+    return j == null ? -1 : j;
+  };
+  const inLoop = (i) => {
+    let j = next(i);
+    for (let n = 0; n < list.length && j >= 0; n++) {
+      if (j === i) return true;
+      j = next(j);
+    }
+    return false;
+  };
+  return list.map((b, i) => {
+    const d = b.downstream;
+    if (!b.name || d == null || d === '') return '';
+    if (TRAIN_TREE_TYPES.has(b.type)) return TRAIN.TREE_SENDER;
+    const k = _trainKey(d);
+    if (k === _trainKey(b.name)) return TRAIN.SELF;
+    const n = count.get(k) || 0;
+    if (n === 0) return TRAIN.NOT_FOUND;
+    if (n > 1) return TRAIN.NOT_UNIQUE;
+    if (TRAIN_TREE_TYPES.has(list[firstIdx.get(k)].type)) return TRAIN.TREE_TARGET;
+    if (inLoop(i)) return TRAIN.LOOP;
+    return TRAIN.OK;
+  });
+}
+
+// Template cols AO..AS + CD..CH for every BMP row (same order as `bmps`):
+//   { sv, structuralRv, treeRv, rvUncapped, maxCredit (P), hasCap,
+//     downstream, trainCheck, upstreamIn (Q), upstreamFrom: [names],
+//     maxToBmp (R, null = no cap), remaining (U, null when R is null),
+//     rvApplied (T + trees), warning }
+// Computed upstream-first (memoised DFS over the ✓ edges, which are acyclic
+// because every loop member is flagged).
+export function trainOutputs(bmps, cdas, params) {
+  const list = bmps || [];
+  const base = list.map(b => _bmpBase(b, cdas, params));
+  const checks = trainChecks(list);
+  const firstIdx = new Map();
+  list.forEach((b, i) => { const k = _trainKey(b.name); if (!firstIdx.has(k)) firstIdx.set(k, i); });
+  const senders = list.map(() => []);
+  checks.forEach((c, i) => {
+    if (c === TRAIN.OK) senders[firstIdx.get(_trainKey(list[i].downstream))].push(i);
+  });
+  const out = new Array(list.length);
+  const solve = (i) => {
+    if (out[i]) return out[i];
+    const b = base[i];
+    const blocked = checks[i] === TRAIN.SELF || checks[i] === TRAIN.LOOP;
+    const from = blocked ? [] : senders[i];
+    let upstreamIn = 0;
+    for (const j of from) upstreamIn += solve(j).remaining ?? 0;
+    const maxToBmp = b.hasCap ? b.maxCredit + upstreamIn
+                   : (from.length ? upstreamIn : null);
+    const capped = maxToBmp == null ? b.structuralRv : Math.min(b.structuralRv, maxToBmp);
+    const remaining = maxToBmp == null ? null : Math.max(maxToBmp - b.structuralRv, 0);
+    out[i] = {
+      ...b,
+      downstream: list[i].downstream ?? null,
+      trainCheck: checks[i],
+      upstreamIn,
+      upstreamFrom: from.map(j => list[j].name),
+      upstreamParts: from.map(j => ({ name: list[j].name, cf: out[j].remaining ?? 0 })),
+      maxToBmp,
+      remaining,
+      rvApplied: capped + b.treeRv,
+    };
+    return out[i];
+  };
+  list.forEach((_, i) => solve(i));
+  return out;
+}
+
+// One CDA per structural BMP: structural rows (type set, not a tree type)
+// whose CDA_ID (case-insensitive) is used by another structural row.
+export function sharedCdaBmps(bmps) {
+  const structural = (bmps || []).filter(b => b.type && !TRAIN_TREE_TYPES.has(b.type) && b.cdaId);
+  const n = new Map();
+  for (const b of structural) n.set(_trainKey(b.cdaId), (n.get(_trainKey(b.cdaId)) || 0) + 1);
+  return structural.filter(b => n.get(_trainKey(b.cdaId)) > 1);
+}
+
+export const SHARED_CDA_WARNING = '⚠ CDA shared with another BMP';
+
+// Plain-text warnings for the one-CDA rule and treatment-train problems,
+// one per affected BMP row (template col AV / col CH).
+export function bmpWarnings(bmps, _cdas, _params) {
+  const list = bmps || [];
+  const shared = new Set(sharedCdaBmps(list));
+  const checks = trainChecks(list);
+  const out = [];
+  list.forEach((b, i) => {
+    if (shared.has(b)) out.push(`${b.name}: ${SHARED_CDA_WARNING} (${b.cdaId})`);
+    if (checks[i] && checks[i] !== TRAIN.OK) {
+      out.push(`${b.name}: ${checks[i]} (Downstream BMP = "${b.downstream}")`);
+    }
+  });
+  return out;
+}
+
+// Template cols AO..AS (+ CD..CH) for one BMP row. Pass the full BMP list
+// as `bmps` so treatment-train volume routed into this row is counted;
+// without it the row is treated on its own (no routing).
+export function bmpOutputs(bmp, cdas, params, bmps = null) {
+  const list = bmps && bmps.includes(bmp) ? bmps : [bmp];
+  return trainOutputs(list, cdas, params)[list.indexOf(bmp)];
 }
 
 export function rvProvidedPerSda(bmps, cdas, params) {
   const out = {};
-  for (const bmp of bmps) {
-    const rv = _rvForBmp(bmp, cdas, params);
-    if (!rv) continue;
+  const outs = trainOutputs(bmps, cdas, params);
+  bmps.forEach((bmp, i) => {
+    const rv = outs[i].rvApplied;
+    if (!rv) return;
     out[bmp.sdaId] = (out[bmp.sdaId] || 0) + rv;
-  }
+  });
   return out;
 }
 
 export function rvProvidedPerBmp(bmps, cdas, params) {
-  return bmps.map(bmp => {
-    const o = bmpOutputs(bmp, cdas, params);
+  const outs = trainOutputs(bmps, cdas, params);
+  return bmps.map((bmp, i) => {
+    const o = outs[i];
     return {
       name: bmp.name,
       type: bmp.type,
@@ -153,6 +291,10 @@ export function rvProvidedPerBmp(bmps, cdas, params) {
       svCf: o.sv,
       rvUncappedCf: o.rvUncapped,
       maxCreditCf: o.maxCredit,
+      upstreamInCf: o.upstreamIn,
+      maxToBmpCf: o.maxToBmp,
+      remainingCf: o.remaining,
+      downstream: o.downstream,
       rvCf: o.rvApplied,
       warning: o.warning,
     };

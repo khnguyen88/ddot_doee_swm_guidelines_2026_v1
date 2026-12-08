@@ -242,7 +242,8 @@ test('Excel parity: TwoMethods per-BMP Sv and Rv applied', async () => {
   approx(per['BMP-01-BIO-A'].rvCf, 234.375);
   approx(per['BMP-02-BIO-B'].rvCf, 234.375);
   approx(per['BMP-03-SW-DOEE'].svCf, 893.36);
-  approx(per['BMP-03-SW-DOEE'].rvCf, 536.016);
+  // Rv 536.016 capped at R = P + Q = 269.1667 + 189.5625 (BIO-A overflow).
+  approx(per['BMP-03-SW-DOEE'].rvCf, 458.72917);
   approx(per['BMP-04-SW-ACT'].svCf, 589.36);
   approx(per['BMP-04-SW-ACT'].rvCf, 353.616);
 });
@@ -287,7 +288,7 @@ test('Excel parity: Trail per-BMP Max BMP Credit (col AR) and Rv applied (col AS
 for (const [name, req, prov, status] of [
   ['SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx', 6545.445, 4277.807, '✗ FAIL'],
   ['SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx',        26025.795, 26973.436, '✓ PASS'],
-  ['SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx',   2850, 1358.382, '✗ FAIL'],
+  ['SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx',   1615, 1281.09517, '✗ FAIL'],
 ]) {
   test(`Excel parity: SITE TOTAL SWRv required / Rv provided — ${name.replace(/.*SAMPLE_|\.xlsx/g, '')}`, async () => {
     const d = await parseRootSample(name);

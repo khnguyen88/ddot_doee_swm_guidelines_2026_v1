@@ -41,11 +41,11 @@ function variant() {
   put(wb, 'BMP', 'D9', 'dry swale');
   put(wb, 'BMP', 'CA9', 'actual');
   put(wb, 'CDA_Proposed', 'A4', 'cda-1');
-  put(wb, 'CDA_Proposed', 'A8', 'Cda-1');
+  put(wb, 'CDA_Proposed', 'A10', 'Cda-1');
   put(wb, 'CDA_Proposed', 'C4', 'impervious vehicular');
-  put(wb, 'CDA_Proposed', 'C8', 'bmp');
+  put(wb, 'CDA_Proposed', 'C10', 'bmp');
   put(wb, 'SDA_Proposed', 'A5', 'sda-1');
-  put(wb, 'SDA_Proposed', 'C5', 'Bmp');
+  put(wb, 'SDA_Proposed', 'C6', 'Bmp');
   put(wb, 'SDA_Existing', 'D5', 'c');
   put(wb, 'SDA_Existing', 'B4', 'no');
   return wb;
@@ -65,7 +65,7 @@ test('case-insensitive: enum spellings canonicalize to the dropdown value', () =
   assert.equal(sw.swale.method, 'Actual');
   assert.equal(p.sdaExisting[1].hsg, 'C');
   assert.equal(p.sdaExisting[0].inProw, 'No');
-  assert.equal(p.sdaProposed[1].landUse, 'BMP');
+  assert.equal(p.sdaProposed[2].landUse, 'BMP');
   assert.equal(p.cdaProposed[0].landUse, 'Impervious Vehicular');
 });
 
@@ -114,4 +114,13 @@ test('case-insensitive: PROJECT dropdown fields canonicalize', () => {
   const p = parseWorkbook(wb);
   assert.equal(p.project.trigger, 'MLD');
   assert.equal(p.project.eisa438Applies, 'Yes');
+});
+
+test('case-insensitive: Downstream BMP matches the BMP name like MATCH / SUMIFS', () => {
+  const c = parseWorkbook(canonical());
+  const wb = canonical();
+  put(wb, 'BMP', 'CD6', 'bmp-03-sw-doee');
+  const v = parseWorkbook(wb);
+  assert.deepEqual(rvProvidedPerBmp(v.bmps, v.cdas, v.params).map(r => r.rvCf),
+                   rvProvidedPerBmp(c.bmps, c.cdas, c.params).map(r => r.rvCf));
 });

@@ -344,6 +344,14 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
   const swaleHeadCol = (hdr.get('15-yr head (ft)') || [])
     .find(c => swaleStart != null && c > swaleStart) ?? null;
 
+  // Treatment train: "Downstream BMP" (template col CD, official General
+  // Retention '2. BMP Data'!X). Kept as typed; matched to BMP names
+  // case-insensitively, as the template's COUNTIF / MATCH / SUMIFS do.
+  // Workbooks without the column have no routing.
+  const downRaw = raw(col('Downstream BMP'));
+  row.downstream = typeof downRaw === 'number' ? String(downRaw)
+    : (typeof downRaw === 'string' && downRaw !== '' ? downRaw : null);
+
   const type = row.type;
   if (type === 'Permeable Pavement') {
     row.pp = {
@@ -502,6 +510,7 @@ function parseBmp(sheet, canon) {
       cdaId: canon.cdaId(cell(sheet, r, 3)),
       type: canon.bmpType(cell(sheet, r, 4)),
       subType: canon.subType(cell(sheet, r, 5)),
+      downstream: null,
     };
     if (hdr) _parseBmpNewRow(sheet, r, row, hdr, canon);
     else _parseBmpOldRow(sheet, r, row);
