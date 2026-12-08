@@ -195,7 +195,9 @@ function colToLetters(col) {
 function cell(sheet, row, col) {
   const ref = `${colToLetters(col)}${row}`;
   const c = sheet[ref];
-  return c == null ? null : c.v;
+  // Stub cells (t 'z', present when read with sheetStubs: true) are blank;
+  // an unrecalculated openpyxl formula stub carries v: 0, which is not data.
+  return c == null || c.t === 'z' ? null : c.v;
 }
 
 // PROJECT layout (from workbook/builders/project.py):
@@ -292,12 +294,19 @@ function parseCdaSheet(sheet) {
 
 // Build a compatibility merged array for downstream consumers that still use
 // the old preIn/preOut/postIn/postOut field names.  SDA_Existing = pre,
-// SDA_Proposed = post.  Rows are keyed by (sdaId, landUse); missing counterpart
-// rows contribute zero area.
+// SDA_Proposed = post.  Rows are keyed by (sdaId, landUse); rows sharing a key
+// are summed (as the template's SUMIFS would); missing counterpart rows
+// contribute zero area.
 function _mergeSdaCompat(existing, proposed) {
   const map = new Map();
   for (const row of existing) {
     const key = `${row.sdaId}|${row.landUse}`;
+    if (map.has(key)) {
+      const entry = map.get(key);
+      entry.preIn  += row.areaIn  || 0;
+      entry.preOut += row.areaOut || 0;
+      continue;
+    }
     map.set(key, {
       sdaId:   row.sdaId,
       inProw:  row.inProw,
@@ -313,8 +322,8 @@ function _mergeSdaCompat(existing, proposed) {
     const key = `${row.sdaId}|${row.landUse}`;
     if (map.has(key)) {
       const entry = map.get(key);
-      entry.postIn  = row.areaIn  || 0;
-      entry.postOut = row.areaOut || 0;
+      entry.postIn  += row.areaIn  || 0;
+      entry.postOut += row.areaOut || 0;
       // prefer proposed inProw/hsg if existing was blank
       if (entry.inProw == null) entry.inProw = row.inProw;
       if (entry.hsg === 'D' && row.hsg) entry.hsg = row.hsg;
@@ -339,6 +348,12 @@ function _mergeCdaCompat(existing, proposed) {
   const map = new Map();
   for (const row of existing) {
     const key = `${row.cdaId}|${row.landUse}`;
+    if (map.has(key)) {
+      const entry = map.get(key);
+      entry.preIn  += row.areaIn  || 0;
+      entry.preOut += row.areaOut || 0;
+      continue;
+    }
     map.set(key, {
       cdaId:   row.cdaId,
       sdaId:   row.sdaId,
@@ -354,8 +369,8 @@ function _mergeCdaCompat(existing, proposed) {
     const key = `${row.cdaId}|${row.landUse}`;
     if (map.has(key)) {
       const entry = map.get(key);
-      entry.postIn  = row.areaIn  || 0;
-      entry.postOut = row.areaOut || 0;
+      entry.postIn  += row.areaIn  || 0;
+      entry.postOut += row.areaOut || 0;
       if (entry.sdaId == null) entry.sdaId = row.sdaId;
       if (entry.hsg === 'D' && row.hsg) entry.hsg = row.hsg;
     } else {
@@ -423,14 +438,22 @@ function _numOrNull(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-// A number the user typed into an "AUTO + USER OK" cell. A formula cell
-// (no cached value from openpyxl, or a cached value after an Excel save) is
-// the template default, not an override → null; the engine then applies the
-// same default the template formula computes.
+// A number the user typed into an "AUTO + USER OK" cell (Ksat):
+//   - cell absent, or holding a formula (an openpyxl formula stub, or a
+//     cached value after an Excel save) → null: the template default, which
+//     the engine recomputes;
+//   - cell present but blank with no formula (the user cleared it: a stub
+//     cell when read with sheetStubs: true, or an empty string) → 0, because
+//     Excel reads a blank cell as 0 in the Sv formula;
+//   - a typed number → that number.
+// The apps read with { sheetStubs: true }; without it a cleared cell is
+// indistinguishable from an absent one and falls back to the default.
 function _typedNumOrNull(sheet, r, c) {
   if (c == null) return null;
   const x = sheet[`${colToLetters(c)}${r}`];
   if (x == null || x.f != null) return null;
+  if (x.t === 'z') return 0;
+  if (typeof x.v === 'string' && x.v.trim() === '') return 0;
   return _numOrNull(x.v);
 }
 
@@ -523,6 +546,11 @@ function _parseBmpNewRow(sheet, r, row, hdr) {
       checkDamSpacing: opt('X_cd (ft)'),
       method:          (typeof methodRaw === 'string' && methodRaw.trim() === 'Actual')
                          ? 'Actual' : 'DOEE',
+    };
+  } else if (type === 'Wet Swale') {
+    row.wetSwale = {
+      poolVol: req('WS Pool Vol (CF)'),
+      edVol:   req('WS ED Vol (CF)'),
     };
   } else if (type === 'Planted Trees' || type === 'Preserve Trees') {
     row.trees = Object.fromEntries(_TREE_LABELS.map(([k, label]) => [k, req(label)]));
@@ -720,8 +748,7 @@ function parseParams(sheet) {
  * }}
  * @throws if a required sheet is missing, if a legacy-schema workbook is detected,
  *         or if PROJECT!B9/B10 (Retention/EISA rainfall) are empty.
- */
-function parseWorkbook(wb) {
+ */function parseWorkbook(wb) {
   rejectLegacySchema(wb);
   for (const name of REQUIRED_SHEETS) requireSheet(wb, name);
 
@@ -1234,7 +1261,7 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
 
 // ─ src/mappings/bmp-sv.mjs ─
 
-const { bmpSv, ksatFor } = (() => {
+const { PP_TF_DAYS, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
 // src/mappings/bmp-sv.mjs
 // DOEE storage volume (Sv, CF) for one parsed BMP — the value written to the
 // compliance cells General Retention '2. BMP Data'!S and SWDB 'BMPs'!V.
@@ -1245,27 +1272,35 @@ const { bmpSv, ksatFor } = (() => {
 // separate app with its own build. The official DOEE SWMP-BMP Calc remains the
 // authoritative compliance source.
 //
-//   Permeable Pavement (DOEE Eq 3.3): Ap·(dp·ηr + Ksat·tf), tf = 0.083 d
+//   Permeable Pavement (DOEE Eq 3.4): Ap·(dp·ηr + Ksat·tf), tf = 0.083 d
 //   Bioretention       (DOEE Eq 3.5):
 //     SAbot·((d_topsoil + d_media)·ηmedia + (d_choker + d_gravel)·ηgravel) + SAavg·d_pond
 //   Dry Swale          (DOEE Eq 3.23): same as bioretention. Swale Method =
 //     'Actual' replaces SAavg·d_pond with the truncated check-dam wedge
 //     Ncd·w·(X ≥ H/S ? H²/(2S) : X·(H − S·X/2)), Ncd = floor(L/X),
 //     S = (inv_US − inv_DS)/L. Incomplete wedge geometry → DOEE value.
+//   Wet Swale: permanent pool + extended-detention volume (template AG = AE + AF).
 const PP_TF_DAYS = 0.083;
 
-const DEFAULT_DESIGN = {
-  'Permeable Pavement': { nReservoir: 0.40 },
-  'Bioretention':       { nMedia: 0.25, nGravel: 0.40 },
-  'Dry Swale':          { nMedia: 0.25, nGravel: 0.40 },
-};
+// BMP types whose design values come from PARAMS_BMP (template J/S/Z/AP).
+const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale']);
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
+// Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
+// exactly (Dry / Wet Swale use sub-type "—"); no row → null, and the template
+// gives the BMP no Sv / Rv credit.
 function _design(bmp, parsed) {
   const d = parsed?.params?.bmpDesign || {};
-  return d[`${bmp.type} / ${bmp.subType}`] || DEFAULT_DESIGN[bmp.type] || {};
+  return d[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
+}
+
+// One warning per PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
+function bmpParamWarnings(parsed) {
+  return (parsed?.bmps ?? [])
+    .filter(b => PARAM_BMP_TYPES.has(b.type) && !_design(b, parsed))
+    .map(b => `${b.name}: Type/Sub-Type '${b.type} / ${b.subType ?? ''}' not in PARAMS — no credit`);
 }
 
 // Template PP col I / Bio col AB default: for PP Enhanced / Underdrained
@@ -1277,7 +1312,13 @@ const KSAT_SUBTYPES = {
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
 };
 function defaultKsat(bmp, parsed) {
-  if (!(KSAT_SUBTYPES[bmp.type] || []).includes(bmp.subType)) return 0;
+  const hsg = defaultKsatHsg(bmp, parsed);
+  return hsg ? _num(parsed?.params?.ksatByHsg?.[hsg]) : 0;
+}
+
+// The HSG whose PARAMS_Ksat supplies the default (null when no default applies).
+function defaultKsatHsg(bmp, parsed) {
+  if (!(KSAT_SUBTYPES[bmp.type] || []).includes(bmp.subType)) return null;
   // Raw CDA_Proposed rows keep their own HSG; the merged `cdas` array
   // collapses rows by land use, so it is only a fallback.
   const rows = parsed?.cdaProposed ?? parsed?.cdas ?? [];
@@ -1287,8 +1328,17 @@ function defaultKsat(bmp, parsed) {
     if (!(r.hsg in areaByHsg)) continue;
     areaByHsg[r.hsg] += _num(r.postIn ?? r.areaIn);
   }
-  const hsg = ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0);
-  return hsg ? _num(parsed?.params?.ksatByHsg?.[hsg]) : 0;
+  return ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0) ?? null;
+}
+
+// Warning when the Ksat written to the official calc is the HSG default.
+function defaultKsatWarning(bmp, parsed) {
+  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp : bmp.bio;
+  if (sub && _isNum(sub.ksat)) return null;
+  const k = defaultKsat(bmp, parsed);
+  if (!(k > 0)) return null;
+  return `${bmp.name}: Ksat ${k} ft/d is the HSG ${defaultKsatHsg(bmp, parsed)} default, ` +
+    'not a field-verified value — replace with the measured Ksat in the official calc.';
 }
 
 // Ksat the template uses: the typed value, else the HSG default.
@@ -1308,12 +1358,13 @@ function _bioParts(g, design) {
   return { mediaGravel, pondDoee: saAvg * _num(g.dPond) };
 }
 
-// Check-dam ponding wedge for a dry swale; null when geometry is incomplete.
+// Check-dam ponding wedge for a dry swale; null when geometry is incomplete
+// or S ≤ 0 (Invert DS ≥ US has no wedge; template CC guard BX<=0).
 function checkDamWedgeSv(s) {
   const { length: L, bottomWidth: w, invUs, invDs, checkDamHeight: H, checkDamSpacing: X } = s;
   if (![L, w, invUs, invDs, H, X].every(_isNum) || L === 0 || X === 0) return null;
   const S = (invUs - invDs) / L;
-  if (S === 0) return null;
+  if (!(S > 0)) return null;
   const N = Math.floor(L / X);
   const area = X >= H / S ? H * H / (2 * S) : X * (H - S * X / 2);
   return N * w * area;
@@ -1321,10 +1372,17 @@ function checkDamWedgeSv(s) {
 
 /**
  * DOEE Sv (CF) for one parsed BMP; null for BMP types without a storage
- * volume (trees, unsupported practices).
+ * volume (trees, unsupported practices) and for a PP / Bio / Dry Swale whose
+ * Type / Sub-Type has no PARAMS_BMP row (template Sv = 0, no credit) — the
+ * cell is then not written.
  */
 function bmpSv(bmp, parsed) {
+  // Wet Swale Sv is template AG = pool + ED, which needs no PARAMS value.
+  if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
+    return _num(bmp.wetSwale.poolVol) + _num(bmp.wetSwale.edVol);
+  }
   const design = _design(bmp, parsed);
+  if (!design) return null;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
     const Ap = _num(bmp.pp.sa), dp = _num(bmp.pp.dReservoir);
     return Ap * (dp * _num(design.nReservoir) + ksatFor(bmp, parsed) * PP_TF_DAYS);
@@ -1344,7 +1402,7 @@ function bmpSv(bmp, parsed) {
   return null;
 }
 
-return { bmpSv, ksatFor };
+return { PP_TF_DAYS, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
 })();
 
 // ─ src/mappings/general-retention.mjs ─
@@ -1386,11 +1444,16 @@ const target_0 = (() => {
 //     blank computes with formulas we must preserve.
 //
 // Signature sheets picked to detect template drift.
-
 return {
   id: 'general-retention',
   filename: 'General Retention Compliance Calculator.xlsx',
   blankVersion: '2020-05-04',
+
+  // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
+  // is left blank (bmpSv → null) because the template gives them no credit.
+  build(parsed) {
+    return { warnings: bmpParamWarnings(parsed) };
+  },
   signatureSheets: [
     'Compliance Check Summary',
     '1. Site Drainage Areas',
@@ -1969,11 +2032,16 @@ const target_2 = (() => {
 // tabs. staticCells array is therefore empty.
 //
 // Signature sheets pick up likely template drift indicators.
-
 return {
   id: 'swdb-prow',
   filename: 'SWDB Template for PROW Information.xlsx',
   blankVersion: '2025-07',
+
+  // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
+  // is left blank (bmpSv → null) because the template gives them no credit.
+  build(parsed) {
+    return { warnings: bmpParamWarnings(parsed) };
+  },
   signatureSheets: ['Drainage Areas', 'BMPs'],
 
   // No project-level header cells on these sheets.
@@ -2254,10 +2322,13 @@ const target_3 = (() => {
 //     C59 = SAbottom (ft²)
 //     C61 = dmedia (ft)   = d_topsoil + d_media   (DOEE dmedia includes mulch/topsoil)
 //     C63 = dgravel (ft)  = d_choker + d_gravel − d_sump
-//     C64 = dsump (ft)    = d_sump (gravel below the underdrain; = d_gravel
-//                           when there is no underdrain)
+//     C64 = dsump (ft)    = d_sump (gravel below the underdrain)
+//       — split only for 'Enhanced w/ Underdrain' with Underdrain = Y;
+//         otherwise C63 = d_choker + d_gravel and C64 = 0.
 //     C66 = dponding (ft)
-//     C68 = Ksat (ft/day) — as for PP; written only when > 0
+//     C68 = Ksat (ft/day) — as for PP; written only when > 0. An HSG default
+//           (not a typed value) in C61 / C68 adds a warning to replace it
+//           with the field-measured Ksat.
 //     (C60/C62/C65 are formula or default cells; not overwritten)
 //     Official Sv C67 = C59·(C61·0.25 + (C63 + C64)·0.4) + C60·C66
 //       = SAbot·((d_topsoil + d_media)·0.25 + (d_choker + d_gravel)·0.4) + SAavg·d_pond
@@ -2301,7 +2372,6 @@ const target_3 = (() => {
 //     "Enhanced"            → "Enhanced"
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
-
 return {
   id: 'swmp-bmp-calc',
   filename: 'SWMP-BMP Calc Spreadsheet.xlsm',
@@ -2334,7 +2404,7 @@ return {
   // build(parsed) generates fanOut entries dynamically — one per BMP.
   // The orchestrator detects fanOut[] and emits N outputs from one blank.
   build(parsed, _options) {
-    const warnings = [];
+    const warnings = [...bmpParamWarnings(parsed)];
     const fanOut = [];
 
     const typeToSheet = {
@@ -2377,13 +2447,18 @@ return {
         // C60 is ŋr (0.4) on the official sheet — never written. Ksat is C61.
         const ppKsat = ksatFor(bmp, parsed);
         if (ppKsat > 0) cells.push({ sheet, ref: 'C61', value: ppKsat });
+        const ppKsatWarn = defaultKsatWarning(bmp, parsed);
+        if (ppKsatWarn) warnings.push(ppKsatWarn);
       } else if (bmp.type === 'Bioretention') {
         if (!bmp.bio) { warnings.push(`${bmp.name}: missing bio sub-object; skipped.`); continue; }
         const b = bmp.bio;
         // DOEE dmedia includes the mulch/topsoil layer; dgravel includes the
-        // choker stone. The sheet adds dsump to dgravel (C63 + C64), so C63
-        // carries the stone above the sump.
-        const dSump = _n(b.dSump);
+        // choker stone. The sheet adds dsump to dgravel (C63 + C64). Only an
+        // Enhanced w/ Underdrain cell with an underdrain has a sump below the
+        // pipe: C63 carries the stone above it, C64 the sump. Otherwise all
+        // stone goes in C63 and C64 = 0 (official Sv C67 is the same either way).
+        const split = _bioSubType(bmp.subType) === 'Enhanced with Underdrain' && b.underdrain === 'Y';
+        const dSump = split ? _n(b.dSump) : 0;
         cells.push(
           { sheet, ref: 'C57', value: _bioSubType(bmp.subType) },
           { sheet, ref: 'C58', value: b.saTop },
@@ -2395,6 +2470,8 @@ return {
         );
         const bioKsat = ksatFor(bmp, parsed);
         if (bioKsat > 0) cells.push({ sheet, ref: 'C68', value: bioKsat });
+        const bioKsatWarn = defaultKsatWarning(bmp, parsed);
+        if (bioKsatWarn) warnings.push(bioKsatWarn);
       } else if (bmp.type === 'Dry Swale') {
         if (!bmp.swale) { warnings.push(`${bmp.name}: missing swale sub-object; skipped.`); continue; }
         const s = bmp.swale;
@@ -2619,7 +2696,8 @@ async function onTemplateChosen(event) {
   if (!file) return;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const wb = window.XLSX.read(bytes, { type: 'array' });
+    // sheetStubs: a cleared Ksat cell (blank, no formula) must read as 0 — see parse.mjs _typedNumOrNull.
+    const wb = window.XLSX.read(bytes, { type: 'array', sheetStubs: true });
     state.parsed = parseWorkbook(wb);
     state.templateFilename = file.name;
     render();

@@ -111,6 +111,12 @@ async function main() {
     );
   }
 
+  // Every name bmp-sv.mjs exports is exposed from its IIFE, so a mapping that
+  // imports a new helper never hits "not defined" in the built single file.
+  const bmpSvExports = [...bmpSvJs.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/gm)]
+    .map(m => m[1]);
+  if (bmpSvExports.length === 0) throw new Error('bmp-sv.mjs: no exports found');
+
   // Combined module body: calc engines first, then orchestrator, mappings, ui.
   const combinedModule = [
     '// ─ src/parse.mjs ─',
@@ -122,9 +128,9 @@ async function main() {
     // Wrapped in an IIFE so its private helpers stay out of the shared scope;
     // only the names the mappings import are exposed.
     '// ─ src/mappings/bmp-sv.mjs ─',
-    `const { bmpSv, ksatFor } = (() => {
+    `const { ${bmpSvExports.join(', ')} } = (() => {
 ${stripRelativeImports(bmpSvJs)}
-return { bmpSv, ksatFor };
+return { ${bmpSvExports.join(', ')} };
 })();`,
     ...mappingJs.flatMap((m, i) => [
       `// ─ src/mappings/${MAPPING_NAMES[i]}.mjs ─`,
