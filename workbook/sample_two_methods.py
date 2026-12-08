@@ -8,6 +8,15 @@ CA="DOEE" and one with CA="Actual" — so the only variable is the method.
 Two Bioretention cells round out the BMP set; bioretention has a single
 DOEE-sanctioned Sv formula (no toggle), so both bio BMPs use the same path.
 
+The site soil is HSG C (Ksat 0.2 ft/d), and each bio CDA tags it on its
+impervious row. On HSG C an Enhanced cell without an underdrain cannot
+infiltrate its Sv in 72 hours (234.375 > 150 x 0.2 x 3 = 90 CF), so both
+cells are "Enhanced w/ Underdrain" (Guidebook Sec. 3.6.4 Eq. 3.6): a 4-in
+underdrain with 3 in of stone above it leaves an infiltration sump
+d_sump = 1.0 - 0.25 - 4/12 = 0.417 ft <= Ksat x 3 / 0.4 = 1.5 ft. The
+retention multiplier is 1.0 either way, so Sv, Rv and the train values
+below are those of the Enhanced cell.
+
 Every structural BMP passes the BMP Sizing Check (AV = "✓") and has its
 own CDA:
 
@@ -147,10 +156,10 @@ SWALE_GEOM = {
 # Tuple: (sda_num, bmp_name, bmp_type, sub_type, surface_sf, geom, cda_id,
 #         swale_method, downstream_bmp)
 BMPS = [
-    (1, "BMP-01-BIO-A",   "Bioretention", "Enhanced", 150,
+    (1, "BMP-01-BIO-A",   "Bioretention", "Enhanced w/ Underdrain", 150,
      {"top_elev": 100.0, "sidewalk_elev": 101.25, "curb_cut_elev": 101.0},
      "CDA-1", None, "BMP-03-SW-DOEE"),
-    (1, "BMP-02-BIO-B",   "Bioretention", "Enhanced", 150,
+    (1, "BMP-02-BIO-B",   "Bioretention", "Enhanced w/ Underdrain", 150,
      {"top_elev": 100.0, "sidewalk_elev": 101.25, "curb_cut_elev": 101.0},
      "CDA-2", None, "BMP-04-SW-ACT"),
     (1, "BMP-03-SW-DOEE", "Dry Swale",    "—",       800,  # SA_top = L x (w + 2*z*d_pond)
@@ -163,6 +172,10 @@ BMPS = [
 BIO_D_MEDIA    = 2.0
 BIO_D_GRAVEL   = 1.0
 BIO_D_POND     = 0.5
+# Underdrain: 4-in pipe, 3 in (0.25 ft) of stone above it; the stone below
+# the pipe is the infiltration sump (template col Y = U - X - W/12).
+BIO_UD_SIZE_IN   = 4
+BIO_UD_HEADSPACE = 0.25
 
 
 def _fill_project(ws) -> None:
@@ -191,12 +204,14 @@ def _fill_sda(ws, col_area: int) -> None:
 
 
 def _fill_cda(ws, rows) -> None:
+    """CDA rows carry the underlying soil (HSG C) on impervious rows too, so
+    the BMP Ksat lookup (col AB) sees it; BMP footprint rows stay blank."""
     row = 4
     for cda_id, sda_id, land_use, hsg, area in rows:
         ws.cell(row=row, column=1).value = cda_id
         ws.cell(row=row, column=2).value = sda_id
         ws.cell(row=row, column=3).value = land_use
-        if land_use not in ("Impervious Vehicular", "Impervious Non-Vehicular", "BMP"):
+        if hsg:
             ws.cell(row=row, column=4).value = hsg
         ws.cell(row=row, column=5).value = area
         row += 1
@@ -218,7 +233,9 @@ def _fill_bmp(ws) -> None:
             ws.cell(row=row, column=18).value = BIO_D_MEDIA  # R — d_media
             ws.cell(row=row, column=20).value = 0.25         # T — d_choker
             ws.cell(row=row, column=21).value = BIO_D_GRAVEL # U — d_gravel
-            ws.cell(row=row, column=22).value = "N"          # V — Underdrain
+            ws.cell(row=row, column=22).value = "Y"          # V — Underdrain
+            ws.cell(row=row, column=23).value = BIO_UD_SIZE_IN    # W — UD size (in)
+            ws.cell(row=row, column=24).value = BIO_UD_HEADSPACE  # X — UD headspace (ft)
             ws.cell(row=row, column=27).value = BIO_D_POND   # AA — d_pond
             # Bio supplemental (AW-BE)
             ws.cell(row=row, column=49).value = geom["top_elev"]      # AW

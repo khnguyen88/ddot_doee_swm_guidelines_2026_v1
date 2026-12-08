@@ -51,6 +51,15 @@ OUTPUT = PROJECT_ROOT / "SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.x
 #
 # PP CDAs are impervious-only (no HSG) so PP Ksat is 0 and the drawdown
 # check does not apply; reservoir depth is 1.0 ft (DOEE minimum).
+#
+# The bioretention planters are the DOEE Standard design with an
+# underdrain. Every SDA is HSG D (Ksat 0.06 ft/d), below the 0.1 ft/d an
+# Enhanced design needs (Guidebook Sec. 3.6.4, Eq. 3.6/3.7; official
+# '3.6 Bioretention' C68-C73), so Enhanced is not available on this soil
+# (Appendix A: "poor infiltration ... an underdrain is required and the
+# enhanced bioretention option is not available"). Standard earns
+# Rv = 0.6 x Sv. Each planter CDA tags its impervious row with HSG D so the
+# BMP Ksat lookup (col AB) sees the soil.
 
 PROJECT = {
     "Name":            "Minnesota Ave Great Street Test Case",
@@ -114,7 +123,7 @@ BIO_GEOM = {"top_elev": 100.0, "sidewalk_elev": 101.25, "curb_cut_elev": 101.0}
 
 BMPS = [
     # SDA-2 — Bio opp 210, PP opp 150
-    (2, "BMP-02-A", "Bioretention", "Enhanced", 210, {},
+    (2, "BMP-02-A", "Bioretention", "Standard", 210, {},
      BIO_GEOM),
     (2, "BMP-02-B", "Permeable Pavement", "Enhanced", 150, {}, {}),
     # SDA-3 — PP opp 1290
@@ -135,15 +144,15 @@ BMPS = [
       "head_15yr": 0.25, "h_cd": 0.5, "x_cd": 25}),
     (5, "BMP-05-T", "Planted Trees", "—", 0, {"plt_lg": 8, "pres_lg": 2}, {}),
     # SDA-6 — Bio opp 225, 2 planted large
-    (6, "BMP-06-A", "Bioretention", "Enhanced", 225, {},
+    (6, "BMP-06-A", "Bioretention", "Standard", 225, {},
      BIO_GEOM),
     (6, "BMP-06-T", "Planted Trees", "—", 0, {"plt_lg": 2}, {}),
     # SDA-7 — Bio opp 220, 1 planted large
-    (7, "BMP-07-A", "Bioretention", "Enhanced", 220, {},
+    (7, "BMP-07-A", "Bioretention", "Standard", 220, {},
      BIO_GEOM),
     (7, "BMP-07-T", "Planted Trees", "—", 0, {"plt_lg": 1}, {}),
     # SDA-8 — Bio opp 1000, 3 planted large
-    (8, "BMP-08-A", "Bioretention", "Enhanced", 1000, {},
+    (8, "BMP-08-A", "Bioretention", "Standard", 1000, {},
      BIO_GEOM),
     (8, "BMP-08-T", "Planted Trees", "—", 0, {"plt_lg": 3}, {}),
     # SDA-9 — 3 planted large (trees only)
@@ -178,6 +187,11 @@ BIO_D_MEDIA  = 2.0     # ft
 BIO_D_GRAVEL = 1.0     # ft (DOEE minimum gravel depth)
 BIO_D_POND   = 0.5     # ft
 PP_D_RESERVOIR = 1.0   # ft
+# Standard underdrain: 4-in perforated pipe (Guidebook Sec. 3.6.4: 4- or
+# 6-in) on a 2-in stone bed, 6 in of stone above the pipe. Template col Y
+# (stone below the pipe) = U - X - W/12 = 1.0 - 0.5 - 4/12 = 0.167 ft.
+BIO_UD_SIZE_IN   = 4      # W — underdrain diameter (in)
+BIO_UD_HEADSPACE = 0.5    # X — stone above the pipe (ft)
 
 
 # ---------------------------------------------------------------------------
@@ -290,16 +304,22 @@ def _existing_covers() -> dict[str, list[tuple[str, str | None, int]]]:
 def _fill_cda_impl(ws, existing: bool) -> None:
     row = 4
     pre = _existing_covers() if existing else {}
-    for sda_num, bmp_name, *_rest in BMPS:
+    for sda_num, bmp_name, bmp_type, *_rest in BMPS:
         if bmp_name not in CDAS:
             continue
         cda_id, covers = CDAS[bmp_name]
+        # Bioretention CDAs tag the underlying soil (the SDA's HSG) on their
+        # impervious rows, Existing and Proposed alike, for the BMP Ksat
+        # lookup. PP CDAs stay untagged (PP Ksat 0, see the header note).
+        soil = next(h for n, *_x, h in SDAS if n == sda_num)
+        tag = soil if bmp_type == "Bioretention" else None
         if existing:
             # Pre-development: the BMP footprint was part of the SDA's
             # pre-development cover (mostly impervious street).
-            rows = pre[cda_id]
+            rows = [(lu, tag if lu == "Impervious Vehicular" else h, a)
+                    for lu, h, a in pre[cda_id]]
         else:
-            rows = [(lu, None, a) for lu, a in covers]
+            rows = [(lu, tag if lu != "BMP" else None, a) for lu, a in covers]
         for land_use, hsg, area in rows:
             ws.cell(row=row, column=1).value = cda_id
             ws.cell(row=row, column=2).value = f"SDA-{sda_num}"
@@ -340,6 +360,7 @@ def _fill_bmp(ws) -> None:
         T  Bio d_choker
         U  Bio d_gravel
         V  Bio Underdrain Y/N
+        W  Bio UD size (in), X UD headspace (ft)
         AA Bio d_pond
         AB Bio Ksat (auto-formula — don't overwrite)
         AH-AM # Planted/Preserved trees (6 cols)
@@ -380,9 +401,11 @@ def _fill_bmp(ws) -> None:
             ws.cell(row=row, column=18).value = BIO_D_MEDIA    # R — d_media
             ws.cell(row=row, column=20).value = 0.25           # T — d_choker
             ws.cell(row=row, column=21).value = BIO_D_GRAVEL   # U — d_gravel
-            ws.cell(row=row, column=22).value = "N"            # V — Underdrain
+            ws.cell(row=row, column=22).value = "Y"            # V — Underdrain (Standard)
+            ws.cell(row=row, column=23).value = BIO_UD_SIZE_IN    # W — UD size (in)
+            ws.cell(row=row, column=24).value = BIO_UD_HEADSPACE  # X — UD headspace (ft)
             ws.cell(row=row, column=27).value = BIO_D_POND     # AA — d_pond
-            # AB (Ksat): auto-formula, do not overwrite.
+            # AB (Ksat): auto-formula, do not overwrite (0 for Standard).
         elif bmp_type == "Dry Swale":
             ws.cell(row=row, column=14).value = surface_sf     # N — SA_top = L(w + 2 z d)
             ws.cell(row=row, column=15).value = geom["sa_bot"] # O — SA_bot = L x w

@@ -250,20 +250,21 @@ test('Excel parity: TwoMethods per-BMP Sv and Rv applied', async () => {
 
 test('Excel parity: MinnesotaAve per-BMP Rv applied (col AS) and per-SDA totals', async () => {
   const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
+  // The four planters are Standard bioretention (HSG D), Rv = 0.6·Sv.
   const expected = [
-    ['BMP-02-A', 328.125], ['BMP-02-B', 60], ['BMP-03-A', 516], ['BMP-04-A', 372],
-    // BMP-05-A / BMP-08-A are capped at the Rv-weighted Max BMP Credit
-    // (was CDA area × 1.7/12 = 529.8333 / 1513.7083).
+    ['BMP-02-A', 196.875], ['BMP-02-B', 60], ['BMP-03-A', 516], ['BMP-04-A', 372],
+    // BMP-05-A is capped at the Rv-weighted Max BMP Credit
+    // (was CDA area × 1.7/12 = 529.8333).
     ['BMP-04-T', 20], ['BMP-05-A', 503.3417], ['BMP-05-S', 115.005], ['BMP-05-T', 120],
-    ['BMP-06-A', 351.5625], ['BMP-06-T', 20], ['BMP-07-A', 343.75], ['BMP-07-T', 10],
-    ['BMP-08-A', 1438.0229], ['BMP-08-T', 30], ['BMP-09-T', 30], ['BMP-10-T', 20],
+    ['BMP-06-A', 210.9375], ['BMP-06-T', 20], ['BMP-07-A', 206.25], ['BMP-07-T', 10],
+    ['BMP-08-A', 937.5], ['BMP-08-T', 30], ['BMP-09-T', 30], ['BMP-10-T', 20],
   ];
   const per = rvProvidedPerBmp(d.bmps, d.cdas, d.params);
   assert.deepEqual(per.map(b => b.name), expected.map(e => e[0]), 'sheet order');
   per.forEach((b, i) => approx(b.rvCf, expected[i][1]));
   const sda = rvProvidedPerSda(d.bmps, d.cdas, d.params);
-  const expSda = { 'SDA-2': 388.125, 'SDA-3': 516, 'SDA-4': 392, 'SDA-5': 738.3467,
-    'SDA-6': 371.5625, 'SDA-7': 353.75, 'SDA-8': 1468.0229, 'SDA-9': 30, 'SDA-10': 20 };
+  const expSda = { 'SDA-2': 256.875, 'SDA-3': 516, 'SDA-4': 392, 'SDA-5': 738.3467,
+    'SDA-6': 230.9375, 'SDA-7': 216.25, 'SDA-8': 967.5, 'SDA-9': 30, 'SDA-10': 20 };
   assert.deepEqual(Object.keys(sda).sort(), Object.keys(expSda).sort());
   for (const [k, v] of Object.entries(expSda)) approx(sda[k], v);
 });
@@ -286,7 +287,7 @@ test('Excel parity: Trail per-BMP Max BMP Credit (col AR) and Rv applied (col AS
 // "The surface area of a BMP shall be calculated as part of the impervious
 // cover"). MinnesotaAve: (65816 + 1905)·0.95 + 4478·0.25 = 65454.45 → ×1.2/12.
 for (const [name, req, prov, status] of [
-  ['SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx', 6545.445, 4277.807, '✗ FAIL'],
+  ['SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx', 6545.445, 3367.90917, '✗ FAIL'],
   ['SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx',        26025.795, 26973.436, '✓ PASS'],
   ['SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx',   1615, 1281.09517, '✗ FAIL'],
 ]) {

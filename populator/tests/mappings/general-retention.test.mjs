@@ -87,8 +87,9 @@ test('BMP-02-A name is written to E7', () => {
   assert.equal(readCell(populated, '2. BMP Data', 'E7'), 'BMP-02-A');
 });
 
-test('BMP-02-A BMP Group is "Bioretention - Enhanced" in F7', () => {
-  assert.equal(readCell(populated, '2. BMP Data', 'F7'), 'Bioretention - Enhanced');
+test('BMP-02-A BMP Group is "Bioretention - Standard" in F7', () => {
+  // HSG D (Ksat 0.06 < 0.1 ft/d): the planters are the Standard design.
+  assert.equal(readCell(populated, '2. BMP Data', 'F7'), 'Bioretention - Standard');
 });
 
 test('BMP-02-A Sv ≈ 328.125 CF in S7', () => {

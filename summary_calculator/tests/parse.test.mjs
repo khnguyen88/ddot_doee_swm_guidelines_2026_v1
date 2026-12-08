@@ -60,7 +60,7 @@ test('parse: CDA rows have pre/post land-cover fields', () => {
   const first = cdas[0];
   assert.ok(first.cdaId, 'cdaId required');
   assert.ok(first.sdaId, 'sdaId required');
-  // Sample doesn't set HSG on CDA rows — field may be null; just assert all numeric fields are numbers.
+  // Only the bioretention CDAs tag an HSG (D) — field may be null; just assert all numeric fields are numbers.
   assert.equal(typeof first.preIn,  'number');
   assert.equal(typeof first.preOut, 'number');
   assert.equal(typeof first.postIn, 'number');
@@ -83,10 +83,12 @@ test('parse: BMP rows (bio + pp + trees)', () => {
   const { bmps } = parseWorkbook(wb);
   const byName = Object.fromEntries(bmps.map(b => [b.name, b]));
 
-  // Bioretention
+  // Bioretention — Standard with underdrain (HSG D, Ksat 0.06 < 0.1 ft/d
+  // rules out Enhanced per the official 72-hour check).
   const bio = byName['BMP-02-A'];
   assert.equal(bio.type, 'Bioretention');
-  assert.equal(bio.subType, 'Enhanced');
+  assert.equal(bio.subType, 'Standard');
+  assert.equal(bio.bio.underdrain, 'Y');
   assert.equal(bio.bio.saBot, 210);
   assert.equal(bio.bio.dMedia, 2.0);
 
@@ -255,8 +257,9 @@ test('parse (81-col): TwoMethods bioretention reads by header label', async () =
   assert.equal(b.bio.dChoker, 0.25);
   assert.equal(b.bio.dGravel, 1);
   assert.equal(b.bio.dPond, 0.5);
-  assert.equal(b.bio.underdrain, 'N');
-  assert.equal(b.bio.dSump, 1, 'no underdrain: sump depth = full gravel depth');
+  // Enhanced w/ Underdrain on HSG C: 4-in pipe, 0.25 ft stone above it.
+  assert.equal(b.bio.underdrain, 'Y');
+  assert.equal(b.bio.dSump, 1 - 0.25 - 4 / 12, 'sump = gravel - headspace - pipe (template col Y)');
   assert.equal(b.bio.topElev, 100);
   assert.equal(b.bio.head15, 0.25);
   assert.equal(b.bio.sidewalkElev, 101.25);

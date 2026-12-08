@@ -124,8 +124,9 @@ test('MinnesotaAve (no trains, tree rows inserted): X blank, official T = templa
   const { pop } = await populate('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
   const o = officialRows(pop);
   assert.ok(Object.values(o).every(x => x.X == null));
-  // Template col AS (real-Excel recalculated): structural rows.
-  const templateAS = { 'BMP-02-A': 328.125, 'BMP-03-A': 516, 'BMP-06-A': 351.5625, 'BMP-08-A': 1438.0229 };
+  // Template col AS: structural rows. The planters are Standard bioretention
+  // (HSG D), so AS = 0.6·Sv: 0.6·328.125, 0.6·351.5625, 0.6·1562.5.
+  const templateAS = { 'BMP-02-A': 196.875, 'BMP-03-A': 516, 'BMP-06-A': 210.9375, 'BMP-08-A': 937.5 };
   for (const [name, as] of Object.entries(templateAS)) approx(o[name].T, as);
 });
 

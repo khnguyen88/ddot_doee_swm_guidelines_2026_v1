@@ -21,7 +21,7 @@ const bytes = new Uint8Array(await readFile(SAMPLE));
 const load = () => XLSX.read(bytes, { type: 'array', sheetStubs: true });
 const put = (wb, sheet, ref, v) => { wb.Sheets[sheet][ref] = { t: 's', v }; };
 
-// TwoMethods rows: BMP 6 = BMP-01-BIO-A (Bioretention / Enhanced, CDA-1),
+// TwoMethods rows: BMP 6 = BMP-01-BIO-A (Bioretention / Enhanced w/ Underdrain, CDA-1),
 // BMP 9 = BMP-04-SW-ACT (Dry Swale / —, CDA-4, method Actual).
 function canonical() {
   const wb = load();
@@ -34,7 +34,7 @@ function canonical() {
 function variant() {
   const wb = canonical();
   put(wb, 'BMP', 'D6', 'BIORETENTION');
-  put(wb, 'BMP', 'E6', 'enhanced');
+  put(wb, 'BMP', 'E6', 'enhanced w/ underdrain');
   put(wb, 'BMP', 'V6', 'y');
   put(wb, 'BMP', 'C6', 'cda-1');
   put(wb, 'BMP', 'B6', 'sda-1');
@@ -55,7 +55,7 @@ test('case-insensitive: enum spellings canonicalize to the dropdown value', () =
   const p = parseWorkbook(variant());
   const bio = p.bmps.find(b => b.name === 'BMP-01-BIO-A');
   assert.equal(bio.type, 'Bioretention');
-  assert.equal(bio.subType, 'Enhanced');
+  assert.equal(bio.subType, 'Enhanced w/ Underdrain');
   assert.equal(bio.bio.underdrain, 'Y');
   assert.equal(bio.bio.dSump, 1 - 0.25 - 4 / 12, 'underdrain "y" drives the template col Y sump depth');
   const sw = p.bmps.find(b => b.name === 'BMP-04-SW-ACT');
