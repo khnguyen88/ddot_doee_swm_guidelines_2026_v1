@@ -748,7 +748,8 @@ function parseParams(sheet) {
  * }}
  * @throws if a required sheet is missing, if a legacy-schema workbook is detected,
  *         or if PROJECT!B9/B10 (Retention/EISA rainfall) are empty.
- */function parseWorkbook(wb) {
+ */
+function parseWorkbook(wb) {
   rejectLegacySchema(wb);
   for (const name of REQUIRED_SHEETS) requireSheet(wb, name);
 
@@ -1444,6 +1445,7 @@ const target_0 = (() => {
 //     blank computes with formulas we must preserve.
 //
 // Signature sheets picked to detect template drift.
+
 return {
   id: 'general-retention',
   filename: 'General Retention Compliance Calculator.xlsx',
@@ -2032,6 +2034,7 @@ const target_2 = (() => {
 // tabs. staticCells array is therefore empty.
 //
 // Signature sheets pick up likely template drift indicators.
+
 return {
   id: 'swdb-prow',
   filename: 'SWDB Template for PROW Information.xlsx',
@@ -2372,6 +2375,7 @@ const target_3 = (() => {
 //     "Enhanced"            → "Enhanced"
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
+
 return {
   id: 'swmp-bmp-calc',
   filename: 'SWMP-BMP Calc Spreadsheet.xlsm',
