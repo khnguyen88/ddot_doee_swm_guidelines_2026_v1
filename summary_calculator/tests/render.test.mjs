@@ -885,3 +885,36 @@ test('Executive Summary lists BMP warnings when given', () => {
     { pre: {}, post: {}, impPctPre: 0, impPctPost: 0 }, [], null, null, 'No');
   assert.ok(!none.includes('BMP WARNINGS'));
 });
+
+test('renderBmpSheets: Bio Enhanced page shows the official 72-hour check (C68–C73)', () => {
+  const mk = (ksat) => [{
+    name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
+    bio: { saTop: 100, saBot: 100, dTopsoil: 0, dMedia: 2, dChoker: 0, dGravel: 1,
+           underdrain: 'N', dSump: 1, dPond: 0.5, ksat },
+  }];
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 2000 }];
+  const params = { bmpDesign: { 'Bioretention / Enhanced': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1.0 } }, treeCredits: {} };
+  // Sv = 100·(2·0.25 + 1·0.4) + 100·0.5 = 140 cf; Sv_infiltrate = 100·Ksat·3.
+  const pass = renderBmpSheets(sampleProject, mk(1), cdas, params)[0];
+  assert.ok(pass.includes('72-HOUR'));
+  assert.ok(pass.includes('Drains within 72 hours'));
+  assert.ok(pass.includes('300.00'));
+  const fail = renderBmpSheets(sampleProject, mk(0.2), cdas, params)[0];
+  assert.ok(fail.includes('Exceeds 72 hours'));
+  assert.ok(fail.includes('60.00'));
+});
+
+test('renderBmpSheets: no 72-hour block for Standard bioretention or old layouts', () => {
+  const cdas = [{ cdaId: 'CDA-1', landUse: 'Impervious Vehicular', postIn: 2000 }];
+  const params = { bmpDesign: {
+    'Bioretention / Standard': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 0.6 },
+    'Bioretention / Enhanced': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1.0 } }, treeCredits: {} };
+  const bio = { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5, ksat: 1 };
+  const std = renderBmpSheets(sampleProject, [{ name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-1',
+    type: 'Bioretention', subType: 'Standard', bio: { ...bio, underdrain: 'N' } }], cdas, params)[0];
+  assert.ok(!std.includes('72-HOUR'));
+  // Old 57/66-col layouts have no Underdrain / Ksat columns (no `underdrain` key).
+  const old = renderBmpSheets(sampleProject, [{ name: 'B-2', sdaId: 'SDA-1', cdaId: 'CDA-1',
+    type: 'Bioretention', subType: 'Enhanced', bio }], cdas, params)[0];
+  assert.ok(!old.includes('72-HOUR'));
+});

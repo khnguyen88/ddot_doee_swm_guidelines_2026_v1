@@ -16,6 +16,7 @@ export const fmtN = (n, places = 0) => {
 import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE,
+  bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT,
 } from './calc.mjs';
 import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING } from './aggregate.mjs';
 
@@ -420,6 +421,29 @@ function _renderBio(project, bmp, cda, params, link = null) {
       _scLine(`Freeboard = ${_scF(minC)} − ${_scF(dws)} = ${_scF(fb)} ft (${(fb * 12).toFixed(1)}″) ${passFb ? '✓' : '✗'}`, true));
   })();
 
+  // Official '3.6 Bioretention' C68–C73 (template BMP col AV). Old 57/66-col
+  // layouts have no Underdrain / Ksat columns, so no `underdrain` key.
+  let infBlock = '';
+  if ('underdrain' in bmp.bio) {
+    const ksat = typeof bmp.bio.ksat === 'number' ? bmp.bio.ksat : defaultKsat({
+      bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
+      cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
+    });
+    const inf = bioInfiltrationCheck({ subType: bmp.subType, saTop: bmp.bio.saTop,
+      saBot: bmp.bio.saBot, ksat, sv: svTrace.value, dSump: bmp.bio.dSump });
+    if (inf.applies) {
+      const bot = bmp.bio.saBot ?? bmp.bio.saTop;
+      infBlock = renderBlock(`72-HOUR DRAWDOWN (official '3.6 Bioretention' C68–C73)`,
+        _scLine(`Ksat = ${ksat} ft/d (must exceed ${BIO_MIN_KSAT} ft/d) ${inf.ksatOk ? '✓' : '✗'}`) +
+        (inf.dSumpMax != null
+          ? _scLine(`d_sump,max = Ksat × t_d / η_r = ${ksat} × ${BIO_TD_DAYS} / ${BIO_SUMP_NR} = ${_scF(inf.dSumpMax, 3)} ft`) +
+            _scLine(`d_sump = ${_scF(bmp.bio.dSump, 3)} ft ${inf.drains ? '≤' : '>'} ${_scF(inf.dSumpMax, 3)} ft`)
+          : _scLine(`Sv_infiltrate = SA_bot × Ksat × t_d = ${bot} × ${ksat} × ${BIO_TD_DAYS} = ${_scF(inf.svInfiltrate)} cf`) +
+            _scLine(`Sv = ${_scF(svTrace.value)} cf ${inf.drains ? '≤' : '>'} Sv_infiltrate ${_scF(inf.svInfiltrate)} cf`)) +
+        _scLine(`${inf.status} ${inf.drains ? '✓' : '✗'}`, true));
+    }
+  }
+
   return renderSheetShell({
     title: `${bmp.name} — ${bmp.type} (${bmp.subType})`,
     sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
@@ -427,6 +451,7 @@ function _renderBio(project, bmp, cda, params, link = null) {
       renderBlock('INPUTS', inputsHtml) +
       renderBlock('STORAGE VOLUME BREAKDOWN', svBreakdown) +
       _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link) +
+      infBlock +
       freeboardBlock,
     footer: BIO_FOOTER,
   });
