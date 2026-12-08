@@ -114,7 +114,7 @@ export function buildEduFixture() {
 
   // ── CDA rows ───────────────────────────────────────────────────────
   // CDA-1 nested under SDA-1. 6 000 sf of impervious flows to one
-  // bioretention BMP. Max credit = 6000 × 1.7 / 12 = 850 cf.
+  // bioretention BMP. Max credit = 1.7 / 12 × 0.95 × (4000 + 2000) = 807.5 cf.
   const cdaExisting = [
     { cdaId: 'CDA-1', sdaId: 'SDA-1', landUse: 'Impervious Vehicular',   hsg: 'B', areaIn: 6000, areaOut: 0 },
   ];
@@ -127,7 +127,7 @@ export function buildEduFixture() {
   // One Bioretention (Enhanced) with round geometry.
   //   Sv = saBot·(d_media·n_media + d_gravel·n_gravel) + saBot·d_pond
   //      = 400·(2·0.25 + 1·0.40) + 400·0.5 = 400·0.9 + 200 = 560 cf
-  //   Rv = Sv × 1.0 = 560 cf   (bounded by CDA max credit of 850 → 560)
+  //   Rv = Sv × 1.0 = 560 cf   (bounded by CDA max credit of 807.5 → 560)
   const bmps = [
     {
       name: 'BMP-1',

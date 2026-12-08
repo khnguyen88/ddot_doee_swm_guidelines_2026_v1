@@ -12,7 +12,7 @@ import {
   tcSheetFlow, tcShallowFlow, tcChannelFlow,
   SQFT_PER_ACRE,
 } from './calc.mjs';
-import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs } from './aggregate.mjs';
+import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse } from './aggregate.mjs';
 import { tr16LookupQ, TR16_CN_LIST } from './tr16-exhibit.mjs';
 
 const esc = (s) => String(s)
@@ -203,17 +203,17 @@ export function renderSdaCdaExplainedPage(project) {
   );
   const why = renderWhy(`
     <p><b>SDA</b> is a subdivision of the project site. 21 DCMR §599 requires the SWRv target be met <i>within each SDA</i>, not just site-wide. If one SDA passes and another fails, the project fails — you can't average across SDAs.</p>
-    <p><b>CDA</b> is the catchment that drains to a specific BMP (which may lie inside one SDA but collect runoff from multiple sub-areas). CDA defines the <b>maximum retention credit</b> any one BMP can earn: Max Credit = CDA area × 1.7″ / 12. This cap prevents an over-sized BMP from inflating its credit beyond the runoff it could physically receive.</p>
+    <p><b>CDA</b> is the catchment that drains to a specific BMP (which may lie inside one SDA but collect runoff from multiple sub-areas). CDA defines the <b>maximum retention credit</b> any one BMP can earn: the runoff its CDA sheds in the 1.7″ storm, Max Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP)). Natural cover sheds nothing and compacted cover a quarter of the rain, so only the runoff-producing part of the CDA counts. This cap prevents an over-sized BMP from inflating its credit beyond the runoff it could physically receive. Tree credits are not capped. The formula is the official DOEE General Retention Compliance Calculator's (Sheet 2, "Maximum Retention Volume Received by BMP"), which is the authoritative compliance source.</p>
   `);
   const formula = renderFormula(`
     <div class="cs-formula-line">SWRv_SDA = P × Σ(A_i · Rv_i) / 12   <i>— must be met within each SDA</i></div>
-    <div class="cs-formula-line">Max BMP Credit = CDA_area × 1.7″ / 12   <i>— cap on any one BMP's Rv</i></div>
+    <div class="cs-formula-line">Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))   <i>— cap on any one BMP's structural Rv</i></div>
   `);
   const matrix = renderDataTable(
     ['Concept', 'Granularity', 'Role'],
     [
       ['SDA (Site Drainage Area)',       'Sub-division of the project site', 'Compliance unit — SWRv target per SDA'],
-      ['CDA (Contributing Drainage Area)', 'Catchment of one BMP',           'Cap on Rv credit (1.7″ equivalent)'],
+      ['CDA (Contributing Drainage Area)', 'Catchment of one BMP',           'Cap on Rv credit (1.7″ runoff from its land cover)'],
       ['LOD (Limit of Disturbance)',     'Project construction boundary',    'Scopes which land-cover rows count'],
     ],
   );
@@ -232,7 +232,7 @@ export function renderAreaSummaryEduPage(project, areaSummary) {
   );
   const why = renderWhy(`
     <p>21 DCMR §599 requires the SWRv target be met <b>within each SDA independently</b> — a project cannot average compliance across SDAs. Area_Summary is the audit trail: if existing and proposed areas don't tie out per SDA, the SWRv numbers don't match the LOD and the submission bounces at DOEE intake.</p>
-    <p>The <b>Post BMP</b> column captures a subtlety of the DOEE schema: BMPs occupy land, so their footprint lives on the proposed condition as its own land-use row (Rv = 0). The pre/post area totals should tie out within ±1 sf rounding; the <i>Match?</i> column flags any row that drifts.</p>
+    <p>The <b>Post BMP</b> column captures a subtlety of the DOEE schema: BMPs occupy land, so their footprint lives on the proposed condition as its own land-use row (Rv = 0.95 in PARAMS, like impervious cover, so the footprint counts toward both SWRv and the Max BMP Credit). The pre/post area totals should tie out within ±1 sf rounding; the <i>Match?</i> column flags any row that drifts.</p>
   `);
   const formula = renderFormula(`
     <div class="cs-formula-line">A_pre(sda)  = Σ A_pre_i    <i>— summed over land-use rows i inside the SDA</i></div>
@@ -255,11 +255,11 @@ export function renderAreaSummaryEduPage(project, areaSummary) {
     fmtN(r.preTotal), fmtN(r.postTotal), fmtN(r.maxBmpCredit, 0),
     r.areaMatch === 'OK' ? '✓ OK' : r.areaMatch === 'MISMATCH' ? '⚠ MISMATCH' : '—',
   ]);
-  const cdaHeaders = ['CDA', 'SDA', 'Pre (sf)', 'Post (sf)', 'Max BMP Credit (cf)', 'Match?'];
+  const cdaHeaders = ['CDA', 'SDA', 'Pre (sf)', 'Post (sf)', 'Max BMP Credit (cf) — 1.7″ runoff', 'Match?'];
   const worked = renderWorked(
     renderBlock('PER-SDA — Pre vs Post reconciliation + SWRv required',
       rows.length ? renderDataTable(headers, rows) : '<p>No SDA rows in this project.</p>') +
-    renderBlock('PER-CDA — Max BMP Credit (DOEE 1.7″ cap)',
+    renderBlock('PER-CDA — Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))',
       cdaRows.length ? renderDataTable(cdaHeaders, cdaRows) : '<p>No CDA rows in this project.</p>'),
   );
   const body = overview + why + formula + worked;
@@ -368,7 +368,7 @@ export function renderBmpCatalogPage(project, bmps) {
     'Every BMP in the project is sized against its own physical model and capped by its CDA\'s maximum credit. This page lists what\'s in the project and where to find the sizing method.',
   );
   const why = renderWhy(`
-    <p>Each BMP earns a retention volume Rv (cf) that counts toward the SWRv target of its SDA. The DOEE Guidebook chapters §3.1–§3.14 define the sizing math for each type. The Rv credit is capped at the CDA area × 1.7″ / 12 — a BMP cannot earn more credit than its catchment could physically deliver.</p>
+    <p>Each BMP earns a retention volume Rv (cf) that counts toward the SWRv target of its SDA. The DOEE Guidebook chapters §3.1–§3.14 define the sizing math for each type. The structural Rv credit is capped at the 1.7″ runoff from the CDA, 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP)) — a BMP cannot earn more credit than its catchment could physically deliver. Tree credits are added after the cap.</p>
   `);
   const seen = new Map();
   for (const b of bmps) {
@@ -395,12 +395,14 @@ export function renderBmpCatalogPage(project, bmps) {
   });
 }
 
-// CDA total post area (Area_Summary col D) — every CDA row with this id.
-// `rows` feeds the default-Ksat HSG lookup.
+// CDA total post area (Area_Summary col D) and land cover by land use (the
+// Max BMP Credit input) — every CDA row with this id. `rows` feeds the
+// default-Ksat HSG lookup.
 function _cdaFor(bmp, cdas) {
   const rows = (cdas || []).filter(c => c.cdaId === bmp.cdaId);
   if (!bmp.cdaId || !rows.length) return null;
-  return { cdaId: bmp.cdaId, postIn: rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0), rows };
+  return { cdaId: bmp.cdaId, postIn: rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0),
+           cover: cdaCoverByLandUse(cdas, bmp.cdaId), rows };
 }
 
 // Plain-number formatter for substituted arithmetic (no thousands separator).
@@ -425,7 +427,9 @@ function _eduNoParamsBlock(bmp, cdas, params) {
 }
 
 // Rv applied steps shared by PP / Bio / Swale pages (template cols AN..AS):
-// structural Rv + tree credit on the same row, capped at CDA total post area × 1.7″/12.
+// structural Rv capped at the CDA Max BMP Credit = 1.7″ runoff from the CDA
+// land cover (official '2. BMP Data' col P), then the tree credit on the
+// same row added uncapped (official col T).
 function _eduRvSteps(bmp, structuralRv, cda, params, structuralLabel) {
   const steps = [];
   const treeRv = bmp.trees ? treeRetentionCredit(bmp.trees, params.treeCredits || {}).value : 0;
@@ -435,13 +439,21 @@ function _eduRvSteps(bmp, structuralRv, cda, params, structuralLabel) {
       formula: `${structuralLabel} + Σ tree count × credit`,
       substitution: `${_eduF(structuralRv)} + ${_eduF(treeRv)}`, result: `${_eduF(rvUncapped)} cf` });
   }
-  const cap = cda && cda.postIn > 0 ? maxBmpCredit(cda.postIn).value : null;
+  const capTrace = cda ? maxBmpCredit(cda.cover, params.rv) : null;
+  const cap = capTrace ? capTrace.value : null;
+  if (capTrace) {
+    steps.push({ label: `${bmp.name} — Max BMP Credit (CDA ${cda.cdaId})`,
+      formula: '1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))',
+      substitution: capTrace.steps[0].sub, result: `${_eduF(cap)} cf` });
+  }
+  const applied = (cap != null ? Math.min(structuralRv, cap) : structuralRv) + treeRv;
+  const treeSub = treeRv > 0 ? ` + ${_eduF(treeRv)}` : '';
   steps.push({ label: `${bmp.name} — Rv_applied`,
-    formula: 'min(Rv uncapped, CDA total post area × 1.7″ / 12)',
+    formula: treeRv > 0 ? 'min(structural Rv, Max BMP Credit) + tree credit' : 'min(Rv, Max BMP Credit)',
     substitution: cap != null
-      ? `min(${_eduF(rvUncapped)}, ${fmtN(cda.postIn)} × 1.7 / 12 = ${_eduF(cap)})`
-      : `${_eduF(rvUncapped)} (no CDA cap)`,
-    result: `${_eduF(cap != null ? Math.min(rvUncapped, cap) : rvUncapped)} cf` });
+      ? `min(${_eduF(structuralRv)}, ${_eduF(cap)})${treeSub}`
+      : `${_eduF(structuralRv)}${treeSub} (no CDA cap)`,
+    result: `${_eduF(applied)} cf` });
   return steps;
 }
 
@@ -458,7 +470,7 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
     <div class="cs-formula-line">Drawdown t_d = d_p × η_r / Ksat ≤ 2 d   <i>[DOEE Eq. 3.3; d_sump in place of d_p for Underdrained Enhanced]</i></div>
     <div class="cs-formula-line">Rv = Sv × retention_multiplier</div>
     <div class="cs-formula-line">Rv = A_p × (d_sump × η_r + Ksat × t_f) + 5 × A_p / 100   <i>[Underdrained Enhanced]</i></div>
-    <div class="cs-formula-line">Rv_applied = min(Rv + tree credit, CDA total area × 1.7″ / 12)</div>
+    <div class="cs-formula-line">Rv_applied = min(Rv, Max BMP Credit) + tree credit   <i>[Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))]</i></div>
   `);
   const traces = ppBmps.map(bmp => {
     if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params);
@@ -536,7 +548,7 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
     <div class="cs-formula-line">Sv = SA_bot·((d_mulch + d_media)·η_media + (d_choker + d_gravel)·η_gravel) + SA_avg·d_pond   <i>[DOEE Eq. 3.5]</i></div>
     <div class="cs-formula-line">SA_avg = (SA_top + SA_bot) / 2   <i>[SA_bot blank → SA_top]</i></div>
     <div class="cs-formula-line">Rv = Sv × retention_multiplier</div>
-    <div class="cs-formula-line">Rv_applied = min(Rv + tree credit, CDA total area × 1.7″ / 12)</div>
+    <div class="cs-formula-line">Rv_applied = min(Rv, Max BMP Credit) + tree credit   <i>[Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))]</i></div>
   `);
   const traces = bioBmps.map(bmp => {
     if (bmpParamWarning(bmp, params)) return _eduNoParamsBlock(bmp, cdas, params);
@@ -738,7 +750,7 @@ export function renderRvProvidedPage(project, bmps, cdas, params) {
     'Rv provided per SDA sums every BMP\'s applied Rv (after CDA cap) grouped by the SDA the BMP serves. This is the number compared against SWRv required for per-SDA compliance.',
   );
   const why = renderWhy(`
-    <p>Each BMP's Rv_applied is already capped at its CDA's maximum credit (1.7″ equivalent). The sum per SDA is then compared directly against the SWRv target for that SDA. If Σ Rv_applied ≥ SWRv_required, the SDA passes.</p>
+    <p>Each BMP's structural Rv is already capped at its CDA's maximum credit (the 1.7″ runoff from the CDA land cover); tree credits are added uncapped. The sum per SDA is then compared directly against the SWRv target for that SDA. If Σ Rv_applied ≥ SWRv_required, the SDA passes.</p>
   `);
   const rvPerSda = rvProvidedPerSda(bmps, cdas, params);
   const perBmp = rvProvidedPerBmp(bmps, cdas, params).filter(b => b.rvCf > 0);
@@ -1247,7 +1259,7 @@ export function renderGlossaryPage() {
   const terms = [
     ['95th percentile storm', 'The 24-hour rainfall depth greater than or equal to 95% of all storm events in a long-term record (excluding events < 0.1″). For DC, 1.7″ (EISA §438 Technical Guidance Table 1).'],
     ['BMP',  'Best Management Practice. A physical device or practice that reduces stormwater runoff volume, pollutant load, or peak flow (e.g., bioretention, permeable pavement, tree planting).'],
-    ['CDA',  'Contributing Drainage Area — the catchment that drains to a specific BMP. Caps the BMP\'s maximum retention credit at 1.7″ × CDA area / 12.'],
+    ['CDA',  'Contributing Drainage Area — the catchment that drains to a specific BMP. Caps the BMP\'s structural retention credit at the 1.7″ runoff from its land cover: 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP)). Tree credits are not capped.'],
     ['CN',   'Curve Number — SCS/TR-55 empirical parameter representing soil wetness + cover; integer 1–100.'],
     ['DOEE', 'DC Department of Energy & Environment — administers 21 DCMR Chapter 5 (local stormwater regulations).'],
     ['DDOT', 'DC Department of Transportation — administers Green Infrastructure Standards 2014 for the public right-of-way.'],

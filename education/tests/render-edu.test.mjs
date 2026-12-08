@@ -685,3 +685,29 @@ test('renderDrySwaleSizingPage: Actual note says the wedge assumes a rectangular
       length: 100, bottomWidth: 4, invUs: 100, invDs: 98, checkDamHeight: 1, checkDamSpacing: 50 } }], [], params);
   assert.ok(html.includes('The wedge assumes a rectangular channel of bottom width w_s (side slopes ignored), so it is conservative relative to the trapezoidal section.'));
 });
+
+// ── Max BMP Credit = official '2. BMP Data' col P; trees outside the cap ──
+
+test('renderSdaCdaExplainedPage: Max Credit is 1.7″ runoff weighted by land-cover Rv', () => {
+  const html = renderSdaCdaExplainedPage(sampleProject);
+  assert.ok(html.includes('0.25 × compacted'), 'compacted weighted 0.25');
+  assert.ok(html.includes('0.95 × (impervious + BMP)'), 'impervious + BMP weighted 0.95');
+  assert.ok(!html.includes('CDA_area × 1.7″ / 12'), 'old flat-area formula gone');
+});
+
+test('renderBioSizingPage: caps structural Rv only, then adds the tree credit', () => {
+  const bmps = [{
+    name: 'B-T', sdaId: 'SDA-1', cdaId: 'CDA-9', type: 'Bioretention', subType: 'Enhanced',
+    bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, dPond: 0.5 },
+    trees: { plantedLarge: 2 },
+  }];
+  // Sv = 100·(2·0.4 + 1·0.4) + 100·0.5 = 170; cap = 1.7/12 × (0.95·600 + 0.25·400) = 94.92
+  const cdas = [
+    { cdaId: 'CDA-9', landUse: 'Impervious Non-Vehicular', postIn: 600 },
+    { cdaId: 'CDA-9', landUse: 'Compacted (Open Space)',   postIn: 400 },
+    { cdaId: 'CDA-9', landUse: 'Natural (Woods)',          postIn: 500 },
+  ];
+  const html = renderBioSizingPage(sampleProject, bmps, cdas, bmpParams);
+  assert.ok(html.includes('min(170.00, 94.92) + 60.00'), 'structural capped, tree credit added after');
+  assert.ok(html.includes('154.92 cf'));
+});

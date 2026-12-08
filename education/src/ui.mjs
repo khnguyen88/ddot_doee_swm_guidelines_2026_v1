@@ -187,7 +187,7 @@ function buildAndRender() {
   const areaSummary = areaSummaryRollup(
     sdaExisting || [], sdaProposed || [],
     cdaExisting || [], cdaProposed || [],
-    {},
+    {}, params.rv,
   );
 
   // TC paths with computed Tc (minutes). Used by the TC_PATH pedagogy page.
