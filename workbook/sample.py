@@ -258,19 +258,54 @@ def _fill_sda_proposed(ws) -> None:
             row += 1
 
 
+def _existing_covers() -> dict[str, list[tuple[str, str | None, int]]]:
+    """Pre-development makeup of each CDA, {cda_id: [(land_use, hsg, sf)]}.
+
+    The CDA keeps its proposed total (so Area Match holds) but is carved out
+    of its SDA's pre-development cover, impervious first, then compacted,
+    then natural: the SDA's CDAs together never claim more of a land cover
+    than the SDA_Existing row holds."""
+    out = {}
+    for sda_num, _ddot, pre_in, _post_in, _out, hsg in SDAS:
+        left = [["Impervious Vehicular", None, pre_in[0]],
+                ["Compacted (Open Space)", hsg, pre_in[1]],
+                ["Natural (Woods)", hsg, pre_in[2]]]
+        for b in BMPS:
+            if b[0] != sda_num or b[1] not in CDAS:
+                continue
+            cda_id, covers = CDAS[b[1]]
+            need = sum(a for _lu, a in covers)
+            parts = []
+            for cover in left:
+                take = min(need, cover[2])
+                if take:
+                    parts.append((cover[0], cover[1], take))
+                    cover[2] -= take
+                    need -= take
+            assert need == 0, f"{cda_id} does not fit in SDA-{sda_num}"
+            out[cda_id] = parts
+    return out
+
+
 def _fill_cda_impl(ws, existing: bool) -> None:
     row = 4
+    pre = _existing_covers() if existing else {}
     for sda_num, bmp_name, *_rest in BMPS:
         if bmp_name not in CDAS:
             continue
         cda_id, covers = CDAS[bmp_name]
         if existing:
-            # Pre-development: the BMP footprint was impervious street.
-            covers = [("Impervious Vehicular", sum(a for _lu, a in covers))]
-        for land_use, area in covers:
+            # Pre-development: the BMP footprint was part of the SDA's
+            # pre-development cover (mostly impervious street).
+            rows = pre[cda_id]
+        else:
+            rows = [(lu, None, a) for lu, a in covers]
+        for land_use, hsg, area in rows:
             ws.cell(row=row, column=1).value = cda_id
             ws.cell(row=row, column=2).value = f"SDA-{sda_num}"
             ws.cell(row=row, column=3).value = land_use
+            if hsg:
+                ws.cell(row=row, column=4).value = hsg
             ws.cell(row=row, column=5).value = area       # Area Within LOD
             row += 1
 

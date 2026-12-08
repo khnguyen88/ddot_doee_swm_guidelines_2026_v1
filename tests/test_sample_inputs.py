@@ -208,21 +208,22 @@ def _cover_key(land_use, hsg):
     return (land_use, "" if land_use in HSG_FREE else (hsg or ""))
 
 
-def _cover_overlaps(wb):
-    """For each SDA: the CDA_Proposed area per (land use, HSG), summed over
-    the SDA's CDAs, must not exceed the SDA_Proposed area for that cover."""
+def _cover_overlaps(wb, phase):
+    """For each SDA: the CDA_<phase> area per (land use, HSG), summed over
+    the SDA's CDAs, must not exceed the SDA_<phase> area for that cover."""
     sda_area, cda_area = defaultdict(float), defaultdict(float)
-    for sid, _p, lu, h, a in _rows(wb["SDA_Proposed"]):
+    for sid, _p, lu, h, a in _rows(wb[f"SDA_{phase}"]):
         sda_area[(sid,) + _cover_key(lu, h)] += a
-    for _c, sid, lu, h, a in _rows(wb["CDA_Proposed"]):
+    for _c, sid, lu, h, a in _rows(wb[f"CDA_{phase}"]):
         cda_area[(sid,) + _cover_key(lu, h)] += a
     return [f"{k}: CDA {cda_area[k]:,.0f} > SDA {sda_area[k]:,.0f}"
             for k in sorted(cda_area) if cda_area[k] > sda_area[k] + 1]
 
 
+@pytest.mark.parametrize("phase", ["Proposed", "Existing"])
 @pytest.mark.parametrize("fixture", ["minnesota", "trail", "two_methods"])
-def test_cda_land_cover_fits_inside_sda_land_cover(fixture, request):
-    assert _cover_overlaps(request.getfixturevalue(fixture)) == []
+def test_cda_land_cover_fits_inside_sda_land_cover(fixture, phase, request):
+    assert _cover_overlaps(request.getfixturevalue(fixture), phase) == []
 
 
 @pytest.mark.parametrize("fixture", ["minnesota", "trail", "two_methods"])
