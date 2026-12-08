@@ -844,3 +844,44 @@ test('Dry Swale Actual note: wedge assumes a rectangular channel (conservative)'
   const html = renderBmpSheets(sampleProject, bmps, [], params)[0];
   assert.ok(html.includes('The wedge assumes a rectangular channel of bottom width w_s (side slopes ignored), so it is conservative relative to the trapezoidal section.'));
 });
+
+// ─── Treatment trains + one CDA per structural BMP ──────────────────────────
+const _tmAll = (name) => renderBmpSheets(_tm.project,
+  _tm.bmps.filter(b => b.name === name), _tm.cdas, _tm.params, _tm.bmps)[0];
+
+test('TwoMethods DOEE swale page: P, Q from BIO-A, R, Rv applied', () => {
+  const html = _tmAll('BMP-03-SW-DOEE');
+  assert.ok(html.includes('treatment train'), 'train step title');
+  assert.ok(html.includes('BMP-01-BIO-A'), 'lists the upstream BMP');
+  assert.ok(html.includes('189.56'), 'Q');
+  assert.ok(html.includes('269.17'), 'P');
+  assert.ok(html.includes('458.73'), 'R and Rv applied');
+  assert.ok(html.includes("col Q") && html.includes('col R'));
+});
+
+test('TwoMethods bio page: remaining volume → downstream swale', () => {
+  const html = _tmAll('BMP-01-BIO-A');
+  assert.ok(html.includes('189.56'), 'U');
+  assert.ok(html.includes('→ BMP-03-SW-DOEE'));
+  assert.ok(html.includes('col U'));
+});
+
+test('BMP page warns on a shared CDA and on a bad Downstream BMP', () => {
+  const bmps = _tm.bmps.map(b => b.name === 'BMP-02-BIO-B'
+    ? { ...b, cdaId: 'CDA-1', downstream: 'Nope' } : b);
+  const html = renderBmpSheets(_tm.project, bmps.filter(b => b.name === 'BMP-02-BIO-B'),
+    _tm.cdas, _tm.params, bmps)[0];
+  assert.ok(html.includes('⚠ CDA shared with another BMP'));
+  assert.ok(html.includes('⚠ Downstream BMP not found'));
+});
+
+test('Executive Summary lists BMP warnings when given', () => {
+  const html = renderExecutiveSummarySheet({ name: 'X' },
+    { pre: {}, post: {}, impPctPre: 0, impPctPost: 0 }, [], null, null, 'No',
+    ['A: ⚠ CDA shared with another BMP (CDA-1)']);
+  assert.ok(html.includes('BMP WARNINGS'));
+  assert.ok(html.includes('A: ⚠ CDA shared with another BMP (CDA-1)'));
+  const none = renderExecutiveSummarySheet({ name: 'X' },
+    { pre: {}, post: {}, impPctPre: 0, impPctPost: 0 }, [], null, null, 'No');
+  assert.ok(!none.includes('BMP WARNINGS'));
+});

@@ -17,7 +17,7 @@ import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE,
 } from './calc.mjs';
-import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse } from './aggregate.mjs';
+import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING } from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
   const cls = landscape ? 'calc-sheet landscape' : 'calc-sheet';
@@ -233,44 +233,76 @@ function _scRestrictiveHsg(cda) {
     cda.rows.some(r => r.hsg === h && ((r.postIn ?? r.areaIn) || 0) > 0)) || null;
 }
 
-// Rv applied block (template cols AN..AS): structural Rv capped at the CDA
-// Max BMP Credit = 1.7″ runoff from the CDA land cover (official '2. BMP
-// Data' col P), then the tree credit on the same row added uncapped
-// (official col T).
-function _scRvBlock(title, structuralTrace, bmp, cda, params) {
+// Rv applied block (template cols AN..AS, CD..CH): structural Rv capped at
+// R = P + Q — P = CDA Max BMP Credit (1.7″ runoff from the CDA land cover,
+// official '2. BMP Data' col P), Q = volume remaining in upstream BMPs that
+// route here (treatment train, official col Q) — then the tree credit on
+// the same row added uncapped (official col T). `link` is this row's
+// trainOutputs() entry; null = no routing.
+function _scRvBlock(title, structuralTrace, bmp, cda, params, link = null) {
   const treeTrace = bmp.trees ? treeRetentionCredit(bmp.trees, params.treeCredits || {}) : null;
   const treeRv = treeTrace ? treeTrace.value : 0;
   const structuralRv = structuralTrace.value;
   const rvUncapped = structuralRv + treeRv;
   const maxTrace = cda ? maxBmpCredit(cda.cover, params.rv) : null;
-  const rvApplied = (maxTrace ? Math.min(structuralRv, maxTrace.value) : structuralRv) + treeRv;
+  const parts = link?.upstreamParts ?? [];
+  const q = link ? link.upstreamIn : 0;
+  const cap = link ? link.maxToBmp : (maxTrace ? maxTrace.value : null);
+  const rvApplied = (cap == null ? structuralRv : Math.min(structuralRv, cap)) + treeRv;
   const pass = rvApplied === rvUncapped;
   const treeHtml = treeRv > 0
     ? _scLine(`Tree credit on this row = Σ count × credit = ${esc(treeTrace.steps[0].sub)} = ${_scF(treeRv)} cf`) +
       _scLine(`Rv (uncapped) = structural Rv + tree credit = ${_scF(structuralRv)} + ${_scF(treeRv)} = ${_scF(rvUncapped)} cf`, true)
     : '';
-  const capHtml = maxTrace
-    ? _scLine(`Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP)) = ${esc(maxTrace.steps[0].sub)} = ${_scF(maxTrace.value)} cf`) +
-      (treeRv > 0
-        ? _scLine(`Rv applied = min(structural Rv, Max Credit) + tree credit = min(${_scF(structuralRv)}, ${_scF(maxTrace.value)}) + ${_scF(treeRv)} = ${_scF(rvApplied)} cf`, true) +
-          renderNote('Tree credit is not capped (official DOEE General Retention Calculator).')
-        : _scLine(`Rv applied = min(Rv, Max Credit) = min(${_scF(structuralRv)}, ${_scF(maxTrace.value)}) = ${_scF(rvApplied)} cf`, true))
-    : renderNote('No CDA assigned — no Max BMP Credit cap applies.');
+  const pLine = maxTrace
+    ? _scLine(`P = Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP)) = ${esc(maxTrace.steps[0].sub)} = ${_scF(maxTrace.value)} cf`)
+    : '';
+  const trainHtml = parts.length
+    ? _scLine(`Q = upstream volume in = Σ volume remaining of ${parts.map(u => `${esc(u.name)} (${_scF(u.cf)})`).join(' + ')} = ${_scF(q)} cf   [official '2. BMP Data' col Q]`) +
+      _scLine(maxTrace
+        ? `R = max volume to BMP = P + Q = ${_scF(maxTrace.value)} + ${_scF(q)} = ${_scF(cap)} cf   [col R]`
+        : `R = max volume to BMP = Q = ${_scF(cap)} cf (no CDA, so P = 0)   [col R]`)
+    : '';
+  const capName = parts.length ? 'R' : 'Max Credit';
+  let capHtml;
+  if (cap == null) {
+    capHtml = renderNote('No CDA assigned and no upstream BMP routes here — no Max BMP Credit cap applies.');
+  } else {
+    capHtml = pLine + trainHtml + (treeRv > 0
+      ? _scLine(`Rv applied = min(structural Rv, ${capName}) + tree credit = min(${_scF(structuralRv)}, ${_scF(cap)}) + ${_scF(treeRv)} = ${_scF(rvApplied)} cf`, true) +
+        renderNote('Tree credit is not capped (official DOEE General Retention Calculator).')
+      : _scLine(`Rv applied = min(Rv, ${capName}) = min(${_scF(structuralRv)}, ${_scF(cap)}) = ${_scF(rvApplied)} cf`, true));
+  }
+  // Volume remaining (official col U) and where it goes (col X).
+  let downHtml = '';
+  if (link && link.remaining != null && (link.downstream || parts.length)) {
+    const u = `U = volume remaining = max(R − Rv, 0) = max(${_scF(cap)} − ${_scF(structuralRv)}, 0) = ${_scF(link.remaining)} cf   [col U]`;
+    const to = link.trainCheck === TRAIN.OK ? ` → ${esc(link.downstream)}`
+      : (link.downstream ? ' (not routed — see warning)' : ' (no Downstream BMP: not routed)');
+    downHtml = _scLine(u + to);
+  }
+  const warnHtml =
+    (link && link.trainCheck && link.trainCheck !== TRAIN.OK
+      ? renderWarn(`${link.trainCheck} (Downstream BMP = "${link.downstream}") — this BMP's remaining volume is not routed.`) : '') +
+    (link?.sharedCda ? renderWarn(`${SHARED_CDA_WARNING} (${bmp.cdaId}) — each structural BMP needs its own CDA.`) : '');
   // Engine sub/eval strings carry raw floats (589.3600000000002) — trim for print.
   const tidy = (str) => String(str ?? '').replace(/\d+\.\d{5,}/g, m => String(Number(Number(m).toFixed(4))));
   const shown = { ...structuralTrace,
     steps: structuralTrace.steps.map(st => ({ ...st, sub: tidy(st.sub), eval: tidy(st.eval) })) };
+  const stepTitle = (parts.length || link?.downstream)
+    ? 'STEP 3 — Compliance (Max BMP Credit cap + treatment train)'
+    : 'STEP 3 — Compliance (Max BMP Credit cap)';
   return renderBlock(title, renderTrace(shown) + treeHtml) +
-    renderBlock('STEP 3 — Compliance (Max BMP Credit cap)',
+    renderBlock(stepTitle,
       capHtml +
       renderResult(
-        pass ? 'Rv provided ≤ Max Credit — OK'
-             : `Rv capped at ${fmtN(maxTrace.value, 0)} cf (Max Credit)${treeRv > 0 ? ' + tree credit' : ''}`,
+        pass ? `Rv provided ≤ ${capName} — OK`
+             : `Rv capped at ${fmtN(cap, 0)} cf (${capName === 'R' ? 'R = P + Q' : 'Max Credit'})${treeRv > 0 ? ' + tree credit' : ''}`,
         rvApplied, 'cf', pass,
-      ));
+      ) + downHtml + warnHtml);
 }
 
-function _renderPp(project, bmp, cda, params) {
+function _renderPp(project, bmp, cda, params, link = null) {
   const design = bmpDesignFor(bmp, params);
   const typed = typeof bmp.pp.ksat === 'number';
   const ksat = typed ? bmp.pp.ksat : defaultKsat({
@@ -318,7 +350,7 @@ function _renderPp(project, bmp, cda, params) {
       renderBlock('INPUTS', inputsHtml) +
       renderBlock('STEP 1 — Storage Volume (Sv)', svHtml) +
       renderBlock('DRAWDOWN', ddHtml) +
-      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params).replace(
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link).replace(
         '<div class="cs-formula-block">', udNote + '<div class="cs-formula-block">'),
     footer: PP_FOOTER,
   });
@@ -340,7 +372,7 @@ function _scMediaPondLines(g, design, svTrace, eqLabel) {
   );
 }
 
-function _renderBio(project, bmp, cda, params) {
+function _renderBio(project, bmp, cda, params, link = null) {
   const design = bmpDesignFor(bmp, params);
 
   const svTrace = bioSizingSv({
@@ -394,7 +426,7 @@ function _renderBio(project, bmp, cda, params) {
     body:
       renderBlock('INPUTS', inputsHtml) +
       renderBlock('STORAGE VOLUME BREAKDOWN', svBreakdown) +
-      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params) +
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link) +
       freeboardBlock,
     footer: BIO_FOOTER,
   });
@@ -441,7 +473,7 @@ function _scWedgeLines(s, svTrace) {
   );
 }
 
-function _renderDrySwale(project, bmp, cda, params) {
+function _renderDrySwale(project, bmp, cda, params, link = null) {
   const design = bmpDesignFor(bmp, params);
   const s = bmp.swale;
 
@@ -514,13 +546,13 @@ function _renderDrySwale(project, bmp, cda, params) {
       doeeBlock +
       geometryBlock +
       methodBlock +
-      _scRvBlock('RETENTION VOLUME', rvTrace, bmp, cda, params) +
+      _scRvBlock('RETENTION VOLUME', rvTrace, bmp, cda, params, link) +
       freeboardBlock,
     footer: SWALE_FOOTER,
   });
 }
 
-function _renderWetSwale(project, bmp, cda, params) {
+function _renderWetSwale(project, bmp, cda, params, link = null) {
   const design = bmpDesignFor(bmp, params);
   const pool = bmp.wetSwale.poolVol || 0, ed = bmp.wetSwale.edVol || 0;
   const sv = pool + ed;
@@ -539,7 +571,7 @@ function _renderWetSwale(project, bmp, cda, params) {
       ])) +
       renderBlock('STEP 1 — Storage Volume (Sv)',
         _scLine(`Sv = pool volume + ED volume = ${_scF(pool)} + ${_scF(ed)} = ${_scF(sv)} cf`, true)) +
-      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params),
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link),
     footer: WET_SWALE_FOOTER,
   });
 }
@@ -570,8 +602,8 @@ function _renderTrees(project, bmp, params) {
 // A PP / Bio / Swale row whose Type + Sub-Type has no PARAMS_BMP row: the
 // template's PARAMS lookups return "", so Sv and Rv are 0 (Wet Swale keeps
 // Sv = pool + ED); only a tree credit on the same row survives.
-function _renderNoParams(project, bmp, cdas, params) {
-  const o = bmpOutputs(bmp, cdas, params);
+function _renderNoParams(project, bmp, cdas, params, link = null) {
+  const o = link ?? bmpOutputs(bmp, cdas, params);
   return renderSheetShell({
     title: `${bmp.name} — ${bmp.type} (${bmp.subType || 'no sub-type'})`,
     sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
@@ -592,19 +624,29 @@ function _renderNoParams(project, bmp, cdas, params) {
   });
 }
 
-export function renderBmpSheets(project, bmps, cdas, params) {
+// `allBmps`: the full BMP list, so treatment-train volume routed between
+// BMPs is counted even when only some pages are rendered.
+export function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
   const pages = [];
+  const outs = trainOutputs(allBmps, cdas, params);
+  const shared = new Set(sharedCdaBmps(allBmps));
+  const linkFor = (bmp) => {
+    const i = allBmps.indexOf(bmp);
+    const o = i >= 0 ? outs[i] : bmpOutputs(bmp, cdas, params);
+    return { ...o, sharedCda: shared.has(bmp) };
+  };
   for (const bmp of bmps) {
+    const link = linkFor(bmp);
     if (bmpParamWarning(bmp, params)) {
-      if (bmp.pp || bmp.bio || bmp.swale || bmp.wetSwale) pages.push(_renderNoParams(project, bmp, cdas, params));
+      if (bmp.pp || bmp.bio || bmp.swale || bmp.wetSwale) pages.push(_renderNoParams(project, bmp, cdas, params, link));
     } else if (bmp.type === 'Permeable Pavement') {
-      pages.push(_renderPp(project, bmp, _cdaFor(bmp, cdas), params));
+      pages.push(_renderPp(project, bmp, _cdaFor(bmp, cdas), params, link));
     } else if (bmp.type === 'Bioretention') {
-      pages.push(_renderBio(project, bmp, _cdaFor(bmp, cdas), params));
+      pages.push(_renderBio(project, bmp, _cdaFor(bmp, cdas), params, link));
     } else if (bmp.type === 'Dry Swale') {
-      pages.push(_renderDrySwale(project, bmp, _cdaFor(bmp, cdas), params));
+      pages.push(_renderDrySwale(project, bmp, _cdaFor(bmp, cdas), params, link));
     } else if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
-      pages.push(_renderWetSwale(project, bmp, _cdaFor(bmp, cdas), params));
+      pages.push(_renderWetSwale(project, bmp, _cdaFor(bmp, cdas), params, link));
     } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
       pages.push(_renderTrees(project, bmp, params));
     }
@@ -812,7 +854,7 @@ export function renderEisaTr55Sheet(project, pre, post) {
   });
 }
 
-export function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55, electedMethod) {
+export function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55, electedMethod, bmpWarnings = []) {
   // Block A — Site DA roll-up.
   const daHeaders = ['Land Cover', 'Pre (sf)', 'Post (sf)', 'Δ (sf)'];
   const daRows = [
@@ -860,7 +902,11 @@ export function renderExecutiveSummarySheet(project, agg, complianceRows, direct
   const body =
     renderBlock('SITE DA — LAND COVER ROLL-UP', renderDataTable(daHeaders, daRows) + daKv) +
     renderBlock('PER-SDA SWRv COMPLIANCE',       renderDataTable(swrvHeaders, swrvRows)) +
-    renderBlock('EISA §438 RESULT',              eisaKv);
+    renderBlock('EISA §438 RESULT',              eisaKv) +
+    (bmpWarnings.length
+      ? renderBlock('BMP WARNINGS (one CDA per structural BMP · treatment trains)',
+          bmpWarnings.map(w => renderWarn(w)).join(''))
+      : '');
 
   return renderSheetShell({
     title: 'Executive Summary',

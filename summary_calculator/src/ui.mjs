@@ -5,7 +5,7 @@ import {
   siteAggregateLandCover, siteSwrv, detentionSummary,
   eisaDirectVolumeTraceCf, tr55VolumeTraceCf, tcFinalMin, eisaTimestepTrace,
 } from './calc.mjs';
-import { rvProvidedPerBmp, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, swrvComplianceRows } from './aggregate.mjs';
+import { rvProvidedPerBmp, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, swrvComplianceRows, bmpWarnings } from './aggregate.mjs';
 import {
   renderCoverSheet, renderSiteDaSheet, renderSiteSwrvSheet,
   renderSdaPreSheet, renderSdaPostSheet, renderCdaPreSheet, renderCdaPostSheet,
@@ -104,6 +104,7 @@ function buildDeck(parsed) {
 
   push('Executive Summary', renderExecutiveSummarySheet(
     project, agg, complianceRows, directWithNet, tr55WithNet, project.eisa,
+    bmpWarnings(bmps, cdas, params),
   ));
   push('Site DA — Land Cover', renderSiteDaSheet(project, agg));
   push('Site SWRv Required',    renderSiteSwrvSheet(project, swrvTrace));
