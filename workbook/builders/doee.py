@@ -61,6 +61,22 @@ def _adjusted_cn_formula(q_expr: str, p_expr: str) -> str:
 # Summary now lives on Area_Summary. Keep legacy names pointing to the
 # Area_Summary rows so DOEE_SDA and DOEE_DETENTION_BMP iterate correctly.
 SDA_SUMMARY_FIRST = AREA_SDA_FIRST   # row of SDA-1 on Area_Summary
+# One DOEE_SDA / DOEE_DETENTION / DOEE_COMPLIANCE row per Area_Summary SDA
+# slot (20); data rows 4..SDA_ROWS_LAST.
+N_SDA_SLOTS = AREA_SDA_LAST - AREA_SDA_FIRST + 1
+SDA_ROWS_LAST = 4 + N_SDA_SLOTS - 1
+
+
+def _blank_safe(ws, first_row: int, last_row: int, last_col: int) -> None:
+    """Wrap every formula in cols B..last_col so it shows "" when the row's
+    ID (col A) is blank — unused slots neither SUMIFS blank-ID inputs nor
+    flag anything."""
+    for r in range(first_row, last_row + 1):
+        for c in range(2, last_col + 1):
+            cell = ws.cell(row=r, column=c)
+            v = cell.value
+            if isinstance(v, str) and v.startswith("="):
+                cell.value = f'=IF($A{r}="","",{v[1:]})'
 
 # CDA data table range (used by DOEE_DETENTION_BMP SUMIFS).
 CDA_FIRST = 4
@@ -127,13 +143,14 @@ def build_doee_sda(wb: Workbook) -> None:
         styles.hdr(ws, 3, i, h, styles.BS)
     ws.row_dimensions[3].height = 36
 
-    for i in range(10):
+    for i in range(N_SDA_SLOTS):
         r = 4 + i
         sda_summary_row = SDA_SUMMARY_FIRST + i
         sda_cell = f"'{AREA_SHEET}'!A{sda_summary_row}"
 
-        # Col A: SDA Number (label from Area_Summary SDA section)
-        styles.calc_c(ws, r, 1, f"={sda_cell}")
+        # Col A: SDA Number (label from Area_Summary SDA section; "" once
+        # the auto-listed IDs are exhausted)
+        styles.calc_c(ws, r, 1, f'=IF({sda_cell}="","",{sda_cell})')
 
         # Col B: In PROW? — first "Yes/No" value in SDA_Proposed data rows for this SDA
         styles.calc_c(ws, r, 2,
@@ -171,6 +188,8 @@ def build_doee_sda(wb: Workbook) -> None:
 
         # Col M: WQTv flag
         styles.calc_c(ws, r, 13, f'=IF(K{r}>0,"Yes","No")')
+
+    _blank_safe(ws, 4, SDA_ROWS_LAST, len(headers))
 
 
 def build_doee_bmp_data(wb: Workbook) -> None:
@@ -317,12 +336,12 @@ def build_doee_detention(wb: Workbook) -> None:
         styles.hdr(ws, 3, i, h, styles.BS)
     ws.row_dimensions[3].height = 42
 
-    for i in range(10):
+    for i in range(N_SDA_SLOTS):
         r = 4 + i
         sr = r   # DOEE_SDA row is 4+i too
 
-        # A: SDA Number
-        styles.calc_c(ws, r, 1, f"='DOEE_SDA'!A{sr}")
+        # A: SDA Number ("" on an unused slot)
+        styles.calc_c(ws, r, 1, f"=IF('DOEE_SDA'!A{sr}=\"\",\"\",'DOEE_SDA'!A{sr})")
 
         # B: Pre CN composite (DOEE_SDA cols C-F)
         pre_nat  = f"'DOEE_SDA'!C{sr}"
@@ -398,8 +417,10 @@ def build_doee_detention(wb: Workbook) -> None:
                 styles.calc_c(ws, r, req_col,
                     f'=IF({adj_cn_ref}>B{r},"Yes","No")')
 
+    _blank_safe(ws, 4, SDA_ROWS_LAST, len(headers))
+
     # Column-group dividers
-    last_row = 4 + 10 - 1
+    last_row = SDA_ROWS_LAST
     styles.apply_right_divider(ws, 5, 3, last_row)    # end of ID+CN+DA+Sv
     styles.apply_right_divider(ws, 11, 3, last_row)   # end of 2-yr block
     styles.apply_right_divider(ws, 17, 3, last_row)   # end of 15-yr block
@@ -435,12 +456,12 @@ def build_doee_compliance(wb: Workbook) -> None:
         styles.hdr(ws, 3, i, h, styles.BS)
     ws.row_dimensions[3].height = 36
 
-    for i in range(10):
+    for i in range(N_SDA_SLOTS):
         r = 4 + i
         sr = 4 + i          # same row in DOEE_SDA / DOEE_DETENTION
 
-        # Col A: SDA Number
-        styles.calc_c(ws, r, 1, f"='DOEE_SDA'!A{sr}")
+        # Col A: SDA Number ("" on an unused slot)
+        styles.calc_c(ws, r, 1, f"=IF('DOEE_SDA'!A{sr}=\"\",\"\",'DOEE_SDA'!A{sr})")
 
         # Col B: SWRv Required (CF) — DOEE_SDA col L
         styles.calc_c(ws, r, 2, f"='DOEE_SDA'!L{sr}")
@@ -465,11 +486,14 @@ def build_doee_compliance(wb: Workbook) -> None:
                       f'=IF(OR(\'DOEE_DETENTION\'!K{sr}="Yes",'
                       f'\'DOEE_DETENTION\'!Q{sr}="Yes"),"Yes","No")')
 
-    # Site total row — styled as a prominent BH header-bar for closure.
-    total_r = 15
+    _blank_safe(ws, 4, SDA_ROWS_LAST, len(headers))
+
+    # Site total row — one blank row below the last SDA slot; styled as a
+    # prominent BH header-bar for closure. SUM skips the "" of unused slots.
+    total_r = SDA_ROWS_LAST + 2
     styles.hdr(ws, total_r, 1, "SITE TOTAL", styles.BH)
-    styles.calc_c(ws, total_r, 2, "=SUM(B4:B13)")
-    styles.calc_c(ws, total_r, 3, "=SUM(C4:C13)")
+    styles.calc_c(ws, total_r, 2, f"=SUM(B4:B{SDA_ROWS_LAST})")
+    styles.calc_c(ws, total_r, 3, f"=SUM(C4:C{SDA_ROWS_LAST})")
     styles.calc_c(ws, total_r, 4, f"=IFERROR(C{total_r}/B{total_r},0)")
     ws.cell(row=total_r, column=4).number_format = "0%"
     styles.calc_c(ws, total_r, 5,
@@ -482,8 +506,8 @@ def build_doee_compliance(wb: Workbook) -> None:
         cell.alignment = styles.ctr()
     # Thick separator above the total row.
     styles.apply_top_divider(ws, total_r, 1, 6)
-    # Row banding on data rows 4-13 (alternating light gray for scanability).
-    for i in range(10):
+    # Row banding on the data rows (alternating light gray for scanability).
+    for i in range(N_SDA_SLOTS):
         if i % 2 == 1:
             for col in range(1, 7):
                 cell = ws.cell(row=4 + i, column=col)
@@ -658,12 +682,7 @@ def build_doee_detention_bmp(wb: Workbook) -> None:
     # Blank-safe: every computed column shows "" when the CDA_ID slot is
     # empty, so unused rows neither SUMIFS blank-ID inputs nor flag
     # detention as required.
-    for r in range(first_row, last_row + 1):
-        for c in range(2, len(headers) + 1):
-            cell = ws.cell(row=r, column=c)
-            v = cell.value
-            if isinstance(v, str) and v.startswith("="):
-                cell.value = f'=IF($A{r}="","",{v[1:]})'
+    _blank_safe(ws, first_row, last_row, len(headers))
 
     # Column-group dividers.
     styles.apply_right_divider(ws, 3,  3, last_row)   # end of ID block
