@@ -8,13 +8,36 @@ CA="DOEE" and one with CA="Actual" — so the only variable is the method.
 Two Bioretention cells round out the BMP set; bioretention has a single
 DOEE-sanctioned Sv formula (no toggle), so both bio BMPs use the same path.
 
-Every structural BMP passes the BMP Sizing Check (AV = "✓"):
+Every structural BMP passes the BMP Sizing Check (AV = "✓") and has its
+own CDA:
 
     BMP              SA_top  SA_bot  CDA (SF)  SA:CDA  Freeboard
     BMP-01-BIO-A       150    (=top)    3,150    4.8%    0.25 ft
     BMP-02-BIO-B       150    (=top)    3,150    4.8%    0.25 ft
-    BMP-03-SW-DOEE     800      320    10,000    8.0%    1.00 ft (both ends)
-    BMP-04-SW-ACT      800      320    10,000    8.0%    1.00 ft (both ends)
+    BMP-03-SW-DOEE     800      320     8,500    9.4%    1.00 ft (both ends)
+    BMP-04-SW-ACT      800      320     8,500    9.4%    1.00 ft (both ends)
+
+Treatment trains (BMP col CD, official General Retention '2. BMP Data' X):
+each bioretention cell overflows to one swale, symmetrically, so the two
+swales still differ only by the CA method:
+
+    BMP-01-BIO-A -> BMP-03-SW-DOEE
+    BMP-02-BIO-B -> BMP-04-SW-ACT
+
+The swale CDAs are mostly wooded (natural cover, Rv 0) so their own 1.7"
+runoff P is small and the upstream overflow visibly raises their credit.
+Hand-checked (official cols P, Q, R, T, U; CF):
+
+    BMP              P         Q         R         Rv(uncapped)  T         U
+    BIO-A / BIO-B    423.9375    0       423.9375  234.375       234.375   189.5625
+    SW-DOEE          269.1667  189.5625  458.7292  536.016       458.7292    0
+    SW-ACT           269.1667  189.5625  458.7292  353.616       353.616   105.1132
+
+    P_bio   = 1.7/12 * 0.95 * (3,000 imp + 150 BMP)            = 423.9375
+    P_swale = 1.7/12 * (0.95 * (1,200 imp + 800 BMP) + 0 * 6,500) = 269.1667
+    Bio Rv  = 150*((0.25+2)*0.25 + (0.25+1)*0.40) + 150*0.5   = 234.375
+    SWRv required = 1.2/12 * 0.95 * (15,100 imp + 1,900 BMP)    = 1,615
+    Rv provided   = 2*234.375 + 458.7292 + 353.616             = 1,281.0952
 
 Expected swale values (identical geometry, only CA differs):
 
@@ -58,11 +81,12 @@ PROJECT = {
 
 # One SDA, same footprint pre vs post, only land-cover composition shifts.
 # Tuple: (sda, in_prow, land_use, hsg, pre_in, post_in, out)
-# The four CDAs (26,300 sf) sit inside the 30,000 sf SDA.
+# The four CDAs (23,300 sf) sit inside the 30,000 sf SDA; the wooded strip
+# along the swales (13,000 sf) is kept.
 SDA_ROWS = [
-    (1, "No", "Impervious Vehicular",   "", 26940, 28100, 0),
+    (1, "No", "Impervious Vehicular",   "", 14000, 15100, 0),
     (1, "No", "Compacted (Open Space)", "C", 2000,     0, 0),
-    (1, "No", "Natural (Woods)",        "C", 1060,     0, 0),
+    (1, "No", "Natural (Woods)",        "C", 14000, 13000, 0),
     (1, "No", "BMP",                    "",     0,  1900, 0),   # 2x800 swale + 2x150 bio
 ]
 
@@ -74,14 +98,16 @@ SDA_ROWS = [
 # pre-dev). The BMP land cover equals the BMP's SA_top (plan footprint at
 # the top of ponding), which is what the Sizing Check compares against.
 # CDA sizes keep SA:CDA inside DOEE's 3%..10% band:
-#   bio   150 / 3,150  = 4.8%
-#   swale 800 / 10,000 = 8.0%
+#   bio   150 / 3,150 = 4.8%
+#   swale 800 / 8,500 = 9.4%  (1,200 impervious + 6,500 woods + 800 BMP)
 # Tuple: (cda_id, sda_id, land_use, hsg, area_within_lod)
 CDA_ROWS_PROPOSED = [
     ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 3000),
     ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 3000),
-    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 9200),
-    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 9200),
+    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 1200),
+    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 1200),
+    ("CDA-3", "SDA-1", "Natural (Woods)",      "C", 6500),
+    ("CDA-4", "SDA-1", "Natural (Woods)",      "C", 6500),
     # BMP footprints — pre-dev was impervious, post-dev is BMP land use.
     # Bio 150 sf (vertical-walled); swale SA_top 800 sf = 80 ft x 10 ft top.
     ("CDA-1", "SDA-1", "BMP", "", 150),
@@ -95,8 +121,10 @@ CDA_ROWS_PROPOSED = [
 CDA_ROWS_EXISTING = [
     ("CDA-1", "SDA-1", "Impervious Vehicular", "C", 3150),   # 3000 + 150 (pre-dev imp)
     ("CDA-2", "SDA-1", "Impervious Vehicular", "C", 3150),
-    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 10000),  # 9200 + 800
-    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 10000),
+    ("CDA-3", "SDA-1", "Impervious Vehicular", "C", 2000),   # 1200 + 800
+    ("CDA-4", "SDA-1", "Impervious Vehicular", "C", 2000),
+    ("CDA-3", "SDA-1", "Natural (Woods)",      "C", 6500),
+    ("CDA-4", "SDA-1", "Natural (Woods)",      "C", 6500),
 ]
 
 
@@ -116,18 +144,19 @@ SWALE_GEOM = {
     "sa_bot": 320.0,                     # L x w (SA_top 800 is in BMPS)
 }
 
-# Tuple: (sda_num, bmp_name, bmp_type, sub_type, surface_sf, geom, cda_id, swale_method)
+# Tuple: (sda_num, bmp_name, bmp_type, sub_type, surface_sf, geom, cda_id,
+#         swale_method, downstream_bmp)
 BMPS = [
     (1, "BMP-01-BIO-A",   "Bioretention", "Enhanced", 150,
      {"top_elev": 100.0, "sidewalk_elev": 101.25, "curb_cut_elev": 101.0},
-     "CDA-1", None),
+     "CDA-1", None, "BMP-03-SW-DOEE"),
     (1, "BMP-02-BIO-B",   "Bioretention", "Enhanced", 150,
      {"top_elev": 100.0, "sidewalk_elev": 101.25, "curb_cut_elev": 101.0},
-     "CDA-2", None),
+     "CDA-2", None, "BMP-04-SW-ACT"),
     (1, "BMP-03-SW-DOEE", "Dry Swale",    "—",       800,  # SA_top = L x (w + 2*z*d_pond)
-     SWALE_GEOM, "CDA-3", "DOEE"),
+     SWALE_GEOM, "CDA-3", "DOEE", None),
     (1, "BMP-04-SW-ACT",  "Dry Swale",    "—",       800,
-     SWALE_GEOM, "CDA-4", "Actual"),
+     SWALE_GEOM, "CDA-4", "Actual", None),
 ]
 
 
@@ -175,7 +204,8 @@ def _fill_cda(ws, rows) -> None:
 
 def _fill_bmp(ws) -> None:
     row = 6
-    for sda_num, bmp_name, bmp_type, sub_type, surface_sf, geom, cda_id, swale_method in BMPS:
+    for (sda_num, bmp_name, bmp_type, sub_type, surface_sf, geom, cda_id,
+         swale_method, downstream) in BMPS:
         ws.cell(row=row, column=1).value = bmp_name
         ws.cell(row=row, column=2).value = f"SDA-{sda_num}"
         ws.cell(row=row, column=3).value = cda_id
@@ -217,6 +247,8 @@ def _fill_bmp(ws) -> None:
             ws.cell(row=row, column=75).value = 1                   # BW — cleanouts
             if swale_method:
                 ws.cell(row=row, column=79).value = swale_method    # CA — method toggle
+        if downstream:
+            ws.cell(row=row, column=82).value = downstream      # CD — Downstream BMP
         row += 1
 
 
