@@ -168,12 +168,16 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 
 // src/calc.mjs — pure calculation engine. Mirrors workbook/calculations.py.
 // All volumes in cubic feet (CF), depths in inches, areas in square feet.
+
+// Matches the template's PARAMS_Rv. BMP surface counts as impervious cover
+// (DOEE SWMG Ch. 2: "The surface area of a BMP shall be calculated as part of
+// the impervious cover"), so its Rv is 0.95.
 const RV = {
   'Impervious Vehicular':     0.95,
   'Impervious Non-Vehicular': 0.95,
   'Compacted (Open Space)':   0.25,
   'Natural (Woods)':          0.00,
-  'BMP':                      0.00,
+  'BMP':                      0.95,
 };
 const CN = {
   'Impervious Vehicular':     { A: 98, B: 98, C: 98, D: 98 },
@@ -203,13 +207,16 @@ const fmt = (n, places = 2) => {
 };
 
 // ─── SWRv ────────────────────────────────────────────────────────────────────
-function swrvVolume(areas, rainfallIn) {
+// rvTable: the workbook's PARAMS_Rv (parsed params.rv); missing entries fall
+// back to RV.
+function swrvVolume(areas, rainfallIn, rvTable = RV) {
+  const rv = (lu) => (typeof rvTable?.[lu] === 'number' ? rvTable[lu] : RV[lu]);
   const terms = [
-    { name: 'Imp Veh',     area: areas.impVeh    || 0, rv: RV['Impervious Vehicular'] },
-    { name: 'Imp Non-Veh', area: areas.impNonVeh || 0, rv: RV['Impervious Non-Vehicular'] },
-    { name: 'Compacted',   area: areas.comp      || 0, rv: RV['Compacted (Open Space)'] },
-    { name: 'Natural',     area: areas.natural   || 0, rv: RV['Natural (Woods)'] },
-    { name: 'BMP',         area: areas.bmp       || 0, rv: RV['BMP'] },
+    { name: 'Imp Veh',     area: areas.impVeh    || 0, rv: rv('Impervious Vehicular') },
+    { name: 'Imp Non-Veh', area: areas.impNonVeh || 0, rv: rv('Impervious Non-Vehicular') },
+    { name: 'Compacted',   area: areas.comp      || 0, rv: rv('Compacted (Open Space)') },
+    { name: 'Natural',     area: areas.natural   || 0, rv: rv('Natural (Woods)') },
+    { name: 'BMP',         area: areas.bmp       || 0, rv: rv('BMP') },
   ];
   const sumAR = terms.reduce((s, t) => s + t.area * t.rv, 0);
   const value = sumAR * rainfallIn / 12.0;
@@ -2023,6 +2030,28 @@ function rvProvidedPerBmp(bmps, cdas, params) {
   });
 }
 
+// Per-SDA compliance rows: SWRv required = P/12 · Σ(post within-LOD area · Rv)
+// with Rv from PARAMS_Rv, and Rv provided from the SDA's BMPs. Feed the result
+// to swrvComplianceTableRows for the SITE TOTAL row.
+function swrvComplianceRows(sdas, bmps, cdas, params, rainfallIn) {
+  const KEY = {
+    'Impervious Vehicular': 'impVeh', 'Impervious Non-Vehicular': 'impNonVeh',
+    'Compacted (Open Space)': 'comp', 'Natural (Woods)': 'natural', 'BMP': 'bmp',
+  };
+  const bySda = {};
+  for (const row of sdas) {
+    const b = (bySda[row.sdaId] ??= { impVeh: 0, impNonVeh: 0, comp: 0, natural: 0, bmp: 0 });
+    const k = KEY[row.landUse];
+    if (k) b[k] += row.postIn || 0;
+  }
+  const rvBySda = rvProvidedPerSda(bmps, cdas, params);
+  return Object.keys(bySda).map(sdaId => ({
+    sdaId,
+    swrvReqCf:    swrvVolume(bySda[sdaId], rainfallIn, params?.rv).value,
+    rvProvidedCf: rvBySda[sdaId] || 0,
+  }));
+}
+
 // Build SWRv-compliance table rows (SDA + totals) from compliance rows.
 // Used by both the detailed Compliance page and the compact Executive Summary.
 // `shortStatus = true` returns bare ✓/✗ (compact), false returns ✓ PASS / ✗ FAIL (verbose).
@@ -3443,24 +3472,8 @@ function buildDeck(parsed) {
     parsed.cdaExisting, parsed.cdaProposed, bmps, params,
   );
 
-  // SWRv_req + Rv_provided per SDA for compliance roll-up.
-  const bySda = {};
-  for (const row of sdas) {
-    if (!bySda[row.sdaId]) bySda[row.sdaId] = { impVeh:0, impNonVeh:0, comp:0, natural:0, bmp:0 };
-    const b = bySda[row.sdaId];
-    const a = row.postIn || 0;
-    if (row.landUse === 'Impervious Vehicular')     b.impVeh    += a;
-    else if (row.landUse === 'Impervious Non-Vehicular') b.impNonVeh += a;
-    else if (row.landUse === 'Compacted (Open Space)')   b.comp      += a;
-    else if (row.landUse === 'Natural (Woods)')          b.natural   += a;
-    else if (row.landUse === 'BMP')                      b.bmp       += a;
-  }
-  const rvBySda = rvProvidedPerSda(bmps, cdas, params);
-  const complianceRows = Object.keys(bySda).map(sdaId => ({
-    sdaId,
-    swrvReqCf:    swrvVolume(bySda[sdaId], project.rainfallIn).value,
-    rvProvidedCf: rvBySda[sdaId] || 0,
-  }));
+  // Per-SDA SWRv required (PARAMS_Rv) vs Rv provided.
+  const complianceRows = swrvComplianceRows(sdas, bmps, cdas, params, project.rainfallIn);
 
   // Assemble deck in TOC order.
   const sdaPrePages  = renderSdaPreSheet(project, sdas);

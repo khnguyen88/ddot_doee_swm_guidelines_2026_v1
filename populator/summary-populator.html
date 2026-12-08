@@ -488,7 +488,7 @@ function _mergeCdaCompat(existing, proposed) {
 // BMP layout:
 //   Old 66-col schema: headers row 3, data starts row 4. Read by the fixed
 //     column positions in _parseBmpOldRow (kept only for pre-split workbooks
-//     such as tests/fixtures/minnesota-ave.xlsx).
+//     such as tests/fixtures/minnesota-ave-pre-81col.xlsx).
 //   Current 81-col schema: banners row 3, column labels row 4,
 //     USER/AUTO/DROPDOWN legend row 5, data starts row 6. Read by row-4
 //     header LABEL (see _bmpHeaderMap) so column moves cannot silently
@@ -1910,7 +1910,7 @@ const target_1 = (() => {
 // Only cells with a confident data source in the parsed workbook are written.
 // Everything else (narratives, hotspot flags, obstacle descriptions, phase-5
 // BMP sizing columns) is left blank for the designer to fill in. The fixture
-// `tests/fixtures/minnesota-ave.xlsx` only carries land-cover + tree-count
+// Minnesota Ave sample only carries land-cover + tree-count
 // data, so the 65% / 90% phase outputs will match the 30% phase in content;
 // adding phase-specific inputs is a future extension.
 
