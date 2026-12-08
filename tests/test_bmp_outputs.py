@@ -41,6 +41,23 @@ def test_rv_reservoir_formula_uses_y_z_o(wb):
     assert 'IF(O6="",N6,O6)' in f.replace(" ", "")
 
 
+def test_rv_applied_caps_structural_rv_only_trees_uncapped(wb):
+    """Official '2. BMP Data' col T: tree groups earn count × credit with no
+    MIN(…, R); only structural Rv is capped. So AS = MIN(AQ − AN, AR) + AN,
+    and a BMP with no CDA on Area_Summary (AR = "") is not capped."""
+    f = wb["BMP"].cell(row=6, column=45).value.replace(" ", "")
+    assert f == '=IFERROR(IF(AR6="",AQ6,MIN(AQ6-N(AN6),AR6)+N(AN6)),0)'
+
+
+def test_max_credit_blank_when_no_cda(wb):
+    """AR is "" (no cap) when the BMP has no CDA or the CDA is not listed;
+    a listed CDA whose cover yields 0 CF caps the structural Rv at 0, as
+    the official MIN(…, R) does."""
+    f = wb["BMP"].cell(row=6, column=44).value.replace(" ", "")
+    assert f == ("=IF(C6=\"\",\"\",IFERROR(VLOOKUP(C6,'Area_Summary'!$A$28:$E$47,"
+                 "5,FALSE),\"\"))")
+
+
 def test_rv_applied_caps_by_max_credit(wb):
     f = wb["BMP"].cell(row=6, column=45).value
     for ref in ["AQ6", "AR6"]:

@@ -74,6 +74,29 @@ def swrv_volume(imp_veh: float, imp_nonveh: float, comp: float,
 
 
 # ---------------------------------------------------------------------------
+# Max BMP Credit
+# ---------------------------------------------------------------------------
+
+# Official General Retention Compliance Calculator, '2. BMP Data' col P:
+#   P = 1.7/12 * (0*J + 0.25*K + 0.95*SUM(L:M))
+# J/K/L/M = natural / compacted / impervious / BMP cover of the BMP's CDA.
+# BMP cover is 0.95 here (unlike RV above, kept at 0.00 for the legacy SWRv
+# helper); it matches PARAMS_Rv in the workbook.
+MAX_CREDIT_RV = {"natural": 0.0, "compacted": 0.25, "impervious": 0.95, "bmp": 0.95}
+
+
+def max_bmp_credit(natural: float, compacted: float, impervious: float,
+                   bmp: float, rainfall_in: float = 1.7) -> float:
+    """Maximum retention volume (CF) a BMP can receive from its CDA."""
+    return rainfall_in / 12.0 * (
+        MAX_CREDIT_RV["natural"] * natural
+        + MAX_CREDIT_RV["compacted"] * compacted
+        + MAX_CREDIT_RV["impervious"] * impervious
+        + MAX_CREDIT_RV["bmp"] * bmp
+    )
+
+
+# ---------------------------------------------------------------------------
 # TR-55 runoff
 # ---------------------------------------------------------------------------
 

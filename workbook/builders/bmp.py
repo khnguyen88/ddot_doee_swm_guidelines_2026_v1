@@ -365,14 +365,19 @@ def _populate_outputs(ws, r: int) -> None:
     # ── AR: Max BMP Credit — VLOOKUP into Area_Summary CDA section col E ──
     # Area_Summary CDA section: A=CDA_ID … E=Max BMP Credit (CF).
     # Rows CDA_FIRST_DATA_ROW..CDA_LAST_DATA_ROW = 28..47 (N_SUMMARY_ROWS=20).
+    # "" (no cap) when the row has no CDA or its CDA is not listed; a listed
+    # CDA always returns a number, even 0 (an all-natural CDA receives no
+    # runoff, so the official MIN(…, R) gives the BMP no structural credit).
     styles.calc_c(ws, r, 44,
-        f"=IFERROR(VLOOKUP(C{r},"
-        f"'{AREA_SHEET}'!$A${AREA_CDA_FIRST}:$E${AREA_CDA_LAST},5,FALSE),0)")
+        f"=IF(C{r}=\"\",\"\",IFERROR(VLOOKUP(C{r},"
+        f"'{AREA_SHEET}'!$A${AREA_CDA_FIRST}:$E${AREA_CDA_LAST},5,FALSE),\"\"))")
     ws.cell(row=r, column=44).fill = styles.fill(styles.CDA_TINT)
 
-    # ── AS: Rv Applied = IF(AR=0, AQ, MIN(AQ, AR)) ──
+    # ── AS: Rv Applied = MIN(structural Rv, AR) + tree credit ──
+    # Official '2. BMP Data' col T: tree groups earn count × credit with no
+    # cap; every other group is MIN(Rv, R). Structural Rv = AQ − AN.
     styles.calc_c(ws, r, 45,
-        f"=IFERROR(IF(AR{r}=0,AQ{r},MIN(AQ{r},AR{r})),0)")
+        f'=IFERROR(IF(AR{r}="",AQ{r},MIN(AQ{r}-N(AN{r}),AR{r})+N(AN{r})),0)')
 
     # ── AT: Rv Reservoir = Y * Z * SA_bot (EISA-only credit) ──
     styles.calc_c(ws, r, 46, f"=IFERROR(Y{r}*Z{r}*{_sa_bot(r)},0)")

@@ -45,7 +45,7 @@ def test_cda_section_headers(wb):
     expected = [
         "CDA_ID", "SDA_ID",
         "Pre Total Within (SF)", "Post Total Within (SF)",
-        "Max BMP Credit (CF)", "Area Match?",
+        "Max BMP Credit (CF) — 1.7″ runoff", "Area Match?",
     ]
     for i, h in enumerate(expected, 1):
         assert ws.cell(row=r, column=i).value == h, f"CDA header col {i}"
@@ -137,11 +137,34 @@ def test_sda_area_match_uses_pre_vs_post(wb):
     assert '"OK"' in f and '"⚠ MISMATCH"' in f
 
 
-def test_cda_max_bmp_credit_hardcoded_17(wb):
-    """Max BMP Credit = Post Total × 1.7 / 12 — hardcoded DOEE 1.7″ ceiling."""
+def _cda_cover_sumifs(r, land_use):
+    rng = lambda c: f"'CDA_Proposed'!${c}$4:${c}$103"
+    return (f"VLOOKUP(\"{land_use}\",PARAMS_Rv,2,FALSE)*"
+            f"SUMIFS({rng('E')},{rng('A')},A{r},{rng('C')},\"{land_use}\")")
+
+
+def test_cda_max_bmp_credit_matches_official_runoff_weighting(wb):
+    """Max BMP Credit = 1.7/12 × Σ Rv_lu × CDA area_lu (Within LOD), the
+    official General Retention Calculator '2. BMP Data' col P:
+    1.7/12*(0*J + 0.25*K + 0.95*SUM(L:M)). Rv comes from PARAMS_Rv
+    (0 / 0.25 / 0.95 / 0.95 / 0.95), not a flat 1.0 on every square foot."""
     ws = wb["Area_Summary"]
     r = area_summary.CDA_FIRST_DATA_ROW
-    assert ws.cell(row=r, column=5).value == f'=IF($A{r}="","",D{r}*1.7/12)'
+    lus = ["Natural (Woods)", "Compacted (Open Space)",
+           "Impervious Vehicular", "Impervious Non-Vehicular", "BMP"]
+    body = "+".join(_cda_cover_sumifs(r, lu) for lu in lus)
+    assert ws.cell(row=r, column=5).value == f'=IF($A{r}="","",1.7/12*({body}))'
+    assert len(ws.cell(row=r, column=5).value) < 8192
+
+
+def test_params_rv_matches_official_max_credit_coefficients(wb):
+    """The official col P weights are 0 natural, 0.25 compacted, 0.95
+    impervious and 0.95 BMP cover — PARAMS_Rv must carry the same values."""
+    ws = wb["PARAMS"]
+    rv = {ws.cell(r, 1).value: ws.cell(r, 2).value for r in range(7, 12)}
+    assert rv == {"Impervious Vehicular": 0.95, "Impervious Non-Vehicular": 0.95,
+                  "Compacted (Open Space)": 0.25, "Natural (Woods)": 0.0,
+                  "BMP": 0.95}
 
 
 def test_cda_area_match_uses_vlookup_or_direct(wb):

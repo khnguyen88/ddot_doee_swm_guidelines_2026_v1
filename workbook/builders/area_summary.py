@@ -34,7 +34,9 @@ CDA section columns (A..F):
     B: SDA_ID (INDEX/MATCH into CDA_Proposed inputs)
     C: Pre Total Within          (from CDA_Existing)
     D: Post Total Within         (from CDA_Proposed)
-    E: Max BMP Credit (CF)       (= D × 1.7 / 12  — DOEE 1.7″ cap)
+    E: Max BMP Credit (CF)       (= 1.7/12 × Σ Rv_lu × CDA_Proposed area_lu,
+                                  the official General Retention Calculator
+                                  '2. BMP Data' col P; Rv from PARAMS_Rv)
     F: Area Match?               (VLOOKUP-by-ID; D vs. C, ±1 SF tolerance)
 
 Downstream builders (bmp.py, doee.py, correct_mep_summary.py) read from
@@ -122,6 +124,33 @@ def _cda_land_cover_check() -> str:
         f'" CDA_Existing row(s) — see col K on those sheets",'
         f'"✓ CDA land cover fits inside each SDA land cover (Existing and Proposed)")'
     )
+
+
+# Land covers summed into the Max BMP Credit, each weighted by its PARAMS_Rv
+# coefficient (0 / 0.25 / 0.95 / 0.95 / 0.95). Matches the official
+# '2. BMP Data'!P = 1.7/12*(0*J + 0.25*K + 0.95*SUM(L:M)), where J..M are the
+# BMP's CDA natural / compacted / impervious (vehicular + non-vehicular) /
+# BMP cover inside the LOD.
+MAX_CREDIT_LAND_USES = (
+    "Natural (Woods)",
+    "Compacted (Open Space)",
+    "Impervious Vehicular",
+    "Impervious Non-Vehicular",
+    "BMP",
+)
+
+
+def max_bmp_credit_formula(r: int) -> str:
+    """Area_Summary CDA col E body: 1.7″ runoff from the CDA's proposed land
+    cover (Within LOD) — the most retention the BMP can receive."""
+    def rng(col):
+        return f"'CDA_Proposed'!${col}${INPUT_FIRST_ROW}:${col}${INPUT_LAST_ROW}"
+    terms = [
+        f'VLOOKUP("{lu}",PARAMS_Rv,2,FALSE)*'
+        f'SUMIFS({rng("E")},{rng("A")},A{r},{rng("C")},"{lu}")'
+        for lu in MAX_CREDIT_LAND_USES
+    ]
+    return "1.7/12*(" + "+".join(terms) + ")"
 
 
 def build_area_summary(wb: Workbook) -> None:
@@ -216,7 +245,7 @@ def build_area_summary(wb: Workbook) -> None:
     cda_hdrs = [
         "CDA_ID", "SDA_ID",
         "Pre Total Within (SF)", "Post Total Within (SF)",
-        "Max BMP Credit (CF)", "Area Match?",
+        "Max BMP Credit (CF) — 1.7″ runoff", "Area Match?",
     ]
     for i, h in enumerate(cda_hdrs, 1):
         styles.hdr(ws, CDA_HEADER_ROW, i, h, styles.BS)
@@ -243,8 +272,10 @@ def build_area_summary(wb: Workbook) -> None:
             f"SUMIFS('CDA_Proposed'!$E${INPUT_FIRST_ROW}:$E${INPUT_LAST_ROW},"
             f"'CDA_Proposed'!$A${INPUT_FIRST_ROW}:$A${INPUT_LAST_ROW},A{r})"))
 
-        # Max BMP Credit — DOEE 1.7″ hardcoded ceiling
-        styles.calc_c(ws, r, 5, _guard(r, f"D{r}*1.7/12"))
+        # Max BMP Credit — 1.7″ runoff from the CDA land cover, Rv-weighted
+        # (official '2. BMP Data' col P). Not D × 1.7/12: natural cover
+        # yields no runoff and compacted cover only 0.25.
+        styles.calc_c(ws, r, 5, _guard(r, max_bmp_credit_formula(r)))
 
         # Area Match? — Pre vs. Post totals (±1 SF); IFERROR→"—" if no match
         styles.calc_c(ws, r, 6, _guard(r,

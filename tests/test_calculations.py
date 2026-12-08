@@ -153,3 +153,16 @@ def test_eisa_direct_total_volume_cf_multi_row():
     # Imp: 10000 * 1.6 / 12 = 1333.33; Natural A: 0
     expected = 10000 * 1.6 / 12
     assert total == pytest.approx(expected, rel=1e-6)
+
+
+# Max BMP Credit (official General Retention Calculator '2. BMP Data' col P)
+
+def test_max_bmp_credit_hand_check():
+    # 1000 imp + 200 BMP + 400 compacted + 400 natural
+    # = 1.7/12 × (0.95 × 1200 + 0.25 × 400 + 0 × 400) = 175.667 CF
+    v = calc.max_bmp_credit(natural=400, compacted=400, impervious=1000, bmp=200)
+    assert v == pytest.approx(175.6667, abs=1e-3)
+
+
+def test_max_bmp_credit_natural_only_is_zero():
+    assert calc.max_bmp_credit(natural=5000, compacted=0, impervious=0, bmp=0) == 0
