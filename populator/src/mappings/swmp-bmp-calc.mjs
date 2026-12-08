@@ -50,7 +50,9 @@
 //     A swale with Swale Method = Actual gets a warning: the compliance Sv
 //     (bmp-sv.mjs) uses the check-dam wedge instead of SAavg·d_pond.
 //
-//   Sheet "3.14 Tree Planting Preservation" (input block rows 36–43):
+//   Sheet "3.14 Tree Planting Preservation" (input block rows 36–43) —
+//   written for tree rows AND for any other BMP row with tree counts (in that
+//   BMP's own file, alongside its practice sheet):
 //     C37 = T-1 SMALL  → planted small trees
 //     C38 = T-1 LARGE  → planted large trees
 //     C39 = T-2 SMALL  → preserved small trees
@@ -80,6 +82,9 @@
 //     "Standard"            → "Standard"
 
 import { ksatFor, bmpParamWarnings, defaultKsatWarning } from './bmp-sv.mjs';
+import { treeClassesOf } from './tree-rows.mjs';
+
+const TREE_SHEET = '3.14 Tree Planting Preservation';
 
 export const target = {
   id: 'swmp-bmp-calc',
@@ -103,7 +108,8 @@ export const target = {
       'Permeable Pavement', 'Bioretention', 'Dry Swale',
       'Planted Trees', 'Preserve Trees',
     ]);
-    const anySupported = (parsed.bmps ?? []).some(b => SUPPORTED.has(b.type));
+    const anySupported = (parsed.bmps ?? [])
+      .some(b => SUPPORTED.has(b.type) || treeClassesOf(b).length > 0);
     if (!anySupported) {
       return 'no supported-type BMPs in template';
     }
@@ -138,7 +144,8 @@ export const target = {
 
     for (const bmp of (parsed.bmps ?? [])) {
       const sheet = typeToSheet[bmp.type];
-      if (!sheet) continue;
+      const treeClasses = treeClassesOf(bmp);
+      if (!sheet && treeClasses.length === 0) continue;
 
       const cells = [];
       if (bmp.type === 'Permeable Pavement') {
@@ -199,13 +206,12 @@ export const target = {
         }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }
-        const t = bmp.trees;
-        if (t.plantedSmall)      cells.push({ sheet, ref: 'C37', value: t.plantedSmall });
-        if (t.plantedLarge)      cells.push({ sheet, ref: 'C38', value: t.plantedLarge });
-        if (t.preservedSmall)    cells.push({ sheet, ref: 'C39', value: t.preservedSmall });
-        if (t.preservedLarge)    cells.push({ sheet, ref: 'C40', value: t.preservedLarge });
-        if (t.preservedSpecial)  cells.push({ sheet, ref: 'C41', value: t.preservedSpecial });
-        if (t.preservedHeritage) cells.push({ sheet, ref: 'C42', value: t.preservedHeritage });
+      }
+      // Tree counts on ANY BMP row (the template adds the col AN tree credit
+      // to every row's Rv): written to this BMP's own file on the tree sheet,
+      // next to its practice sheet.
+      for (const c of treeClasses) {
+        cells.push({ sheet: TREE_SHEET, ref: c.calcRef, value: c.count });
       }
 
       if (cells.length === 0) continue;

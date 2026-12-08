@@ -117,11 +117,14 @@
 //                                            Type "Non-structural sand filter"
 //   • parsed `type="Infiltration"`         → Group "Infiltration",
 //                                            Type "Infiltration trench"
-//   • parsed `type="Planted Trees"` → Group "Tree Planting and Preservation"
-//     spread key not stored in parser; default to < 40 ft type
-//     ("Tree planting - Average spread < 40 feet")
-//   • parsed `type="Preserve Trees"` → Group "Tree Planting and Preservation"
-//     default to "Tree preservation - Average spread <40 feet"
+//   • Trees (on a Planted / Preserve Trees row or on any other BMP row) →
+//     Group "Tree Planting and Preservation", one row per tree class
+//     (tree-rows.mjs). Small / large = average spread ≤ 40 ft / > 40 ft
+//     (SWMG Tables 3-52 / 3-53): planted small → "Tree planting - Average
+//     spread < 40 feet", planted large → "> 40 feet", preserved small / large
+//     likewise, special → "Tree preservation - Special", heritage →
+//     "Tree preservation - Heritage Trees". A tree row with no counts
+//     defaults to the < 40 ft type.
 //
 // No project-level header cells were found on the "Drainage Areas" or "BMPs"
 // sheets — the SWDB template does not ask for project name/number in those
@@ -130,6 +133,7 @@
 // Signature sheets pick up likely template drift indicators.
 
 import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
+import { bmpRowsWithTreeRows, bmpSuffix } from './tree-rows.mjs';
 
 export const target = {
   id: 'swdb-prow',
@@ -177,10 +181,12 @@ export const target = {
     },
 
     // -------- Per-BMP data ("BMPs") --------
+    // One row per BMP plus one tree row per tree class on any BMP row
+    // (tree-rows.mjs): the template credits trees on every BMP row.
     {
       sheet: 'BMPs',
       firstDataRow: 4,
-      source: 'bmps',
+      source: bmpRowsWithTreeRows,
       columns: [
         // B = BMP ID Number is an auto-formula in the blank — do NOT write.
         // C = Drainage Area Number (integer extracted from sdaId)
@@ -240,7 +246,7 @@ export const target = {
 
     // -------- BMP table --------
     bmpSdaNumber:       (bmp) => _sdaInt(bmp.sdaId),
-    bmpNumberInSda:     (bmp) => _bmpSuffix(bmp.name),
+    bmpNumberInSda:     (bmp) => bmp.bmpNumber ?? bmpSuffix(bmp.name),
     bmpGroup:           (bmp) => _bmpGroup(bmp),
     bmpType:            (bmp) => _bmpType(bmp),
     treeCount:          (bmp) => _bmpTreeCount(bmp),
@@ -273,13 +279,6 @@ function _sdaInt(sdaId) {
   return m ? Number(m[1]) : null;
 }
 
-// Extract the BMP suffix within an SDA: "BMP-02-A" → "A", "BMP-10-T" → "T".
-function _bmpSuffix(name) {
-  if (!name) return null;
-  const m = /-([A-Za-z0-9]+)$/.exec(String(name));
-  return m ? m[1] : name;
-}
-
 // Map parsed BMP type+subType to the SWDB "BMP Group" dropdown (column J).
 // Vocabulary source: 'BMP Types'!A column in swdb-prow.xlsx.
 function _bmpGroup(bmp) {
@@ -305,8 +304,9 @@ function _bmpGroup(bmp) {
 // Decision notes:
 //   • Permeable Pavement Enhanced defaults to "Porous asphalt - Enhanced" — most
 //     common PROW material; no material sub-field in the parsed template v1.
-//   • Tree spread (> 40 ft vs < 40 ft) is not stored; default to < 40 ft.
 function _bmpType(bmp) {
+  // Tree class → spread / preservation category (small ≤ 40 ft, large > 40 ft).
+  if (bmp.treeClass) return bmp.treeClass.swdb;
   const type = bmp.type;
   const sub  = bmp.subType;
   if (!type) return null;
@@ -329,24 +329,16 @@ function _bmpType(bmp) {
   if (type === 'Infiltration')         return 'Infiltration trench';
   if (type === 'Green Roof')           return 'Extensive green roof';
   if (type === 'Rainwater Harvesting') return 'Rainwater harvesting';
-  if (type === 'Planted Trees') {
-    // No spread data in parser v1 — default to < 40 ft.
-    return 'Tree planting - Average spread < 40 feet';
-  }
-  if (type === 'Preserve Trees') {
-    return 'Tree preservation - Average spread <40 feet';
-  }
+  // Tree rows with no counts (no tree class) default to the small (≤ 40 ft) type.
+  if (type === 'Planted Trees') return 'Tree planting - Average spread < 40 feet';
+  if (type === 'Preserve Trees') return 'Tree preservation - Average spread <40 feet';
   return null;
 }
 
-// Count all tree classes for a BMP row.
+// AB "Number of trees": the row's one tree class count (bmpRowsWithTreeRows);
+// other BMP rows → blank (their trees are on their own tree rows).
 function _bmpTreeCount(bmp) {
-  if (!bmp.trees) return null;
-  const t = bmp.trees;
-  const total = (t.plantedSmall || 0) + (t.plantedLarge || 0) +
-                (t.preservedSmall || 0) + (t.preservedLarge || 0) +
-                (t.preservedSpecial || 0) + (t.preservedHeritage || 0);
-  return total > 0 ? total : null;
+  return bmp.treeClass ? bmp.treeClass.count : null;
 }
 
 // Sum a parsed SDA land-cover field (preIn/preOut/postIn/postOut) across all

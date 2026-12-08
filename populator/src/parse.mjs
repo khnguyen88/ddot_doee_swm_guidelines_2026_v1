@@ -500,9 +500,12 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
       poolVol: req('WS Pool Vol (CF)'),
       edVol:   req('WS ED Vol (CF)'),
     };
-  } else if (type === 'Planted Trees' || type === 'Preserve Trees') {
-    row.trees = Object.fromEntries(_TREE_LABELS.map(([k, label]) => [k, req(label)]));
   }
+  // Tree counts: tree rows always; any other row only when it has counts
+  // (the template adds col AN tree credit to every row's Rv).
+  const trees = Object.fromEntries(_TREE_LABELS.map(([k, label]) => [k, req(label)]));
+  const isTreeRow = type === 'Planted Trees' || type === 'Preserve Trees';
+  if (isTreeRow || Object.values(trees).some(n => n > 0)) row.trees = trees;
 }
 
 // Old 66-col schema: fixed positions. New fields get neutral defaults so

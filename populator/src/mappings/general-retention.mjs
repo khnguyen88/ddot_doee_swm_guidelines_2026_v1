@@ -36,6 +36,7 @@
 // Signature sheets picked to detect template drift.
 
 import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
+import { bmpRowsWithTreeRows, bmpSuffix, isTreeType } from './tree-rows.mjs';
 
 export const target = {
   id: 'general-retention',
@@ -86,10 +87,12 @@ export const target = {
     },
 
     // ---------------- Per-BMP data ----------------
+    // One row per BMP plus one tree row per tree class on any BMP row
+    // (tree-rows.mjs): the template credits trees on every BMP row.
     {
       sheet: '2. BMP Data',
       firstDataRow: 7,
-      source: 'bmps',
+      source: bmpRowsWithTreeRows,
       columns: [
         { col: 'C', from: '*derive:bmpSdaNumber' },
         { col: 'D', from: '*derive:bmpNumberInSda' },
@@ -142,7 +145,7 @@ export const target = {
 
     // ---------- BMP table ----------
     bmpSdaNumber:            (bmp) => _sdaInt(bmp.sdaId),
-    bmpNumberInSda:          (bmp) => _bmpSuffix(bmp.name),
+    bmpNumberInSda:          (bmp) => bmp.bmpNumber ?? bmpSuffix(bmp.name),
     bmpGroup:                (bmp) => _bmpGroup(bmp),
     bmpTreeCount:            (bmp) => _bmpTreeCount(bmp),
 
@@ -170,18 +173,11 @@ function _sdaInt(sdaId) {
   return m ? Number(m[1]) : null;
 }
 
-// Extract the BMP suffix within an SDA from a canonical BMP name like
-// "BMP-02-A" → "A", "BMP-10-T" → "T".
-function _bmpSuffix(name) {
-  if (!name) return null;
-  const m = /-([A-Za-z0-9]+)$/.exec(String(name));
-  return m ? m[1] : name;
-}
-
 // Compute the dropdown-friendly "BMP Group" string (matches 'BMP Types'!A).
 // Fixture uses `type` ∈ {Bioretention, Permeable Pavement, Dry Swale, Planted Trees, Preserve Trees}
 // and `subType` ∈ {Standard, Enhanced, Underdrained Enhanced, '—', ...}.
 function _bmpGroup(bmp) {
+  if (bmp.treeClass) return bmp.treeClass.generalRetention;
   const type = bmp.type;
   const sub = bmp.subType;
   if (!type) return null;
@@ -201,28 +197,20 @@ function _bmpGroup(bmp) {
   if (type === 'Infiltration')          return 'Infiltration';
   if (type === 'Green Roof')            return 'Green Roof';
   if (type === 'Rainwater Harvesting')  return 'Rainwater Harvesting';
-  // Tree BMPs — one BMP row may represent multiple tree classes; map by
-  // whichever tree class is present (prefer the single most common one when
-  // a row only reports one class).
-  if (type === 'Planted Trees' || type === 'Preserve Trees') {
-    const t = bmp.trees || {};
-    if ((t.plantedSmall || 0) > 0)     return 'Tree Planting - Small Tree';
-    if ((t.plantedLarge || 0) > 0)     return 'Tree Planting - Large Tree';
-    if ((t.preservedHeritage || 0) > 0) return 'Tree Preservation - Heritage Tree';
-    if ((t.preservedSpecial || 0) > 0)  return 'Tree Preservation - Special Tree';
-    if ((t.preservedLarge || 0) > 0)    return 'Tree Preservation - Large Tree';
-    if ((t.preservedSmall || 0) > 0)    return 'Tree Preservation - Small Tree';
+  // Tree rows carry exactly one tree class (bmpRowsWithTreeRows); a tree row
+  // with no counts falls back to the small-tree group of its type.
+  if (isTreeType(type)) {
     return type === 'Planted Trees' ? 'Tree Planting - Small Tree' : 'Tree Preservation - Small Tree';
   }
   return type;
 }
 
+// Col I "Number of trees (Only for Tree Planting and Preservation)": the
+// row's one tree class count; a tree row with no counts → 0; other BMPs →
+// blank (their trees are on their own tree rows).
 function _bmpTreeCount(bmp) {
-  if (!bmp.trees) return null;
-  const t = bmp.trees;
-  return (t.plantedSmall || 0) + (t.plantedLarge || 0) +
-         (t.preservedSmall || 0) + (t.preservedLarge || 0) +
-         (t.preservedSpecial || 0) + (t.preservedHeritage || 0);
+  if (bmp.treeClass) return bmp.treeClass.count;
+  return isTreeType(bmp.type) ? 0 : null;
 }
 
 // Sum a parsed SDA field across all rows matching an sdaId + landUse list.
