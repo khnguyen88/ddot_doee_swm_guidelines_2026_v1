@@ -327,6 +327,21 @@ export function eisaBmpCredits(bmps, cdas, params) {
   });
 }
 
+// BMP rows credited in the EISA 438 check (deck / education EISA pages and
+// the timestep budget): one row per BMP with a positive credit, rvCf = the
+// template EISA credit (AT for underdrained rows, AS otherwise), so
+// Σ rvCf = template "Volume Infiltrated in BMPs". Not Rv applied: EISA 438
+// counts infiltration only, so piped underdrain flow earns nothing.
+export function eisaBmpStorage(bmps, cdas, params) {
+  return eisaBmpCredits(bmps, cdas, params)
+    .map((e, i) => ({
+      name: e.name, type: e.type, sdaId: bmps[i].sdaId, cdaId: bmps[i].cdaId,
+      underdrain: e.underdrain, rvAppliedCf: e.rvAppliedCf, rvReservoirCf: e.rvReservoirCf,
+      rvCf: e.creditCf,
+    }))
+    .filter(r => r.rvCf > 0);
+}
+
 // Per-SDA compliance rows: SWRv required = P/12 · Σ(post within-LOD area · Rv)
 // with Rv from PARAMS_Rv, and Rv provided from the SDA's BMPs. Feed the result
 // to swrvComplianceTableRows for the SITE TOTAL row.

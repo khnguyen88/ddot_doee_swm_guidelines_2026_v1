@@ -446,6 +446,19 @@ test('renderEisaComplianceSheet: lists BMP storage, both methods, applies note',
   assert.ok(html.includes('EISA §438 applies'));       // new note phrasing
 });
 
+test('renderEisaComplianceSheet: BMP column is the EISA credit and explains the underdrain rule', () => {
+  const html = renderEisaComplianceSheet(
+    sampleProject,
+    { preCf: 100, postCf: 150, deltaCf: 50 },
+    { preCf: 120, postCf: 180, deltaCf: 60 },
+    [{ name: 'B-1', type: 'Bioretention', sdaId: 'SDA-1', rvCf: 14, underdrain: 'Y' }],
+    'Yes',
+  );
+  assert.ok(html.includes('EISA credit (cf)'));
+  assert.ok(!html.includes('Rv Provided (cf)'));
+  assert.ok(html.includes('below the underdrain'));
+});
+
 test('renderEisaComplianceSheet: pass with BMP credits, correct messaging', () => {
   const bmpStorage = [{ name: 'B-1', type: 'Bioretention', sdaId: 'SDA-1', rvCf: 100 }];
   const html = renderEisaComplianceSheet(

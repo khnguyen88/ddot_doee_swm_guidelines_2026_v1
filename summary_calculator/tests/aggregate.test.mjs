@@ -667,3 +667,36 @@ test('eisaBmpCredits: underdrain rows credit Y·Z·SA_bot (AT), others Rv applie
   assert.equal(n.creditCf, n.rvAppliedCf);
   assert.ok(n.rvAppliedCf > 0);
 });
+
+// ─── EISA 438 BMP credit for the deck (template EISA_DIRECT / EISA_TR55) ────
+import { eisaBmpStorage } from '../src/aggregate.mjs';
+
+test('eisaBmpStorage: underdrained rows credit AT (storage below the pipe), others AS', async () => {
+  const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
+  const rows = eisaBmpStorage(d.bmps, d.cdas, d.params);
+  const by = Object.fromEntries(rows.map(r => [r.name, r]));
+  // BMP-02-A: Standard bio with underdrain: AT = d_sump · η_gravel · SA_bot, not Rv applied 196.875.
+  approx(by['BMP-02-A'].rvCf, 14);
+  approx(by['BMP-02-A'].rvAppliedCf, 196.875);
+  assert.equal(by['BMP-02-A'].underdrain, 'Y');
+  approx(by['BMP-05-S'].rvCf, 115.005);   // dry swale, no underdrain → AS
+  approx(by['BMP-04-T'].rvCf, 20);        // tree row → AS
+  approx(rows.reduce((s, r) => s + r.rvCf, 0), 1926.680, 1e-3);
+  assert.ok(rows.every(r => r.rvCf > 0));
+  assert.ok(rows.every(r => 'sdaId' in r && 'type' in r));
+});
+
+test('eisaBmpStorage: Trail total = Σ AS for non-underdrain rows + AT for SW-BR-C', async () => {
+  const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx');
+  const rows = eisaBmpStorage(d.bmps, d.cdas, d.params);
+  approx(rows.find(r => r.name === 'SW-BR-C').rvCf, 1876 * 0.4 * (1 - 0.25 - 4 / 12));
+  approx(rows.reduce((s, r) => s + r.rvCf, 0), 25298.477, 1e-3);
+});
+
+test('summary deck and education credit EISA 438 with eisaBmpStorage, not Rv applied', async () => {
+  for (const app of ['summary_calculator', 'education']) {
+    const src = await readFile(join(__dirname, '..', '..', app, 'src', 'ui.mjs'), 'utf8');
+    assert.match(src, /const bmpStorage = eisaBmpStorage\(bmps, cdas, params\);/, app);
+    assert.doesNotMatch(src, /const bmpStorage = rvProvidedPerBmp/, app);
+  }
+});

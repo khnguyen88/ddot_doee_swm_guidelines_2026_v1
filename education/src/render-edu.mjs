@@ -1383,9 +1383,9 @@ export function renderEisaComparisonEduPage(project, direct, tr55, tr16, bmpStor
   );
   const why = renderWhy(`
     <p>TR-55 and TR-16 should agree to within rounding (TR-16 bins P to 0.1″). Direct Determination uses a <b>different physical model</b> (24-hr Horton infiltration), so it typically diverges from the SCS methods on HSG B and C soils — Horton losses dominate those cases and drive pervious runoff to zero.</p>
-    <p>For every method, the <b>net result</b> after BMP storage credit is <i>Δ − Σ Rv_BMP</i>. A method passes when net ≤ 0.</p>
+    <p>For every method, the <b>net result</b> after BMP storage credit is <i>Δ − Σ V_inf</i>, where V_inf is each BMP's EISA credit (Rv applied, or only the storage below the underdrain for an underdrained BMP). A method passes when net ≤ 0.</p>
   `);
-  const bmpHeaders = ['BMP', 'Type', 'SDA', 'Rv Provided (cf)'];
+  const bmpHeaders = ['BMP', 'Type', 'SDA', 'EISA credit (cf)'];
   const bmpRows = bmpStorage.map(b => [b.name, b.type, b.sdaId, fmtN(b.rvCf, 0)]);
   const bmpTotal = bmpStorage.reduce((s, b) => s + (b.rvCf || 0), 0);
   bmpRows.push(['', '', 'TOTAL', fmtN(bmpTotal, 0)]);
@@ -1429,7 +1429,8 @@ export function renderEisaComparisonEduPage(project, direct, tr55, tr16, bmpStor
   `);
   const body =
     overview + why +
-    renderBlock('BMP STORAGE (RETENTION CREDIT)', renderDataTable(bmpHeaders, bmpRows)) +
+    renderBlock('BMP STORAGE (EISA 438 CREDIT)', renderDataTable(bmpHeaders, bmpRows)) +
+    `<p style="margin-top: 4px;">EISA §438 credits infiltration only, as the template EISA sheets do ("Volume Infiltrated in BMPs"): a BMP with an underdrain earns only the storage below the underdrain (d_sump × η_gravel × SA_bot, BMP col AT); every other BMP earns its Rv applied (col AS). The DOEE / EISA spreadsheet is the authoritative compliance source.</p>` +
     renderBlock('METHOD COMPARISON', renderDataTable(cmpHeaders, comparison)) +
     whyDiverge +
     renderWorked(`<p>${esc(summary)}</p><p><b>EISA §438 applies:</b> ${esc(electedMethod || '(not specified)')}</p>`);

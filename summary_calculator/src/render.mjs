@@ -941,10 +941,13 @@ export function renderExecutiveSummarySheet(project, agg, complianceRows, direct
   });
 }
 
+export const EISA_BMP_CREDIT_NOTE =
+  "EISA 438 credits infiltration only (template EISA_DIRECT / EISA_TR55 \"Volume Infiltrated in BMPs\"): a BMP with an underdrain earns only the storage below the underdrain (d_sump × η_gravel × SA_bot, BMP col AT); every other BMP earns its Rv applied (col AS).";
+
 // electedMethod is the value of PROJECT!B11 — a Yes/No field indicating whether
 // EISA §438 applies to this project, NOT a method selector.
 export function renderEisaComplianceSheet(project, direct, tr55, bmpStorage, electedMethod) {
-  const bmpHeaders = ['BMP', 'Type', 'SDA', 'Rv Provided (cf)'];
+  const bmpHeaders = ['BMP', 'Type', 'SDA', 'EISA credit (cf)'];
   const bmpRows = bmpStorage.map(b => [b.name, b.type, b.sdaId, fmtN(b.rvCf, 0)]);
   const bmpTotal = bmpStorage.reduce((s, b) => s + (b.rvCf || 0), 0);
   bmpRows.push(['', '', 'TOTAL', fmtN(bmpTotal, 0)]);
@@ -969,7 +972,8 @@ export function renderEisaComplianceSheet(project, direct, tr55, bmpStorage, ele
     : 'Neither method passes with BMP storage credited — additional retention required to meet EISA §438.';
 
   const body =
-    renderBlock('BMP STORAGE (RETENTION CREDIT)', renderDataTable(bmpHeaders, bmpRows)) +
+    renderBlock('BMP STORAGE (EISA 438 CREDIT)', renderDataTable(bmpHeaders, bmpRows)) +
+    renderNote(EISA_BMP_CREDIT_NOTE) +
     renderBlock('METHOD COMPARISON', renderDataTable(cmpHeaders, comparison)) +
     renderNote(`EISA §438 applies: ${electedMethod || '(PROJECT!B11 not specified)'}. ${summary}`);
   return renderSheetShell({

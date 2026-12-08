@@ -243,6 +243,8 @@ test('renderEisaComparisonEduPage: shows all three method totals + BMP storage',
   assert.ok(html.includes('TR-16'));
   assert.ok(html.includes('BMP'));
   assert.ok(html.includes('B-1'));
+  assert.ok(html.includes('EISA credit (cf)'));
+  assert.ok(html.includes('below the underdrain'));
 });
 
 test('renderDetentionEduPage: shows SCS CN formula + per-SDA table', () => {
