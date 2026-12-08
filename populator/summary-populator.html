@@ -856,7 +856,8 @@ function parseParams(sheet) {
  * }}
  * @throws if a required sheet is missing, if a legacy-schema workbook is detected,
  *         or if PROJECT!B9/B10 (Retention/EISA rainfall) are empty.
- */function parseWorkbook(wb) {
+ */
+function parseWorkbook(wb) {
   rejectLegacySchema(wb);
   for (const name of REQUIRED_SHEETS) requireSheet(wb, name);
 
