@@ -83,60 +83,78 @@ SDA_ROWS = [
 ]
 
 
-# CDAs — one per structural BMP, sized to not cap retention credit.
-# postIn is chosen so Max BMP Credit = postIn × 1.7 / 12 ≥ expected Sv.
-# The HSG on each row is the underlying soil; the BMP Ksat lookup reads it.
+# CDAs — one per structural BMP. The HSG on a CDA row is the underlying
+# soil; the BMP Ksat lookup reads the most restrictive HSG in the CDA.
+#
+# Permeable pavement: each CDA is the porous-asphalt surface (BMP land
+# cover = Ap) plus only the adjacent trail impervious that sheet-flows onto
+# it (~0.4 x Ap, DOEE wants PP run-on to be mostly impervious):
+#   CDA-PA-A  21,964 + 8,500  = 30,464 sf   (HSG A)
+#   CDA-PA-B  34,051 + 13,500 = 47,551 sf   (HSG B)
+#   CDA-PA-C  71,188 + 28,000 = 99,188 sf   (HSG C)
+# The PP storage (Ap x dp x 0.4 plus the infiltration term) is far above
+# the DOEE 1.7" cap on the CDA, so each PP's retention credit is capped at
+# Max BMP Credit = CDA x 1.7 / 12 (4,316 / 6,736 / 14,052 CF): the PP
+# retains the full 1.7" storm from its whole CDA.
+#
+# Bioretention / bio-swale CDAs sit in the regraded grass: BMP footprint
+# (= SA_top) + a strip of trail impervious + grass. SA:CDA stays inside
+# DOEE's 3%..10% band:
+#   SW-BR-B   804 / 12,000 = 6.7%
+#   SW-BR-C 2,329 / 30,000 = 7.8%
+#   SW-BS-B   500 /  8,000 = 6.25%
 #
 # Every CDA lies inside SDA-1, so for each land cover the CDA areas summed
 # over all CDAs stay within the SDA_Proposed area (HSG counts for the
 # pervious covers only; impervious / BMP rows are "any HSG"):
-#   Impervious      60,352 <=  63,040
-#   Compacted A     30,000 <=  36,952
-#   Compacted B     50,000 <=  72,601
-#   Compacted C    128,812 <= 194,750
+#   Impervious      62,000 <=  63,040
+#   Compacted B     13,696 <=  72,601
+#   Compacted C     20,671 <= 194,750
 #   BMP            130,836 <= 130,836
-#
-# Permeable-pavement CDAs = the porous-asphalt surface (BMP land cover = Ap)
-# plus the regraded grass shoulders that sheet-flow onto it and a little
-# trail impervious. Totals stay 60,000 / 90,000 / 200,000 sf, so the Max
-# BMP Credit is unchanged. The HSG of the grass / impervious rows sets the
-# PP Ksat (A, B, C).
-#
-# Bio / swale CDAs carry a "BMP" land-cover row equal to the BMP's SA_top
-# (plan footprint), carved out of the CDA's impervious row so CDA totals are
-# unchanged. SA:CDA stays inside DOEE's 3%..10% band:
-#   SW-BR-B   804 / 12,000 = 6.7%
-#   SW-BR-C 2,329 / 30,000 = 7.8%
-#   SW-BS-B   500 /  8,000 = 6.25%
 #
 # Tuple shape:
 #   (cda_id, sda_id, land_use, hsg, area_within_lod)
 CDA_ROWS_PROPOSED = [
     ("CDA-PA-A", "SDA-1", "BMP",                    "",  21964),  # porous asphalt Ap
-    ("CDA-PA-A", "SDA-1", "Compacted (Open Space)", "A", 30000),
-    ("CDA-PA-A", "SDA-1", "Impervious Vehicular",   "A",  8036),  # 60,000 total
+    ("CDA-PA-A", "SDA-1", "Impervious Vehicular",   "A",  8500),  # 30,464 total
     ("CDA-PA-B", "SDA-1", "BMP",                    "",  34051),  # porous asphalt Ap
-    ("CDA-PA-B", "SDA-1", "Compacted (Open Space)", "B", 50000),
-    ("CDA-PA-B", "SDA-1", "Impervious Vehicular",   "B",  5949),  # 90,000 total
+    ("CDA-PA-B", "SDA-1", "Impervious Vehicular",   "B", 13500),  # 47,551 total
     ("CDA-PA-C", "SDA-1", "BMP",                    "",  71188),  # porous asphalt Ap
-    ("CDA-PA-C", "SDA-1", "Compacted (Open Space)", "C", 128812), # 200,000 total
-    ("CDA-BR-B", "SDA-1", "Impervious Vehicular", "B",  11196),   # 12,000 - 804
-    ("CDA-BR-B", "SDA-1", "BMP",                  "",     804),
-    ("CDA-BR-C", "SDA-1", "Impervious Vehicular", "C",  27671),   # 30,000 - 2,329
-    ("CDA-BR-C", "SDA-1", "BMP",                  "",    2329),
-    ("CDA-BS-B", "SDA-1", "Impervious Vehicular", "B",   7500),   # 8,000 - 500
-    ("CDA-BS-B", "SDA-1", "BMP",                  "",     500),
+    ("CDA-PA-C", "SDA-1", "Impervious Vehicular",   "C", 28000),  # 99,188 total
+    ("CDA-BR-B", "SDA-1", "BMP",                    "",    804),
+    ("CDA-BR-B", "SDA-1", "Impervious Vehicular",   "B",  3000),
+    ("CDA-BR-B", "SDA-1", "Compacted (Open Space)", "B",  8196),  # 12,000 total
+    ("CDA-BR-C", "SDA-1", "BMP",                    "",   2329),
+    ("CDA-BR-C", "SDA-1", "Impervious Vehicular",   "C",  7000),
+    ("CDA-BR-C", "SDA-1", "Compacted (Open Space)", "C", 20671),  # 30,000 total
+    ("CDA-BS-B", "SDA-1", "BMP",                    "",    500),
+    ("CDA-BS-B", "SDA-1", "Impervious Vehicular",   "B",  2000),
+    ("CDA-BS-B", "SDA-1", "Compacted (Open Space)", "B",  5500),  # 8,000 total
 ]
 
-# CDA_Existing: same CDA totals; the BMP footprints were part of the
-# pre-development cover ("BMP" is not a valid CDA_Existing land use).
+# CDA_Existing: same CDA totals (Area Match), carved out of the SDA's
+# pre-development cover — the narrower existing trail plus grass and woods
+# ("BMP" is not a valid CDA_Existing land use). Summed over the CDAs each
+# cover stays within SDA_Existing:
+#   Impervious 71,000 <= 104,523
+#   Compacted A 14,000 <= 28,343;  B 35,000 <= 56,686;  C 63,000 <= 151,163
+#   Woods     A  6,464 <= 18,895;  B 11,551 <= 32,791;  C 26,188 <= 105,778
 CDA_ROWS_EXISTING = [
-    ("CDA-PA-A", "SDA-1", "Impervious Vehicular", "A", 60000),
-    ("CDA-PA-B", "SDA-1", "Impervious Vehicular", "B", 90000),
-    ("CDA-PA-C", "SDA-1", "Impervious Vehicular", "C", 200000),
-    ("CDA-BR-B", "SDA-1", "Impervious Vehicular", "B",  12000),
-    ("CDA-BR-C", "SDA-1", "Impervious Vehicular", "C",  30000),
-    ("CDA-BS-B", "SDA-1", "Impervious Vehicular", "B",   8000),
+    ("CDA-PA-A", "SDA-1", "Impervious Vehicular",   "A", 10000),
+    ("CDA-PA-A", "SDA-1", "Compacted (Open Space)", "A", 14000),
+    ("CDA-PA-A", "SDA-1", "Natural (Woods)",        "A",  6464),  # 30,464
+    ("CDA-PA-B", "SDA-1", "Impervious Vehicular",   "B", 16000),
+    ("CDA-PA-B", "SDA-1", "Compacted (Open Space)", "B", 20000),
+    ("CDA-PA-B", "SDA-1", "Natural (Woods)",        "B", 11551),  # 47,551
+    ("CDA-PA-C", "SDA-1", "Impervious Vehicular",   "C", 33000),
+    ("CDA-PA-C", "SDA-1", "Compacted (Open Space)", "C", 40000),
+    ("CDA-PA-C", "SDA-1", "Natural (Woods)",        "C", 26188),  # 99,188
+    ("CDA-BR-B", "SDA-1", "Impervious Vehicular",   "B",  3000),
+    ("CDA-BR-B", "SDA-1", "Compacted (Open Space)", "B",  9000),  # 12,000
+    ("CDA-BR-C", "SDA-1", "Impervious Vehicular",   "C",  7000),
+    ("CDA-BR-C", "SDA-1", "Compacted (Open Space)", "C", 23000),  # 30,000
+    ("CDA-BS-B", "SDA-1", "Impervious Vehicular",   "B",  2000),
+    ("CDA-BS-B", "SDA-1", "Compacted (Open Space)", "B",  6000),  # 8,000
 ]
 
 
