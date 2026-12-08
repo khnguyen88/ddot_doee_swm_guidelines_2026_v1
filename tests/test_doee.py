@@ -2,7 +2,7 @@
 import pytest
 import openpyxl
 
-from workbook.builders import params, project, sda, cda, bmp, doee
+from workbook.builders import params, project, sda, cda, bmp, doee, area_summary
 
 
 @pytest.fixture
@@ -149,9 +149,10 @@ def test_doee_detention_bmp_sheet_exists_with_24_cols():
 
 
 def test_doee_detention_bmp_rows_fully_formula_driven():
-    """Rows 4..13: col A lists the distinct CDA IDs dynamically (references the
-    Area_Summary CDA ID slots, not hard-coded CDA-1..CDA-10); cols B..K are
-    formulas that blank out when the ID slot is empty."""
+    """One row per Area_Summary CDA slot (rows 4..23 for the 20 slots at
+    Area_Summary rows 28..47): col A lists the distinct CDA IDs dynamically
+    (references the Area_Summary CDA ID slots, not hard-coded IDs); every
+    other column is a formula that blanks out when the ID slot is empty."""
     w = openpyxl.Workbook()
     w.remove(w.active)
     params.build_params_sheet(w)
@@ -165,14 +166,16 @@ def test_doee_detention_bmp_rows_fully_formula_driven():
     doee.build_doee_detention(w)
     doee.build_doee_detention_bmp(w)
     ws = w["DOEE_DETENTION_BMP"]
-    for i in range(10):
+    n_slots = area_summary.CDA_LAST_DATA_ROW - area_summary.CDA_FIRST_DATA_ROW + 1
+    assert n_slots == 20
+    for i in range(n_slots):
         r = 4 + i
         a = ws.cell(row=r, column=1).value
-        slot = f"Area_Summary'!A{28 + i}"
+        slot = f"Area_Summary'!A{area_summary.CDA_FIRST_DATA_ROW + i}"
         assert isinstance(a, str) and a.startswith("="), f"A{r} must be a formula: {a!r}"
         assert slot in a, f"A{r} must reference the Area_Summary CDA slot {slot}: {a!r}"
         assert '""' in a, f"A{r} must yield \"\" for an empty slot: {a!r}"
-        for c in range(2, 12):
+        for c in range(2, 25):
             v = ws.cell(row=r, column=c).value
             assert isinstance(v, str) and v.startswith("="), (
                 f"row {r} col {c} should be a formula; got {v!r}"
@@ -180,6 +183,55 @@ def test_doee_detention_bmp_rows_fully_formula_driven():
             assert v.startswith(f'=IF($A{r}="",""'), (
                 f"row {r} col {c} must be blank-safe on an empty ID; got {v[:40]!r}"
             )
+
+
+def test_doee_detention_bmp_lookups_span_all_cda_slots():
+    """Cols C (SDA) and F (DA) INDEX/MATCH over the full Area_Summary CDA
+    section, and nothing sits below the last slot row."""
+    w = openpyxl.Workbook()
+    w.remove(w.active)
+    params.build_params_sheet(w)
+    project.build_project_sheet(w)
+    sda.build_sda_existing_sheet(w)
+    sda.build_sda_proposed_sheet(w)
+    cda.build_cda_existing_sheet(w)
+    cda.build_cda_proposed_sheet(w)
+    area_summary.build_area_summary(w)
+    bmp.build_bmp_sheet(w, n_rows=50)
+    doee.build_doee_detention_bmp(w)
+    ws = w["DOEE_DETENTION_BMP"]
+    first, last = area_summary.CDA_FIRST_DATA_ROW, area_summary.CDA_LAST_DATA_ROW
+    last_row = 4 + (last - first)
+    for r in (4, last_row):
+        for c in (3, 6):
+            v = ws.cell(row=r, column=c).value
+            assert f"$A${first}:$A${last}" in v, f"{ws.cell(row=r, column=c).coordinate}: {v[:120]!r}"
+    assert ws.max_row == last_row
+    assert ws.cell(row=last_row + 1, column=1).value is None
+
+
+def test_doee_detention_bmp_lists_more_than_ten_cdas(tmp_path):
+    """A project with 12 CDAs: all 12 Area_Summary slots that hold an ID
+    have a DOEE_DETENTION_BMP row (CDAs 11 and 12 were dropped before)."""
+    from workbook.__main__ import build_workbook
+    w = build_workbook()
+    ws_c = w["CDA_Proposed"]
+    for k in range(12):
+        r = 4 + k
+        ws_c.cell(r, 1).value = f"CDA-{k + 1}"
+        ws_c.cell(r, 2).value = "SDA-1"
+        ws_c.cell(r, 3).value = "Impervious Vehicular"
+        ws_c.cell(r, 5).value = 1000
+    path = tmp_path / "twelve.xlsx"
+    w.save(path)
+    w = openpyxl.load_workbook(path)
+    ws = w["DOEE_DETENTION_BMP"]
+    a_slots = [ws.cell(row=4 + k, column=1).value for k in range(12)]
+    for k, a in enumerate(a_slots):
+        assert f"'Area_Summary'!A{area_summary.CDA_FIRST_DATA_ROW + k}" in a, a
+        # The Area_Summary slot it mirrors is the distinct-ID formula.
+        slot = w["Area_Summary"].cell(area_summary.CDA_FIRST_DATA_ROW + k, 1).value
+        assert "'CDA_Proposed'!$A$4:$A$103" in slot
 
 
 def test_doee_detention_bmp_pre_cn_uses_cda_existing_col_e():

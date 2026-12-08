@@ -66,6 +66,8 @@ SDA_SUMMARY_FIRST = AREA_SDA_FIRST   # row of SDA-1 on Area_Summary
 CDA_FIRST = 4
 CDA_LAST = 103
 CDA_SUMMARY_FIRST = AREA_CDA_FIRST   # row of CDA-1 on Area_Summary
+# One DOEE_DETENTION_BMP row per Area_Summary CDA slot (20).
+N_CDA_SLOTS = AREA_CDA_LAST - AREA_CDA_FIRST + 1
 
 DETENTION_USER_NOTE = (
     "Note: Pre/Post CN composites and runoff depths use land cover "
@@ -548,9 +550,10 @@ def build_doee_detention_bmp(wb: Workbook) -> None:
         styles.hdr(ws, 3, i, h, styles.BS)
     ws.row_dimensions[3].height = 42
 
-    # DOEE_DETENTION_BMP mirrors the official sheet's 10-row capacity,
-    # so iterate over the first 10 Area_Summary CDA rows.
-    cda_summary_last = CDA_SUMMARY_FIRST + 10 - 1
+    # One row per Area_Summary CDA slot, so every CDA listed there appears.
+    cda_summary_last = AREA_CDA_LAST
+    first_row = 4
+    last_row = first_row + N_CDA_SLOTS - 1
 
     def _sumifs_cda_landuse(area_col: str, cda_cell: str, land_use: str,
                             sheet: str = "CDA_Proposed") -> str:
@@ -574,8 +577,8 @@ def build_doee_detention_bmp(wb: Workbook) -> None:
                f"+{bmp_}*INDEX(PARAMS_DetentionCN,4,2))")
         return f"=IFERROR({num}/{total},0)"
 
-    for i in range(10):
-        r = 4 + i
+    for i in range(N_CDA_SLOTS):
+        r = first_row + i
         cda_cell = f"A{r}"
 
         # A: CDA_ID — mirrors the i-th Area_Summary CDA slot, which auto-lists
@@ -655,7 +658,7 @@ def build_doee_detention_bmp(wb: Workbook) -> None:
     # Blank-safe: every computed column shows "" when the CDA_ID slot is
     # empty, so unused rows neither SUMIFS blank-ID inputs nor flag
     # detention as required.
-    for r in range(4, 4 + 10):
+    for r in range(first_row, last_row + 1):
         for c in range(2, len(headers) + 1):
             cell = ws.cell(row=r, column=c)
             v = cell.value
@@ -663,7 +666,6 @@ def build_doee_detention_bmp(wb: Workbook) -> None:
                 cell.value = f'=IF($A{r}="","",{v[1:]})'
 
     # Column-group dividers.
-    last_row = 4 + 10 - 1
     styles.apply_right_divider(ws, 3,  3, last_row)   # end of ID block
     styles.apply_right_divider(ws, 7,  3, last_row)   # end of CN+DA+Sv
     styles.apply_right_divider(ws, 13, 3, last_row)   # end of 2-yr block
