@@ -15,3 +15,12 @@ for (const name of ['calc', 'aggregate', 'parse']) {
       `${name}.mjs diverges — run \`bash scripts/sync-education-engines.sh\``);
   });
 }
+
+for (const name of ['calc', 'aggregate', 'parse']) {
+  test(`engine-parity: comp_sheets ${name}.mjs byte-identical with summary_calculator`, async () => {
+    const summary = await readFile(join(ROOT, 'summary_calculator', 'src', `${name}.mjs`), 'utf8');
+    const comp    = await readFile(join(ROOT, 'comp_sheets',        'src', `${name}.mjs`), 'utf8');
+    assert.equal(comp, summary,
+      `comp_sheets ${name}.mjs diverges — run \`bash scripts/sync-education-engines.sh\``);
+  });
+}
