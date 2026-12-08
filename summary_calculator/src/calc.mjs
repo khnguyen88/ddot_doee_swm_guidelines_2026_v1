@@ -340,6 +340,43 @@ export function drySwaleFreeboardFt({
   return ends.length ? Math.min(...ends) : null;
 }
 
+// Bioretention 72-hour infiltration — official SWMP-BMP Calc
+// '3.6 Bioretention' C68..C73:
+//   C68 Ksat (note E68: must exceed 0.1 ft/day)   C69 td = 3 d   C70 nr = 0.4
+//   C71 d_sump,max = Ksat·td/nr (Enhanced with Underdrain only)
+//   C72 Sv_infiltrate = SA_bottom·Ksat·td
+//   C73 Enhanced: Sv ≤ Sv_infiltrate; Enhanced with Underdrain:
+//       d_sump ≤ d_sump,max → "Drains within 72 hours", else
+//       "Exceeds 72 hours"; Standard → N/A.
+// d_sump is template col Y (gravel below the underdrain). A blank SA_bot
+// means SA_bot = SA_top.
+export const BIO_TD_DAYS = 3;
+export const BIO_SUMP_NR = 0.4;
+export const BIO_MIN_KSAT = 0.1;
+export const BIO_DRAINS = 'Drains within 72 hours';
+export const BIO_EXCEEDS = 'Exceeds 72 hours';
+
+export function bioInfiltrationCheck({ subType, saTop, saBot, ksat, sv, dSump }) {
+  const k = _num(ksat);
+  const bot = saBot == null ? _num(saTop) : _num(saBot);
+  const svInfiltrate = bot * k * BIO_TD_DAYS;
+  const ud = subType === 'Enhanced w/ Underdrain';
+  const enh = subType === 'Enhanced';
+  if (!ud && !enh) {
+    return { applies: false, status: 'N/A', ksat: k, ksatOk: null, tdDays: BIO_TD_DAYS,
+             svInfiltrate, dSumpMax: null, drains: null, steps: [] };
+  }
+  const dSumpMax = ud ? k * BIO_TD_DAYS / BIO_SUMP_NR : null;
+  const drains = ud ? _num(dSump) <= dSumpMax : _num(sv) <= svInfiltrate;
+  const steps = ud
+    ? [{ expr: 'd_sump,max = Ksat × t_d / η_r   (t_d = 3 d, η_r = 0.4)',
+         sub: `${k} × ${BIO_TD_DAYS} / ${BIO_SUMP_NR}`, eval: fmt(dSumpMax, 3), result: dSumpMax }]
+    : [{ expr: 'Sv_infiltrate = SA_bot × Ksat × t_d   (t_d = 3 d)',
+         sub: `${bot} × ${k} × ${BIO_TD_DAYS}`, eval: fmt(svInfiltrate, 2), result: svInfiltrate }];
+  return { applies: true, status: drains ? BIO_DRAINS : BIO_EXCEEDS, ksat: k,
+           ksatOk: k >= BIO_MIN_KSAT, tdDays: BIO_TD_DAYS, svInfiltrate, dSumpMax, drains, steps };
+}
+
 // Default Ksat (template PP col I / Bio col AB): for PP Enhanced /
 // Underdrained Enhanced and Bio Enhanced / Enhanced w/ Underdrain, the
 // PARAMS_Ksat value of the most restrictive HSG (D > C > B > A) with area in
