@@ -268,6 +268,13 @@ PP_AV = _cascade([
 ])
 
 
+def _pond_range(sheet):
+    """Official ponding note (0.25–1.5 ft): '3.6 Bioretention', '3.9 O-2 Dry Swale' E36."""
+    return C("chkPondRange", "Ponding depth, official 0.25–1.5 ft", "in_dPond", "ft",
+             f"{sheet} note; not in the template Sizing Check",
+             _verdict("AND(in_dPond>=0.25,in_dPond<=1.5)", "WARN"))
+
+
 def _end_fb(end):
     tops = [f"in_topBank{end}", f"in_top{end}", f"in_curbCut{end}", f"in_sidewalk{end}"]
     blank = "AND(" + ",".join(f'{t}=""' for t in tops) + ")"
@@ -280,9 +287,7 @@ CHECKS = {
     "bio": _stack_checks(0.03, 0.10, 2.0, 1.0) + [
         I("minPond", "Minimum ponding depth", "ft", 0.5, "PARAMS_BMPSizingRules"),
         C("chkPond", "Ponding depth ≥ minimum (template)", "in_dPond", "ft", check=_verdict("in_dPond>=in_minPond")),
-        C("chkPondRange", "Ponding depth, official 0.25–1.5 ft", "in_dPond", "ft",
-          "'3.6 Bioretention' note; not in the template Sizing Check",
-          _verdict("AND(in_dPond>=0.25,in_dPond<=1.5)", "WARN")),
+        _pond_range("'3.6 Bioretention'"),
         I("ksatMin", "Minimum Ksat", "ft/d", BIO_MIN_KSAT, "'3.6 Bioretention' E68"),
         C("chkKsat", "Ksat ≥ 0.1 ft/d (Enhanced designs)", "in_ksat", "ft/d",
           check=f'IF({ENH},IF(in_ksat>=in_ksatMin,"OK","NG"),"N/A")'),
@@ -307,6 +312,7 @@ CHECKS = {
     ],
     "swale": _stack_checks(0.03, 0.10, 1.5, 1.0) + [
         C("chkHcd", "Check-dam height = ponding depth", "in_hCd", "ft", check=_verdict("ABS(in_hCd-in_dPond)<=0.01")),
+        _pond_range("'3.9 O-2 Dry Swale' E36"),
         I("minFb", "Minimum freeboard", "ft", 0.25, "DDOT §33.14.5.5: 3 in"),
         C("fbUs", "Freeboard, upstream end", _end_fb("Us"), "ft"),
         C("fbDs", "Freeboard, downstream end", _end_fb("Ds"), "ft"),

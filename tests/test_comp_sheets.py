@@ -141,3 +141,11 @@ def test_detention_verdicts_need_numeric_inputs(kind):
     # No other formula compares a possibly-text cell with ">" unguarded.
     for key in ("cs_q2Adj", "cs_cn2Adj", "cs_q15Adj", "cs_cn15Adj"):
         assert "ISNUMBER" in _formula(wb, key), key
+
+
+def test_swale_has_the_official_ponding_range_warning():
+    """Official '3.9 O-2 Dry Swale' E36: ponding 0.25–1.5 ft, as bioretention."""
+    for kind in ("bio", "swale"):
+        wb = cs.build_blank(kind)
+        assert _formula(wb, "ck_chkPondRange") == (
+            '=IFERROR(IF(AND(in_dPond>=0.25,in_dPond<=1.5),"OK","WARN"),"—")'), kind

@@ -142,6 +142,16 @@ function ccFootprintLines(ctx, bmp, g, r, add) {
   return { shared, footprintArea };
 }
 
+// Official ponding note, 0.25–1.5 ft ('3.6 Bioretention'; '3.9 O-2 Dry Swale'
+// E36). A warning only: the template Sizing Check does not test it.
+function ccPondRangeLine(g, sheet) {
+  const inRange = cuZ(g.dPond) >= 0.25 && cuZ(g.dPond) <= 1.5;
+  return ccL({ key: 'chkPondRange', cell: 'cs', label: 'Ponding depth (official range)', symbol: 'd_pond',
+    equation: '0.25 ≤ d_pond ≤ 1.5 ft', substituted: `0.25 ≤ ${ccN(cuZ(g.dPond))} ≤ 1.5`,
+    value: cuZ(g.dPond), units: 'ft', check: inRange ? 'OK' : 'WARN',
+    note: `Official ${sheet} note; not part of the template Sizing Check` });
+}
+
 function ccChecksBio(ctx, bmp, model) {
   const g = bmp.bio;
   const r = sizingRulesFor(bmp);
@@ -154,11 +164,7 @@ function ccChecksBio(ctx, bmp, model) {
   add(ccL({ key: 'chkPond', cell: 'cs', label: 'Ponding depth (template rule)', symbol: 'd_pond',
     equation: 'd_pond ≥ minimum', substituted: `${ccN(cuZ(g.dPond))} ≥ ${ccN(r.minPond)}`,
     value: cuZ(g.dPond), units: 'ft', check: cuZ(g.dPond) >= r.minPond ? 'OK' : 'NG' }));
-  const inRange = cuZ(g.dPond) >= 0.25 && cuZ(g.dPond) <= 1.5;
-  add(ccL({ key: 'chkPondRange', cell: 'cs', label: 'Ponding depth (official range)', symbol: 'd_pond',
-    equation: '0.25 ≤ d_pond ≤ 1.5 ft', substituted: `0.25 ≤ ${ccN(cuZ(g.dPond))} ≤ 1.5`,
-    value: cuZ(g.dPond), units: 'ft', check: inRange ? 'OK' : 'WARN',
-    note: "Official '3.6 Bioretention' note; not part of the template Sizing Check" }));
+  add(ccPondRangeLine(g, "'3.6 Bioretention'"));
 
   const ksat = cuZ(bmpKsat(bmp, ctx.cdas, ctx.params));
   const saBot = g.saBot ?? g.saTop;
@@ -242,6 +248,7 @@ function ccChecksSwale(ctx, bmp, model) {
   add(ccL({ key: 'chkHcd', cell: 'cs', label: 'Check-dam height equals ponding depth', symbol: 'H_cd',
     equation: '|H_cd − d_pond| ≤ 0.01 ft', substituted: `|${ccN(cuZ(g.checkDamHeight))} − ${ccN(cuZ(g.dPond))}|`,
     value: cuZ(g.checkDamHeight), units: 'ft', check: hcdOk ? 'OK' : 'NG' }));
+  add(ccPondRangeLine(g, "'3.9 O-2 Dry Swale' E36"));
 
   const fb = drySwaleFreeboardFt({ invUs: g.invUs, invDs: g.invDs, checkDamHeight: g.checkDamHeight,
     head15: g.head15, topBankUs: g.topBankUs, topBankDs: g.topBankDs, topUs: g.topUs, topDs: g.topDs,

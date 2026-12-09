@@ -130,3 +130,15 @@ test('checks: Trail SW-PA-A drawdown 1 × 0.4 / 4.8', () => {
   assert.equal(line(m, 'chkReservoir').check, 'OK');
   assert.ok(['✓', AV.SHARED].includes(m.avResult));
 });
+
+test("checks: dry swale ponding 0.25–1.5 ft (official '3.9 O-2 Dry Swale' E36) is a WARN line", () => {
+  const m = model(two, 'BMP-03-SW-DOEE');
+  const l = line(m, 'chkPondRange');
+  assert.equal(l.check, 'OK');
+  assert.equal(l.value, two.bmps.find(b => b.name === 'BMP-03-SW-DOEE').swale.dPond);
+  const p = loadParsed(SAMPLES.two);
+  p.bmps.find(b => b.name === 'BMP-03-SW-DOEE').swale.dPond = 0.2;
+  assert.equal(line(model(p, 'BMP-03-SW-DOEE'), 'chkPondRange').check, 'WARN');
+  p.bmps.find(b => b.name === 'BMP-03-SW-DOEE').swale.dPond = 1.6;
+  assert.equal(line(model(p, 'BMP-03-SW-DOEE'), 'chkPondRange').check, 'WARN');
+});
