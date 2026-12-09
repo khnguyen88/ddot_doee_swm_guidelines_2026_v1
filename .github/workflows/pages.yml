@@ -42,12 +42,16 @@ jobs:
       - name: Build education dist
         run: node education/build.js
 
+      - name: Build comp sheets dist
+        run: node comp_sheets/build.js
+
       - name: Stage the Pages site
         run: |
           mkdir -p _site
           cp summary_calculator/summary-calculator.html _site/summary-calculator.html
           cp populator/summary-populator.html         _site/populator.html
           cp education/education.html                 _site/education.html
+          cp comp_sheets/comp-sheets.html               _site/comp-sheets.html
           cp SW_Required_Provided_DOEE_EISA438.xlsx                       _site/blank-template.xlsx || true
           cp SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx   _site/sample-minnesota-ave.xlsx || true
           cp SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx          _site/sample-trail.xlsx || true
@@ -88,7 +92,7 @@ jobs:
           <body>
             <div class="wrap">
               <h1>DDOT DOEE SWM Guidelines 2026 — Apps</h1>
-              <div class="sub">Three offline-capable browser apps for DC stormwater compliance workflows. All open from a single HTML file (no server, no network calls once loaded).</div>
+              <div class="sub">Four offline-capable browser apps for DC stormwater compliance workflows. All open from a single HTML file (no server, no network calls once loaded).</div>
 
               <div class="card">
                 <h2>Summary Calculator</h2>
@@ -106,6 +110,12 @@ jobs:
                 <h2>Education</h2>
                 <p>Pedagogical walkthrough of the full DOEE / EISA 438 compliance process. Every page shows equation → substitution → arithmetic → result. Includes the TR-16 Exhibit 2-7A lookup tables and a side-by-side comparison of all three EISA 438 methods.</p>
                 <a class="btn" href="./education.html">Open Education →</a>
+              </div>
+
+              <div class="card">
+                <h2>Comp Sheets</h2>
+                <p>Computation sheets for each Bioretention, Dry Swale and Permeable Pavement BMP in a filled template: givens, retention with the treatment-train cap, sizing checks (template Sizing Check plus the official 72-hour rule), detention and EISA 438. Prints as numbered sheets or downloads one live-formula Excel workbook per BMP.</p>
+                <a class="btn" href="./comp-sheets.html">Open Comp Sheets →</a>
               </div>
 
               <div class="downloads">

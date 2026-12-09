@@ -14,6 +14,7 @@ on:
       - 'tests/test_calc_mjs_against_doee_hand_calcs.py'
       - 'tests/test_validate_doee_calc_parity.py'
       - 'tests/test_validate_formula_shapes.py'
+      - 'tests/test_comp_sheets.py'
       - '.github/workflows/formula-drift.yml'
   pull_request:
     paths:
@@ -27,6 +28,7 @@ on:
       - 'tests/test_calc_mjs_against_doee_hand_calcs.py'
       - 'tests/test_validate_doee_calc_parity.py'
       - 'tests/test_validate_formula_shapes.py'
+      - 'tests/test_comp_sheets.py'
       - '.github/workflows/formula-drift.yml'
 
 jobs:
@@ -53,3 +55,6 @@ jobs:
 
       - name: Run JS hand-calc parity tests
         run: python -m pytest tests/test_calc_mjs_against_doee_hand_calcs.py -v
+
+      - name: Comp sheet Excel blanks build and keep their formulas
+        run: python -m pytest tests/test_comp_sheets.py -v
