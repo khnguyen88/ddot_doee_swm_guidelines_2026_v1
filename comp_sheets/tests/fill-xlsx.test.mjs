@@ -63,3 +63,19 @@ test('buildCompZip: one filled workbook per model, unique names', async () => {
   const dup = await JSZip.loadAsync(await bytesOf(await buildCompZip([swAct, swAct], blanks)));
   assert.deepEqual(Object.keys(dup.files).sort(), ['BMP-04-SW-ACT_dry-swale-2.xlsx', 'BMP-04-SW-ACT_dry-swale.xlsx']);
 });
+
+test('fillCompSheet: a BMP with no CDA leaves the detention inputs blank and its verdicts guarded', async () => {
+  const p = loadParsed(SAMPLES.two);
+  p.bmps.find(b => b.name === 'BMP-01-BIO-A').cdaId = null;
+  const m = buildCompModels(p).models.find(x => x.bmpName === 'BMP-01-BIO-A');
+  assert.equal(m.inputs.cnPre, undefined);
+  const out = await bytesOf(await fillCompSheet(blanks.bio, m));
+  const names = await readDefinedNames(await JSZip.loadAsync(out));
+  const ws = sheetOf(out);
+  for (const k of ['cnPre', 'cnPost', 'daDet', 'svCda']) {
+    assert.ok(ws[names[`in_${k}`].ref]?.v == null || ws[names[`in_${k}`].ref].v === '', `in_${k} blank`);
+  }
+  // "—" > 70 is TRUE in Excel: each verdict must test ISNUMBER before comparing.
+  assert.match(ws[names.cs_det2.ref].f, /^IFERROR\(IF\(ISNUMBER\(cs_cn2Adj\),IF\(cs_cn2Adj>70,"Yes","No"\),"—"\)/);
+  assert.match(ws[names.cs_det15.ref].f, /^IFERROR\(IF\(AND\(ISNUMBER\(cs_cn15Adj\),ISNUMBER\(in_cnPre\)\)/);
+});

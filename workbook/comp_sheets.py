@@ -349,12 +349,16 @@ def _storm(n, p):
         C(f"q{n}Post", f"{n}-yr runoff, proposed",
           f'IF({"in_" + p}>0.2*cs_sPost,({"in_" + p}-0.2*cs_sPost)^2/({"in_" + p}+0.8*cs_sPost),0)', "in"),
         C(f"q{n}Adj", f"{n}-yr runoff after BMP storage  AdjQ",
-          f"IF(in_daDet>0,MAX(0,cs_q{n}Post-in_svCda*12/in_daDet),cs_q{n}Post)", "in"),
+          f'IF(ISNUMBER(cs_q{n}Post),IF(in_daDet>0,MAX(0,cs_q{n}Post-in_svCda*12/in_daDet),cs_q{n}Post),"—")',
+          "in"),
         C(f"cn{n}Adj", f"{n}-yr adjusted CN",
-          f"IF(OR(cs_q{n}Adj<=0,{'in_' + p}<=0),0,1000/(5*({'in_' + p}+2*cs_q{n}Adj"
-          f"-SQRT(cs_q{n}Adj*(4*cs_q{n}Adj+5*{'in_' + p})))+10))", ""),
+          f'IF(ISNUMBER(cs_q{n}Adj),IF(OR(cs_q{n}Adj<=0,{"in_" + p}<=0),0,1000/(5*({"in_" + p}+2*cs_q{n}Adj'
+          f'-SQRT(cs_q{n}Adj*(4*cs_q{n}Adj+5*{"in_" + p})))+10)),"—")', ""),
+        # ISNUMBER first: a BMP with no CDA leaves the inputs blank, AdjCN is
+        # "—", and Excel ranks text above numbers ("—" > 70 is TRUE).
         C(f"det{n}", f"{n}-yr detention required",
-          f'IF(cs_cn{n}Adj>{"70" if n == "2" else "in_cnPre"},"Yes","No")', "",
+          'IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—")' if n == "2" else
+          'IF(AND(ISNUMBER(cs_cn15Adj),ISNUMBER(in_cnPre)),IF(cs_cn15Adj>in_cnPre,"Yes","No"),"—")', "",
           "Yes if AdjCN > 70" if n == "2" else "Yes if AdjCN > CN_pre"),
     ]
 

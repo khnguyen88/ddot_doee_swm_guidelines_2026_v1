@@ -121,3 +121,23 @@ def test_template_details_reproduced():
     assert f(bio, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
     assert f(pp, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
     assert "N/A" in f(bio, "ck_av")
+
+
+def _formula(wb, key):
+    return wb["Comp Sheet"][_names(wb)[key].split("!")[1].replace("$", "")].value
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_detention_verdicts_need_numeric_inputs(kind):
+    """A BMP with no CDA leaves the detention inputs blank, so AdjCN is "—".
+    Text sorts above numbers in Excel ("—" > 70 is TRUE): every verdict must
+    check ISNUMBER first and show "—", never "Yes"."""
+    wb = cs.build_blank(kind)
+    assert _formula(wb, "cs_det2") == (
+        '=IFERROR(IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—"),"—")')
+    assert _formula(wb, "cs_det15") == (
+        '=IFERROR(IF(AND(ISNUMBER(cs_cn15Adj),ISNUMBER(in_cnPre)),'
+        'IF(cs_cn15Adj>in_cnPre,"Yes","No"),"—"),"—")')
+    # No other formula compares a possibly-text cell with ">" unguarded.
+    for key in ("cs_q2Adj", "cs_cn2Adj", "cs_q15Adj", "cs_cn15Adj"):
+        assert "ISNUMBER" in _formula(wb, key), key
