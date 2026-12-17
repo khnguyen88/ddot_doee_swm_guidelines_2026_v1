@@ -21,7 +21,8 @@
 //     C61 = Ksat (ft/day) — typed Ksat, else the template's HSG default;
 //           written only when > 0 (otherwise the official cell is untouched)
 //     C62 = tf (0.083 d, fixed)
-//     Official Sv C65 = C57·(C58·C60 + C61·C62)
+//     Official Sv C65 = C57·(C58·C60 + C61·C62); for Standard the official
+//     Rv C67 = 5·C57/100 and drawdown C63 reads "Not Applicable"
 //
 //   Sheet "3.6 Bioretention" (input block rows 56–75):
 //     C57 = Type dropdown  ("Enhanced" | "Enhanced with Underdrain" | "Standard")

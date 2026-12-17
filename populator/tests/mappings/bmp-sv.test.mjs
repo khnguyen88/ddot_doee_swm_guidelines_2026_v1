@@ -80,7 +80,7 @@ test('bmpSv: Actual swale with Invert DS ≥ US (slope ≤ 0) falls back to DOEE
 });
 
 test('bmpSv: Type/Sub-Type not in PARAMS → null (no Sv written), even a blank Dry Swale sub-type', () => {
-  const pp = { name: 'PP-X', type: 'Permeable Pavement', subType: 'Standard', cdaId: null,
+  const pp = { name: 'PP-X', type: 'Permeable Pavement', subType: 'Foo', cdaId: null,
                pp: { sa: 100, dReservoir: 1, dSump: 0, ksat: 0.5 } };
   assert.equal(bmpSv(pp, two), null);
   const bio = structuredClone(bmpOf(two, 'BMP-01-BIO-A')); bio.subType = 'Foo';
@@ -89,6 +89,20 @@ test('bmpSv: Type/Sub-Type not in PARAMS → null (no Sv written), even a blank 
     const sw = structuredClone(bmpOf(two, 'BMP-04-SW-ACT')); sw.subType = sub;
     assert.equal(bmpSv(sw, two), null);
   }
+});
+
+// PARAMS row 43 = Permeable Pavement / Standard (official '3.5 Permeable
+// Pavement' C60 ηr 0.4, C65 Sv = Ap·(dp·ηr + Ksat·tf)).
+test('parse: PARAMS row 43 gives PP Standard n_reservoir 0.4', () => {
+  assert.equal(two.params.bmpDesign['Permeable Pavement / Standard']?.nReservoir, 0.4);
+});
+
+test('bmpSv: PP Standard = Ap·(dp·0.4 + Ksat·0.083) = 441.5; no PARAMS warning', () => {
+  const p = structuredClone(two);
+  p.bmps.push({ name: 'PP-S', sdaId: 'SDA-1', type: 'Permeable Pavement', subType: 'Standard', cdaId: null,
+                pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat: 0.5 } });
+  near(bmpSv(p.bmps.at(-1), p), 441.5);
+  assert.deepEqual(bmpParamWarnings(p), []);
 });
 
 test('bmpSv: Wet Swale Sv = pool + ED even without a PARAMS row (template AG needs none)', () => {
@@ -225,6 +239,19 @@ test('swmp-bmp-calc: PP Underdrained Enhanced writes dsump to C59', () => {
   assert.equal(cells.C59, 0.5);
   assert.ok(!('C61' in cells), 'no HSG → Ksat 0 → official Ksat cell untouched');
   assert.ok(!('C60' in cells), 'porosity cell C60 is never written');
+});
+
+test('swmp-bmp-calc: PP Standard writes Design Type "Standard", Ap, dp, Ksat (official C65 / C67 compute Sv, Rv)', () => {
+  const parsed = ppParsed('Standard', { sa: 1000, dReservoir: 1, dSump: 0, ksat: 0.5 });
+  parsed.params.bmpDesign['Permeable Pavement / Standard'] = { nReservoir: 0.4, retMultiplier: '—' };
+  const built = swmpMapping.build(parsed);
+  const cells = cellsOf(built);
+  assert.equal(cells.C56, 'Standard');
+  assert.equal(cells.C57, 1000);
+  assert.equal(cells.C58, 1);
+  assert.equal(cells.C61, 0.5);
+  assert.ok(!('C59' in cells), 'no dsump for Standard');
+  assert.ok(!built.warnings.some(w => /not in PARAMS/.test(w)));
 });
 
 test('swmp-bmp-calc: PP Enhanced does not write dsump', () => {

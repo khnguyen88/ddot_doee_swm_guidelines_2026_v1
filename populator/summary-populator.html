@@ -752,7 +752,8 @@ function parseParams(sheet) {
   // PARAMS layout (from workbook/builders/params.py):
   //   Rv table: rows 7-11 cols A-B
   //   CN table: rows 15-18 cols A-E (A=land use label, B-E = HSG A-D)
-  //   BMP design: rows 36-42 cols A-G (A=type, B=subtype, F=ret multiplier)
+  //   BMP design: rows 36-43 cols A-G (A=type, B=subtype, F=ret multiplier).
+  //     Row 43 (Permeable Pavement / Standard) is blank in older workbooks.
   //   Tree credits: rows 46-51 cols A-C (A=code, C=credit CF)
   //   Detention storm depths: rows 55-57 cols A-B (A=label, B=inches)
   //   Detention CN defaults: rows 61-64 cols A-B (A=label, B=cn)
@@ -784,7 +785,7 @@ function parseParams(sheet) {
   }
 
   const bmpDesign = {};
-  for (let r = 36; r <= 42; r++) {
+  for (let r = 36; r <= 43; r++) {
     const type = cell(sheet, r, 1);
     const subType = cell(sheet, r, 2);
     if (!type) continue;
@@ -2567,7 +2568,8 @@ const target_3 = (() => {
 //     C61 = Ksat (ft/day) — typed Ksat, else the template's HSG default;
 //           written only when > 0 (otherwise the official cell is untouched)
 //     C62 = tf (0.083 d, fixed)
-//     Official Sv C65 = C57·(C58·C60 + C61·C62)
+//     Official Sv C65 = C57·(C58·C60 + C61·C62); for Standard the official
+//     Rv C67 = 5·C57/100 and drawdown C63 reads "Not Applicable"
 //
 //   Sheet "3.6 Bioretention" (input block rows 56–75):
 //     C57 = Type dropdown  ("Enhanced" | "Enhanced with Underdrain" | "Standard")
