@@ -65,7 +65,8 @@ BMP_TYPES = [
 ]
 
 # (BMP Type, Sub-Type) → PARAMS_BMP row index (1-based within named range).
-# PARAMS_BMP covers rows 36-42 on PARAMS sheet (7 BMP sub-type rows).
+# PARAMS_BMP covers rows 36-43 on PARAMS sheet (8 BMP sub-type rows). PP
+# Standard is appended last (row 43) so the older indices 1-7 never shift.
 BMP_PARAM_ROWS = [
     ("Permeable Pavement", "Enhanced",                1),
     ("Permeable Pavement", "Underdrained Enhanced",   2),
@@ -74,6 +75,7 @@ BMP_PARAM_ROWS = [
     ("Bioretention",       "Enhanced w/ Underdrain",  5),
     ("Dry Swale",          "—",                       6),
     ("Wet Swale",          "—",                       7),
+    ("Permeable Pavement", "Standard",                8),
 ]
 
 # ---------------------------------------------------------------------------
@@ -251,9 +253,10 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
 
     # ── L: PP Drawdown td = d*eta_r/Ksat (DOEE Eq 3.3); d = d_sump (H) for
     #    Underdrained Enhanced (official '3.5 Permeable Pavement'!C63 uses
-    #    C59), else dp (G) ──
+    #    C59), else dp (G). Standard: official C63/C64 "Not Applicable" → "" ──
     styles.calc_c(ws, r, 12,
-        f'=IFERROR(IF(I{r}=0,"",IF(E{r}="Underdrained Enhanced",H{r},G{r})*J{r}/I{r}),"")')
+        f'=IFERROR(IF(OR(I{r}=0,AND(D{r}="Permeable Pavement",E{r}="Standard")),"",'
+        f'IF(E{r}="Underdrained Enhanced",H{r},G{r})*J{r}/I{r}),"")')
 
     # ── M: PP Drawdown ≤ 2? (numeric L only; "" when Ksat = 0) ──
     styles.calc_c(ws, r, 13,
@@ -366,11 +369,13 @@ def _populate_outputs(ws, r: int) -> None:
     styles.calc_c(ws, r, 42, _ifs_bmp_param(f"D{r}", f"E{r}", 6))
     ws.cell(row=r, column=42).fill = styles.fill(styles.PARAMS_TINT)
 
-    # ── AQ: Rv Uncapped = AO*AP + AN; PP Underdrained Enhanced uses the
-    #    DOEE form Ap*(dsump*eta_r + Ksat*tf) + 5*Ap/100 instead ──
+    # ── AQ: Rv Uncapped = AO*AP + AN; PP uses the official
+    #    '3.5 Permeable Pavement'!C67 branches instead: Standard → 5*Ap/100,
+    #    Underdrained Enhanced → Ap*(dsump*eta_r + Ksat*tf) + 5*Ap/100 ──
     styles.calc_c(ws, r, 43,
-        f'=IFERROR(IF(AND(D{r}="Permeable Pavement",E{r}="Underdrained Enhanced"),'
-        f'F{r}*(H{r}*J{r}+I{r}*0.083)+5*F{r}/100,AO{r}*N(AP{r})),0)'
+        f'=IFERROR(IF(AND(D{r}="Permeable Pavement",E{r}="Standard"),5*F{r}/100,'
+        f'IF(AND(D{r}="Permeable Pavement",E{r}="Underdrained Enhanced"),'
+        f'F{r}*(H{r}*J{r}+I{r}*0.083)+5*F{r}/100,AO{r}*N(AP{r}))),0)'
         f'+IFERROR(AN{r},0)')
     # N(AP) and the separate IFERROR on AN: tree rows have AP = "" and
     # AO*"" is #VALUE!, which previously zeroed the tree credit too.
@@ -445,14 +450,17 @@ def _sizing_check_formula(r: int) -> str:
     """
     # Sub-type → PARAMS_BMPSizingRules row index (1-based within the named range)
     # Row 1: Bio Standard, 2: Bio Enhanced, 3: Bio Enhanced w/ UD,
-    # Row 4: Dry Swale, 5: PP Enhanced, 6: PP Underdrained, 7: Wet Swale
+    # Row 4: Dry Swale, 5: PP Enhanced, 6: PP Underdrained, 7: Wet Swale.
+    # PP Standard shares row 5: the PP rules there are min reservoir depth
+    # only; the drawdown rule reads L, which is "" for Standard (official
+    # C63/C64 "Not Applicable").
     row_lookup = (
         f'IFERROR('
         f'IF(AND(D{r}="Bioretention",E{r}="Standard"),1,'
         f'IF(AND(D{r}="Bioretention",E{r}="Enhanced"),2,'
         f'IF(AND(D{r}="Bioretention",E{r}="Enhanced w/ Underdrain"),3,'
         f'IF(D{r}="Dry Swale",4,'
-        f'IF(AND(D{r}="Permeable Pavement",E{r}="Enhanced"),5,'
+        f'IF(AND(D{r}="Permeable Pavement",OR(E{r}="Enhanced",E{r}="Standard")),5,'
         f'IF(AND(D{r}="Permeable Pavement",E{r}="Underdrained Enhanced"),6,'
         f'IF(D{r}="Wet Swale",7,0)))))))'
         f',0)'

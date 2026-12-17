@@ -161,7 +161,7 @@ def test_named_ranges_defined(wb):
         "PARAMS_CN":              "'PARAMS'!$A$15:$E$18",
         "PARAMS_Horton":          "'PARAMS'!$A$22:$C$25",
         "PARAMS_Depression":      "'PARAMS'!$A$30:$B$32",
-        "PARAMS_BMP":             "'PARAMS'!$A$36:$G$42",
+        "PARAMS_BMP":             "'PARAMS'!$A$36:$G$43",
         "PARAMS_Trees":           "'PARAMS'!$A$46:$C$51",
         "PARAMS_Detention":       "'PARAMS'!$A$55:$B$57",
         "PARAMS_DetentionCN":     "'PARAMS'!$A$61:$B$64",
@@ -232,9 +232,11 @@ def test_params_bmp_matches_doee_calc_2020(wb):
         • Sheet 3.9 O-2 Dry Swale:     C33 ηmedia=0.25, C35 ηgravel=0.40,
                                        C38 Rv = 0.6*Sv
         • Sheet 3.9 O-3 Wet Swale:     Rv = 0.1*Sv
-        • Sheet 3.5 Permeable Pavement: n_reservoir=0.40
+        • Sheet 3.5 Permeable Pavement: n_reservoir=0.40 (C60); Standard
+                                       C67 Rv = 5*Ap/100 (not a multiplier)
+                                       and C63/C64 drawdown "Not Applicable"
 
-    PARAMS_BMP layout: rows 36-42, columns A..G:
+    PARAMS_BMP layout: rows 36-43, columns A..G:
         A=BMP Type, B=Sub-Type, C=n_media, D=n_gravel, E=n_reservoir,
         F=Ret. Multiplier, G=Max Drawdown (days)
     """
@@ -248,6 +250,7 @@ def test_params_bmp_matches_doee_calc_2020(wb):
         ("Bioretention",       "Enhanced w/ Underdrain", 0.25, 0.40, None, 1.0, 3),
         ("Dry Swale",          "—",                      0.25, 0.40, None, 0.6, 3),
         ("Wet Swale",          "—",                      None, None, None, 0.1, None),
+        ("Permeable Pavement", "Standard",               None, None, 0.40, None, None),
     ]
     for i, (bmp_type, sub_type, n_media, n_gravel, n_reservoir, mult, drawdown) in enumerate(expected):
         r = 36 + i
