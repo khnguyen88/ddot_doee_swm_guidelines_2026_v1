@@ -35,6 +35,24 @@ test('applyMapping writes staticCells into blank', async () => {
   assert.equal(result.warnings.length, 0);
 });
 
+test('clearCells: blanks the listed value cells first; mapped writes to the same cell win', async () => {
+  const { openXlsx, readCell } = await import('../src/xlsx-surgical.mjs');
+  const blankBytes = await readFile(join(__dirname, '..', 'blanks', 'general-retention.xlsx'));
+  const S = '1. Site Drainage Areas';
+  const blank = await openXlsx(blankBytes);
+  assert.equal(readCell(blank, S, 'L9'), 10000);   // DOEE example input
+  assert.equal(readCell(blank, S, 'AB9'), 10000);
+  const m = {
+    ...fakeMapping,
+    clearCells: [{ sheet: S, refs: ['L9', 'AB9', 'B6'] }],
+  };
+  const result = await applyMapping(m, wb, blankBytes);
+  const pop = await openXlsx(Buffer.from(await result.blob.arrayBuffer()));
+  assert.equal(readCell(pop, S, 'L9'), null);
+  assert.equal(readCell(pop, S, 'AB9'), null);
+  assert.equal(readCell(pop, S, 'B6'), 'Minnesota Ave Great Street Test Case');  // staticCells wins
+});
+
 test('signature check: throws on blank missing required sheet', async () => {
   const badMapping = { ...fakeMapping, signatureSheets: ['Nonexistent Sheet'] };
   const blankBytes = await readFile(join(__dirname, '..', 'blanks', 'general-retention.xlsx'));

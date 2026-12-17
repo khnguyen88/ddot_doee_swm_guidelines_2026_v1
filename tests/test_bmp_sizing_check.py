@@ -128,10 +128,13 @@ def test_swale_flags_non_positive_slope_in_actual_mode(wb):
 
 
 def test_sizing_check_formula_fits_excel_limit(wb):
-    """Excel's formula limit is 8192 characters; no IFS (Excel 2016)."""
-    f = wb["BMP"].cell(row=6, column=48).value
-    assert len(f) < 8192
-    assert not re.search(r"(?<![A-Z])IFS\(", f)
+    """Excel's formula limit is 8192 characters; no IFS (Excel 2016).
+    Every data row is checked: row refs grow with the row number, so the
+    last row (BMP_LAST) is the longest. Keep >= 1000 chars of headroom."""
+    for r in range(bmp.BMP_FIRST, bmp.BMP_LAST + 1):
+        f = wb["BMP"].cell(row=r, column=48).value
+        assert len(f) < 8192 - 1000, f"AV{r} is {len(f)} chars"
+        assert not re.search(r"(?<![A-Z])IFS\(", f)
 
 
 def _bio_branch(f):

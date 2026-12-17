@@ -97,19 +97,6 @@ def test_max_bmp_credit_lookup_from_area_summary(wb):
     assert ",5,FALSE" in f_val  # 5th column in section A:E = Max BMP Credit
 
 
-@pytest.mark.skip(reason="SDA compliance summary rebuild deferred to later task")
-def test_sda_compliance_summary_block(wb):
-    ws = wb["BMP"]
-    # Look for a "Compliance" or "SDA Compliance" header somewhere after row 53
-    found = False
-    for r in range(54, 100):
-        v = ws.cell(row=r, column=1).value
-        if v and ("Compliance" in str(v) or "SDA" in str(v)):
-            found = True
-            break
-    assert found
-
-
 def test_zone_divider_col_e_row4_medium_right_border(wb):
     """E4 (last column of ID zone) has a medium right border."""
     from openpyxl.styles import Side

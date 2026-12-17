@@ -21,7 +21,8 @@
 //     C61 = Ksat (ft/day) — typed Ksat, else the template's HSG default;
 //           written only when > 0 (otherwise the official cell is untouched)
 //     C62 = tf (0.083 d, fixed)
-//     Official Sv C65 = C57·(C58·C60 + C61·C62)
+//     Official Sv C65 = C57·(C58·C60 + C61·C62); for Standard the official
+//     Rv C67 = 5·C57/100 and drawdown C63 reads "Not Applicable"
 //
 //   Sheet "3.6 Bioretention" (input block rows 56–75):
 //     C57 = Type dropdown  ("Enhanced" | "Enhanced with Underdrain" | "Standard")
@@ -62,14 +63,16 @@
 //     C42 = T-2 HERITAGE → preserved heritage trees
 //     C43 is a SUM formula — not written.
 //
-// NOT populated (deferred — these BMP types are absent from the Minnesota Ave
-// fixture's bmps array):
+//   3.9 O-3 Wet Swale (row 20):
+//     C20 = permanent pool Spool (BMP col AE), D20 = 24-hr ED (BMP col AF).
+//     E/F/G are formulas (Sv = C + D, Rv = 0.1·Sv) — not written.
+//
+// NOT populated — the template's BMP sheet has no type or inputs for these:
 //   3.2  Green Roof
 //   3.3  Rainwater Harvesting
 //   3.4  Impervious Surface Disconnection
 //   3.8  Infiltration
 //   3.9  O-1 Grass Channel
-//   3.9  O-3 Wet Swale
 //   3.10, 3.11  SW Ponds + Wetlands
 //
 // Sub-type normalization (fixture subType → blank dropdown string):
@@ -106,7 +109,7 @@ export const target = {
   // was populated.
   skipIf(parsed) {
     const SUPPORTED = new Set([
-      'Permeable Pavement', 'Bioretention', 'Dry Swale',
+      'Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
       'Planted Trees', 'Preserve Trees',
     ]);
     const anySupported = (parsed.bmps ?? [])
@@ -127,6 +130,7 @@ export const target = {
       'Permeable Pavement': '3.5 Permeable Pavement',
       'Bioretention':       '3.6 Bioretention',
       'Dry Swale':          '3.9 O-2 Dry Swale',
+      'Wet Swale':          '3.9 O-3 Wet Swale',
       'Planted Trees':      '3.14 Tree Planting Preservation',
       'Preserve Trees':     '3.14 Tree Planting Preservation',
     };
@@ -205,6 +209,14 @@ export const target = {
             `SWMP-BMP Calc computes DOEE Eq. 3.23 (SAavg × d_pond); its Sv will differ ` +
             `from the value written to General Retention / SWDB.`);
         }
+      } else if (bmp.type === 'Wet Swale') {
+        if (!bmp.wetSwale) { warnings.push(`${bmp.name}: missing wetSwale sub-object; skipped.`); continue; }
+        // Official row 20: C = permanent pool Spool, D = 24-hr extended
+        // detention; the sheet computes Sv = C + D and Rv = 0.1·Sv.
+        cells.push(
+          { sheet, ref: 'C20', value: bmp.wetSwale.poolVol },
+          { sheet, ref: 'D20', value: bmp.wetSwale.edVol },
+        );
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }
       }

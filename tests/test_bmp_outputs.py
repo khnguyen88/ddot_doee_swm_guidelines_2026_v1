@@ -70,9 +70,11 @@ def test_rv_applied_caps_by_max_credit(wb):
 
 def test_pp_drawdown_includes_porosity(wb):
     """DOEE Eq 3.3: td = d * eta_r / Ksat; d = d_sump (H) for Underdrained
-    Enhanced (official '3.5 Permeable Pavement'!C63 uses C59), else dp (G)."""
+    Enhanced (official '3.5 Permeable Pavement'!C63 uses C59), else dp (G).
+    Standard: C63/C64 "Not Applicable" → blank."""
     f = wb["BMP"].cell(row=6, column=12).value.replace(" ", "")
-    assert f == '=IFERROR(IF(I6=0,"",IF(E6="UnderdrainedEnhanced",H6,G6)*J6/I6),"")'
+    assert f == ('=IFERROR(IF(OR(I6=0,AND(D6="PermeablePavement",E6="Standard")),"",'
+                 'IF(E6="UnderdrainedEnhanced",H6,G6)*J6/I6),"")')
 
 
 def test_pp_le_2d_only_evaluates_numeric_drawdown(wb):

@@ -543,16 +543,17 @@ export function renderTreatmentTrainPage(project, bmps, cdas, params) {
 export function renderPpSizingPage(project, bmps, cdas, params) {
   const ppBmps = bmps.filter(b => b.type === 'Permeable Pavement' && b.pp);
   const overview = renderOverview(
-    'Permeable Pavement retains runoff in the void space of the stone reservoir beneath the porous surface, plus whatever infiltrates into the subgrade while the reservoir fills (DOEE Eq. 3.4). Rv is Sv times a retention multiplier — except Underdrained Enhanced, which DOEE credits from the sump below the underdrain.',
+    'Permeable Pavement retains runoff in the void space of the stone reservoir beneath the porous surface, plus whatever infiltrates into the subgrade while the reservoir fills (DOEE Eq. 3.4). Rv is Sv times a retention multiplier — except Underdrained Enhanced, which DOEE credits from the sump below the underdrain, and Standard, which DOEE credits a flat 5·A_p/100.',
   );
   const why = renderWhy(`
-    <p>Reservoir porosity η_r ≈ 0.40 means roughly 40% of the reservoir's bulk volume is pore space. While a storm fills that pore space, water is also leaving through the bottom at the subgrade's Ksat; DOEE credits that over a fill time t_f = 0.083 d (2 h). Ksat is the design-tested value when typed; otherwise the template uses the default for the most restrictive HSG in the BMP's CDA (Enhanced sub-types only). The reservoir must also drain within 2 days (t_d = d_p·η_r / Ksat ≤ 2 d) so it is empty for the next storm. The DOEE SWMP-BMP Calc spreadsheet is the authoritative compliance source.</p>
+    <p>Reservoir porosity η_r ≈ 0.40 means roughly 40% of the reservoir's bulk volume is pore space. While a storm fills that pore space, water is also leaving through the bottom at the subgrade's Ksat; DOEE credits that over a fill time t_f = 0.083 d (2 h). Ksat is the design-tested value when typed; otherwise the template uses the default for the most restrictive HSG in the BMP's CDA (Enhanced sub-types only). The reservoir must also drain within 2 days (t_d = d_p·η_r / Ksat ≤ 2 d) so it is empty for the next storm. Standard permeable pavement is not designed to infiltrate its reservoir volume, so the official '3.5 Permeable Pavement' sheet still reports its storage Sv but credits only Rv = 5·A_p/100 (5 cf per 100 sf of pavement) and marks drawdown "Not Applicable". The DOEE SWMP-BMP Calc spreadsheet is the authoritative compliance source.</p>
   `);
   const formula = renderFormula(`
     <div class="cs-formula-line">Sv = A_p × (d_p × η_r + Ksat × t_f)   <i>[DOEE Eq. 3.4, t_f = 0.083 d]</i></div>
-    <div class="cs-formula-line">Drawdown t_d = d_p × η_r / Ksat ≤ 2 d   <i>[DOEE Eq. 3.3; d_sump in place of d_p for Underdrained Enhanced]</i></div>
+    <div class="cs-formula-line">Drawdown t_d = d_p × η_r / Ksat ≤ 2 d   <i>[DOEE Eq. 3.3; d_sump in place of d_p for Underdrained Enhanced; not applicable to Standard]</i></div>
     <div class="cs-formula-line">Rv = Sv × retention_multiplier</div>
     <div class="cs-formula-line">Rv = A_p × (d_sump × η_r + Ksat × t_f) + 5 × A_p / 100   <i>[Underdrained Enhanced]</i></div>
+    <div class="cs-formula-line">Rv = 5 × A_p / 100   <i>[Standard; official '3.5 Permeable Pavement' C67]</i></div>
     <div class="cs-formula-line">Rv_applied = min(Rv, Max BMP Credit) + tree credit   <i>[Max BMP Credit = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))]</i></div>
   `);
   const traces = ppBmps.map(bmp => {
@@ -572,6 +573,7 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
     const rvTrace = ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
       nReservoir: design.nReservoir, ksat, sv: svTrace.value, retMultiplier: design.retMultiplier });
     const ud = bmp.subType === 'Underdrained Enhanced';
+    const std = bmp.subType === 'Standard';
     const ddTrace = ppDrawdownDays({ subType: bmp.subType, dReservoir: bmp.pp.dReservoir,
       dSump: bmp.pp.dSump, nReservoir: design.nReservoir, ksat });
     const steps = [
@@ -581,10 +583,15 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
         substitution: `${bmp.pp.sa} × (${bmp.pp.dReservoir} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)})`,
         result: `${_eduF(svTrace.value)} cf` },
       { label: `${bmp.name} — Drawdown`,
-        formula: ud ? 't_d = d_sump × η_r / Ksat ≤ 2 d' : 't_d = d_p × η_r / Ksat ≤ 2 d',
-        substitution: ddTrace.value != null ? `${ddTrace.depth} × ${design.nReservoir} / ${ksat}` : 'Ksat = 0 → no drawdown check',
+        formula: ddTrace.applies === false ? 't_d — not applicable (Standard)'
+          : ud ? 't_d = d_sump × η_r / Ksat ≤ 2 d' : 't_d = d_p × η_r / Ksat ≤ 2 d',
+        substitution: ddTrace.applies === false ? 'Not applicable to Standard (official C63)'
+          : ddTrace.value != null ? `${ddTrace.depth} × ${design.nReservoir} / ${ksat}` : 'Ksat = 0 → no drawdown check',
         result: ddTrace.value != null ? `${_eduF(ddTrace.value)} d ${ddTrace.value <= 2 ? '✓' : '✗'}` : '' },
-      ud
+      std
+        ? { label: `${bmp.name} — Rv (Standard)`, formula: '5 × A_p / 100',
+            substitution: `5 × ${bmp.pp.sa} / 100`, result: `${_eduF(rvTrace.value)} cf` }
+      : ud
         ? { label: `${bmp.name} — Rv (Underdrained Enhanced)`, formula: 'A_p × (d_sump × η_r + Ksat × t_f) + 5 × A_p / 100',
             substitution: `${bmp.pp.sa} × (${bmp.pp.dSump || 0} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)}) + 5 × ${bmp.pp.sa} / 100`,
             result: `${_eduF(rvTrace.value)} cf` }

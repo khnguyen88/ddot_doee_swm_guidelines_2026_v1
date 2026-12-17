@@ -108,16 +108,15 @@ def test_every_formula_is_blank_safe(built):
 
 
 def test_template_details_reproduced():
-    """SA_bot blank → SA_top (template _sa_bot); PP sub-types are the template's two;
+    """SA_bot blank → SA_top (template _sa_bot); PP sub-types are the template's three;
     a blank bio / PP sub-type shows "Select Sub-type", as the template's AV gives no rule."""
     bio = cs.build_blank("bio")
     n = _names(bio)
     f = lambda wb, key: wb["Comp Sheet"][_names(wb)[key].split("!")[1].replace("$", "")].value
     assert 'IF(in_saBot="",in_saTop,in_saBot)' in f(bio, "cs_saAvg")
     assert 'IF(in_saBot="",in_saTop,in_saBot)' in f(bio, "cs_rvReservoir")
-    assert cs.SUBTYPES["pp"] == "Enhanced,Underdrained Enhanced"
+    assert cs.SUBTYPES["pp"] == "Standard,Enhanced,Underdrained Enhanced"
     pp = cs.build_blank("pp")
-    assert "Standard" not in f(pp, "cs_rvStruct")
     assert f(bio, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
     assert f(pp, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
     assert "N/A" in f(bio, "ck_av")
@@ -149,3 +148,19 @@ def test_swale_has_the_official_ponding_range_warning():
         wb = cs.build_blank(kind)
         assert _formula(wb, "ck_chkPondRange") == (
             '=IFERROR(IF(AND(in_dPond>=0.25,in_dPond<=1.5),"OK","WARN"),"—")'), kind
+
+
+def test_pp_standard_follows_the_official_sheet():
+    """'3.5 Permeable Pavement': C67 Standard Rv = 5*Ap/100; C63/C64 drawdown
+    "Not Applicable" (cs_td blank → chkTd N/A, and the AV drawdown rule is
+    skipped as ISNUMBER fails); the reservoir-depth rule still applies."""
+    pp = cs.build_blank("pp")
+    dv = pp["Comp Sheet"].data_validations.dataValidation[0]
+    assert dv.formula1 == '"Standard,Enhanced,Underdrained Enhanced"'
+    assert _formula(pp, "cs_rvStruct") == (
+        '=IFERROR(IF(in_subType="Standard",5*in_ap/100,'
+        'IF(in_subType="Underdrained Enhanced",in_ap*(in_dSump*in_nr+in_ksat*in_tf)+5*in_ap/100,'
+        'cs_sv*in_retMult)),"—")')
+    assert _formula(pp, "cs_td").startswith('=IFERROR(IF(OR(in_ksat=0,in_subType="Standard"),"",')
+    assert 'IF(AND(ISNUMBER(cs_td),cs_td>in_maxTd),"✗ Drawdown > 2 d"' in _formula(pp, "cs_av")
+    assert 'IF(in_dp<in_minGravel,"✗ d_gravel < 1 ft"' in _formula(pp, "cs_av")

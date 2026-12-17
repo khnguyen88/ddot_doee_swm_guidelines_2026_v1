@@ -10,8 +10,19 @@
 //       D = SDA Number (integer)      E = In PROW? (Yes/No)
 //       Pre-Construction (MLD/PROW)   F = Natural G = Compacted H = Impervious I = BMP
 //       Pre-Construction (MSI)        K = Natural L = Compacted M = Impervious N = BMP
-//       Post-Construction             P = Natural Q = Compacted R = Impervious
+//       Post-Construction (MLD/PROW)  P = Natural Q = Compacted R = Impervious
 //                                     S = Vehicular Access Area  T = BMP
+//       Post-Construction (MSI)       Z = Natural AA = Compacted AB = Impervious
+//                                     AC = Vehicular Access Area AD = BMP
+//     S / AC are "include in impervious cover area": a SUBSET of R / AB
+//     (U = SUM(P:T) − S, AE = SUM(Z:AD) − AC), so R / AB carry ALL impervious.
+//     AJ SWRv = 'Site Data'!N19/12·U·Y + 'Site Data'!U19/12·AE·AI, where the
+//     hidden 'Site Data' sheet (formulas only, no inputs) derives the depths
+//     N19 (MLD/PROW: 1.2″, or 0.8″ / 1″ AWDZ below the 5,000 SF threshold)
+//     and U19 (MSI: 0.8″, 1″ AWDZ) from C4 and this table.
+//     The project's Trigger Type routes every SDA to one group: MSI → K–N /
+//     Z–AD, MLD / PROW (or blank) → F–I / P–T.
+//     The blank ships example inputs D9 = 1, E9 = No, L9 = AB9 = 10000: cleared.
 //
 //   Sheet "2. BMP Data":
 //     Per-BMP table starts at row 7 (rows 7..24 available):
@@ -21,7 +32,7 @@
 //       G = Disconnection Area        H = Sump Storage Volume (PP Enhanced w/ UD)
 //       I = Number of trees
 //       J-M = CDA Pre-Construction Land Cover (Natural/Compacted/Impervious/BMP)
-//       N = Vehicular Access Area in CDA
+//       N = Vehicular Access Area in CDA (subset of L: L carries all impervious)
 //       S = Storage Volume Provided by BMP (Sv, CF) — user entry
 //       P..W = calculated (P = own-CDA 1.7" runoff, Q = SUMIFS(U, X, B),
 //              R = P + Q, T = MIN(Rv, R), U = MAX(R - T, 0))
@@ -42,6 +53,23 @@ import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix, isTreeType } from './tree-rows.mjs';
 import { trainWarnings, officialDownstreamId } from './train.mjs';
 
+// Land-use groups (PARAMS_Rv names) and the Trigger Type routing.
+const NATURAL    = ['Natural (Woods)'];
+const COMPACTED  = ['Compacted (Open Space)'];
+const IMPERVIOUS = ['Impervious Vehicular', 'Impervious Non-Vehicular'];
+const VEHICULAR  = ['Impervious Vehicular'];
+const BMP        = ['BMP'];
+
+const _isMsi = (p) => p.project?.trigger === 'MSI';
+const _cover = (uses, key) => (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, uses, key);
+const _mld = (fn) => (row, p) => (_isMsi(p) ? null : fn(row, p));
+const _msi = (fn) => (row, p) => (_isMsi(p) ? fn(row, p) : null);
+
+// '1. Site Drainage Areas' D4 dropdown ('Saved Values' I2:I6).
+const DOEE_MS4 = ['Tidal MS4', 'Non-tidal MS4', 'CSS w/ GI', 'CSS w/ tunnels'];
+// (Top-level consts sit above `target`: build.js turns `export const target =`
+// into the IIFE's return, so anything declared below it is never initialized.)
+
 export const target = {
   id: 'general-retention',
   filename: 'General Retention Compliance Calculator.xlsx',
@@ -50,8 +78,14 @@ export const target = {
   // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
   // is left blank (bmpSv → null) because the template gives them no credit.
   build(parsed) {
-    return { warnings: [...bmpParamWarnings(parsed), ...trainWarnings(parsed)] };
+    return { warnings: [
+      ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
+      ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
+    ] };
   },
+  // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
+  retentionDepths: (parsed) => doeeRetentionDepths(parsed),
+
   signatureSheets: [
     'Compliance Check Summary',
     '1. Site Drainage Areas',
@@ -65,6 +99,11 @@ export const target = {
     { sheet: '1. Site Drainage Areas', ref: 'B4', from: 'project.name' },
     { sheet: '1. Site Drainage Areas', ref: 'C4', from: 'project.awdz' },
     { sheet: '1. Site Drainage Areas', ref: 'D4', from: 'project.ms4' },
+  ],
+
+  // Example inputs in the DOEE blank (SDA 1 with a 10,000 SF MSI area).
+  clearCells: [
+    { sheet: '1. Site Drainage Areas', refs: ['D9', 'E9', 'L9', 'AB9'] },
   ],
 
   tables: [
@@ -81,12 +120,23 @@ export const target = {
         { col: 'G', from: '*derive:preCompactedSf' },
         { col: 'H', from: '*derive:preImperviousSf' },
         { col: 'I', from: '*derive:preBmpSf' },
-        // Post-Construction
+        // Pre-Construction (MSI)
+        { col: 'K', from: '*derive:msiPreNaturalSf' },
+        { col: 'L', from: '*derive:msiPreCompactedSf' },
+        { col: 'M', from: '*derive:msiPreImperviousSf' },
+        { col: 'N', from: '*derive:msiPreBmpSf' },
+        // Post-Construction (MLD/PROW)
         { col: 'P', from: '*derive:postNaturalSf' },
         { col: 'Q', from: '*derive:postCompactedSf' },
-        { col: 'R', from: '*derive:postImperviousNonVehSf' },
+        { col: 'R', from: '*derive:postImperviousSf' },
         { col: 'S', from: '*derive:postVehicularSf' },
         { col: 'T', from: '*derive:postBmpSf' },
+        // Post-Construction (MSI)
+        { col: 'Z',  from: '*derive:msiPostNaturalSf' },
+        { col: 'AA', from: '*derive:msiPostCompactedSf' },
+        { col: 'AB', from: '*derive:msiPostImperviousSf' },
+        { col: 'AC', from: '*derive:msiPostVehicularSf' },
+        { col: 'AD', from: '*derive:msiPostBmpSf' },
       ],
     },
 
@@ -108,6 +158,7 @@ export const target = {
         { col: 'K', from: '*derive:cdaCompactedSf' },
         { col: 'L', from: '*derive:cdaImperviousSf' },
         { col: 'M', from: '*derive:cdaBmpSf' },
+        { col: 'N', from: '*derive:cdaVehicularSf' },
         // Storage volume provided by this BMP
         { col: 'S', from: '*derive:sv' },
         // Treatment train: official BMP ID (col B = C-D) of the downstream
@@ -118,9 +169,9 @@ export const target = {
     },
 
     // ---------------- Per-SDA detention CNs ----------------
-    // The blank already drops default CN values (70/74/98/98) into G/I/K/M via
-    // simple formulas. We overwrite those with the parameter-driven values so
-    // that any project-specific adjustments carry through.
+    // G/I/K/M are formula cells in the blank (=70/74/98/98) and the surgical
+    // writer preserves formulas, so these writes are no-ops unless DOEE turns
+    // them into input cells.
     {
       sheet: '3. Detention',
       firstDataRow: 8,
@@ -139,17 +190,27 @@ export const target = {
     sdaNumber:               (row) => _sdaInt(row.sdaId),
     inProw:                  (row) => row.inProw,
 
-    preNaturalSf:            (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, ['Natural (Woods)'], 'preIn'),
-    preCompactedSf:          (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, ['Compacted (Open Space)'], 'preIn'),
-    preImperviousSf:         (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, ['Impervious Vehicular', 'Impervious Non-Vehicular'], 'preIn'),
-    preBmpSf:                (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, ['BMP'], 'preIn'),
-
-    postNaturalSf:           (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, ['Natural (Woods)'], 'postIn'),
-    postCompactedSf:         (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, ['Compacted (Open Space)'], 'postIn'),
-    // Post impervious NON-vehicular only (vehicular goes in its own column)
-    postImperviousNonVehSf:  (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, ['Impervious Non-Vehicular'], 'postIn'),
-    postVehicularSf:         (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, ['Impervious Vehicular'], 'postIn'),
-    postBmpSf:               (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, ['BMP'], 'postIn'),
+    // MLD / PROW columns (blank for an MSI project) ...
+    preNaturalSf:            _mld(_cover(NATURAL, 'preIn')),
+    preCompactedSf:          _mld(_cover(COMPACTED, 'preIn')),
+    preImperviousSf:         _mld(_cover(IMPERVIOUS, 'preIn')),
+    preBmpSf:                _mld(_cover(BMP, 'preIn')),
+    postNaturalSf:           _mld(_cover(NATURAL, 'postIn')),
+    postCompactedSf:         _mld(_cover(COMPACTED, 'postIn')),
+    // R = ALL impervious; S = its vehicular subset (DOEE U = SUM(P:T) − S)
+    postImperviousSf:        _mld(_cover(IMPERVIOUS, 'postIn')),
+    postVehicularSf:         _mld(_cover(VEHICULAR, 'postIn')),
+    postBmpSf:               _mld(_cover(BMP, 'postIn')),
+    // ... and the same cover in the MSI columns (blank unless MSI).
+    msiPreNaturalSf:         _msi(_cover(NATURAL, 'preIn')),
+    msiPreCompactedSf:       _msi(_cover(COMPACTED, 'preIn')),
+    msiPreImperviousSf:      _msi(_cover(IMPERVIOUS, 'preIn')),
+    msiPreBmpSf:             _msi(_cover(BMP, 'preIn')),
+    msiPostNaturalSf:        _msi(_cover(NATURAL, 'postIn')),
+    msiPostCompactedSf:      _msi(_cover(COMPACTED, 'postIn')),
+    msiPostImperviousSf:     _msi(_cover(IMPERVIOUS, 'postIn')),
+    msiPostVehicularSf:      _msi(_cover(VEHICULAR, 'postIn')),
+    msiPostBmpSf:            _msi(_cover(BMP, 'postIn')),
 
     // ---------- BMP table ----------
     bmpSdaNumber:            (bmp) => _sdaInt(bmp.sdaId),
@@ -157,10 +218,11 @@ export const target = {
     bmpGroup:                (bmp) => _bmpGroup(bmp),
     bmpTreeCount:            (bmp) => _bmpTreeCount(bmp),
 
-    cdaNaturalSf:            (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Natural (Woods)']),
-    cdaCompactedSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Compacted (Open Space)']),
-    cdaImperviousSf:         (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Impervious Vehicular', 'Impervious Non-Vehicular']),
-    cdaBmpSf:                (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['BMP']),
+    cdaNaturalSf:            (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, NATURAL),
+    cdaCompactedSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, COMPACTED),
+    cdaImperviousSf:         (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, IMPERVIOUS),
+    cdaBmpSf:                (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, BMP),
+    cdaVehicularSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, VEHICULAR),
 
     sv:                      (bmp, p) => bmpSv(bmp, p),
     downstreamBmpId:         (bmp, p) => officialDownstreamId(bmp, p),
@@ -174,6 +236,65 @@ export const target = {
 };
 
 // ---------------- Helpers ----------------
+
+
+// DOEE's retention depths, 'Site Data' N19 (MLD/PROW) and U19 (MSI), from the
+// cells this mapping writes to '1. Site Drainage Areas'. Every MLD/PROW column
+// is summed with SUMIF on E = "yes" / "no", so an SDA with In PROW blank adds
+// nothing; the MSI columns (Z..AD, K) are summed unfiltered.
+//   F19 / M19 = post MLD/PROW total (P+Q+R+T) of PROW / non-PROW SDAs
+//   T19 = post MSI total (Z+AA+AB+AD); AA19 = F19 + M19 + T19
+//   cond = impervious + BMP (R, AB, T, AD) ≥ 2500 OR pre natural (F, K) > 0
+// Checked against real-Excel N19 / U19: tests/mappings/retention-depth-cases.mjs.
+//   N19 = M19+F19 ≥ 5000 & cond ? 1.2 : M19 > 0 & AA19 ≥ 5000 & cond ? (AWDZ 1 : 0.8) : 0
+//   U19 = T19 > 0 & AA19 ≥ 5000 & cond ? (AWDZ 1 : 0.8) : 0
+function doeeRetentionDepths(parsed) {
+  const msi = _isMsi(parsed);
+  let F19 = 0, M19 = 0, T19 = 0, impBmp = 0, preNat = 0;
+  for (const row of _uniqueSdaRows(parsed)) {
+    const s = (uses, key) => _sumSdaByLandUse(parsed.sdas, row.sdaId, uses, key);
+    const imp = s(IMPERVIOUS, 'postIn'), bmp = s(BMP, 'postIn');
+    const post = s(NATURAL, 'postIn') + s(COMPACTED, 'postIn') + imp + bmp;
+    const prow = String(row.inProw ?? '').toLowerCase();
+    if (msi) T19 += post;
+    else if (prow === 'yes') F19 += post;
+    else if (prow === 'no') M19 += post;
+    else continue;   // In PROW blank: outside every MLD/PROW SUMIF
+    impBmp += imp + bmp;
+    preNat += s(NATURAL, 'preIn');
+  }
+  const AA19 = F19 + M19 + T19;
+  const cond = impBmp >= 2500 || preNat > 0;
+  const awdz = String(parsed.project?.awdz ?? '').toLowerCase() === 'yes';
+  const mld = (M19 + F19 >= 5000 && cond) ? 1.2
+    : (M19 > 0 && AA19 >= 5000 && cond) ? (awdz ? 1 : 0.8) : 0;
+  const msiDepth = (T19 > 0 && AA19 >= 5000 && cond) ? (awdz ? 1 : 0.8) : 0;
+  return { mld, msi: msiDepth };
+}
+
+// DOEE derives the retention depth itself; the template takes it from
+// PROJECT Retention Target. Flag when they differ (DOEE's SWRv then differs).
+function retentionDepthWarnings(parsed) {
+  const target = Number(parsed.project?.rainfallRetention);
+  const msi = _isMsi(parsed);
+  const depth = doeeRetentionDepths(parsed)[msi ? 'msi' : 'mld'];
+  if (!Number.isFinite(target) || Math.abs(depth - target) < 1e-9) return [];
+  const area = msi ? 'Major Substantial Improvement' : 'Major Land Disturbing / PROW';
+  const why = depth === 0
+    ? ` — the site is below DOEE's area thresholds, so DOEE requires no retention volume` : '';
+  return [`DOEE's calculator computes a retention depth ${depth}″ for ${area} areas ` +
+    `('Site Data' ${msi ? 'U19' : 'N19'}, from the Trigger Type, AWDZ and the site areas)${why} ` +
+    `but PROJECT Retention Target is ${target}″ — DOEE's SWRv will not match the template's`];
+}
+
+// The template's MS4 / CSS field does not say tidal vs non-tidal or GI vs tunnels.
+function ms4Warnings(parsed) {
+  const v = parsed.project?.ms4;
+  if (typeof v === 'string' && DOEE_MS4.some(x => x.toLowerCase() === v.toLowerCase())) return [];
+  return [`'1. Site Drainage Areas' D4: MS4 / CSS "${v ?? ''}" is not on DOEE's list ` +
+    `(${DOEE_MS4.join(', ')}) — choose one in the official workbook; DOEE's vehicular ` +
+    `access volume, 50% retention and detention checks depend on it`];
+}
 
 // Strip "SDA-" prefix and return an integer.  "SDA-7" → 7, "7" → 7.
 function _sdaInt(sdaId) {

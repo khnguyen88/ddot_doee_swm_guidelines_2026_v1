@@ -314,13 +314,23 @@ function ppSizingSv({ sa, dReservoir, nReservoir, ksat = 0 }) {
 // PP drawdown (template col L; DOEE Eq 3.3): td = d·ηr / Ksat; null when
 // Ksat = 0. d = d_sump for Underdrained Enhanced (official
 // '3.5 Permeable Pavement'!C63 uses C59), else the reservoir depth dp.
+// Standard: official C63 reads "Not Applicable" and template col L is blank,
+// so value is null and applies is false.
 function ppDrawdownDays({ subType, dReservoir, dSump, nReservoir, ksat }) {
   const k = _num(ksat);
   const ud = subType === 'Underdrained Enhanced';
   const d = ud ? _num(dSump) : _num(dReservoir);
+  if (subType === 'Standard') {
+    return {
+      value: null, applies: false, depth: d, depthLabel: 'dp', units: 'd',
+      steps: [{ expr: 'td: not applicable to Standard (official 3.5 Permeable Pavement C63)',
+                sub: '—', eval: 'Not Applicable', result: null }],
+    };
+  }
   const value = k > 0 ? d * _num(nReservoir) / k : null;
   return {
     value,
+    applies: true,
     depth: d,
     depthLabel: ud ? 'd_sump' : 'dp',
     units: 'd',
@@ -333,9 +343,24 @@ function ppDrawdownDays({ subType, dReservoir, dSump, nReservoir, ksat }) {
   };
 }
 
-// PP Rv (template col AQ, structural part). Underdrained Enhanced uses the
-// DOEE form Ap·(dsump·ηr + Ksat·tf) + 5·Ap/100; other sub-types Sv × multiplier.
+// PP Rv (template col AQ, structural part). Standard uses the official
+// '3.5 Permeable Pavement'!C67 credit 5·Ap/100; Underdrained Enhanced the DOEE
+// form Ap·(dsump·ηr + Ksat·tf) + 5·Ap/100; other sub-types Sv × multiplier.
 function ppRetentionValue({ subType, sa, dSump = 0, nReservoir, ksat = 0, sv, retMultiplier }) {
+  if (subType === 'Standard') {
+    const Ap = _num(sa);
+    const value = 5 * Ap / 100;
+    return {
+      value,
+      units: 'cf',
+      steps: [
+        { expr:   'Rv = 5 × Ap / 100   (Standard; official 3.5 Permeable Pavement C67)',
+          sub:    `5 × ${Ap} / 100`,
+          eval:   fmt(value),
+          result: value },
+      ],
+    };
+  }
   if (subType === 'Underdrained Enhanced') {
     const Ap = _num(sa), ds = _num(dSump), nr = _num(nReservoir), k = _num(ksat);
     const value = Ap * (ds * nr + k * PP_TF_DAYS) + 5 * Ap / 100;
@@ -1692,11 +1717,16 @@ function parseBmp(sheet, canon) {
   return rows;
 }
 
+// PARAMS_BMP rows (template defined name PARAMS_BMP = PARAMS!A36:G43;
+// tests/params-range.test.mjs keeps these bounds in step with it).
+const PARAMS_BMP_ROWS = [36, 43];
+
 function parseParams(sheet) {
   // PARAMS layout (from workbook/builders/params.py):
   //   Rv table: rows 7-11 cols A-B
   //   CN table: rows 15-18 cols A-E (A=land use label, B-E = HSG A-D)
-  //   BMP design: rows 36-42 cols A-G (A=type, B=subtype, F=ret multiplier)
+  //   BMP design: rows 36-43 cols A-G (A=type, B=subtype, F=ret multiplier).
+  //     Row 43 (Permeable Pavement / Standard) is blank in older workbooks.
   //   Tree credits: rows 46-51 cols A-C (A=code, C=credit CF)
   //   Detention storm depths: rows 55-57 cols A-B (A=label, B=inches)
   //   Detention CN defaults: rows 61-64 cols A-B (A=label, B=cn)
@@ -1728,7 +1758,7 @@ function parseParams(sheet) {
   }
 
   const bmpDesign = {};
-  for (let r = 36; r <= 42; r++) {
+  for (let r = PARAMS_BMP_ROWS[0]; r <= PARAMS_BMP_ROWS[1]; r++) {
     const type = cell(sheet, r, 1);
     const subType = cell(sheet, r, 2);
     if (!type) continue;
@@ -2869,7 +2899,9 @@ function _renderPp(project, bmp, cda, params, link = null) {
     _scLine('Sv = A_p × (d_p × η_r + Ksat × t_f)   [DOEE Eq. 3.4]') +
     _scLine(`Ksat × t_f = ${ksat} × ${PP_TF_DAYS} = ${_scF(ksat * PP_TF_DAYS, 4)} ft  (infiltration during filling; Ksat ${typed ? 'typed' : hsg && ksat > 0 ? `from HSG ${hsg}` : '= 0'})`) +
     renderTrace(svTrace);
-  const ddHtml = ddTrace.value == null
+  const ddHtml = ddTrace.applies === false
+    ? renderNote('Drawdown: not applicable to Standard (official 3.5 Permeable Pavement shows "Not Applicable"; template col L blank).')
+    : ddTrace.value == null
     ? renderNote('Ksat = 0 → no drawdown check (no infiltration credit).')
     : _scLine(ddTrace.depthLabel === 'd_sump'
         ? 'Drawdown t_d = d_sump × η_r / Ksat   (must be ≤ 2 d; Underdrained Enhanced drains the sump — DOEE Eq. 3.3)'
@@ -2877,6 +2909,8 @@ function _renderPp(project, bmp, cda, params, link = null) {
       _scLine(`= ${ddTrace.depth} × ${design.nReservoir} / ${ksat} = ${_scF(ddTrace.value, 2)} d ${ddTrace.value <= 2 ? '✓' : '✗'}`, true);
   const udNote = bmp.subType === 'Underdrained Enhanced'
     ? renderNote('Underdrained Enhanced: only the sump below the underdrain retains, so DOEE credits Rv = A_p·(d_sump·η_r + Ksat·t_f) + 5·A_p/100 instead of Sv × multiplier.')
+    : bmp.subType === 'Standard'
+    ? renderNote('Standard: DOEE credits Rv = 5·A_p/100 (official 3.5 Permeable Pavement C67), not Sv × multiplier; Sv above is still the storage volume (C65). The DOEE spreadsheet is the authoritative compliance source.')
     : '';
   return renderSheetShell({
     title: `${bmp.name} — Permeable Pavement (${bmp.subType})`,

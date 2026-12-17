@@ -279,3 +279,19 @@ def test_doee_detention_sheets_have_user_note():
         assert note and "Within LOD" in note and "project-specific" in note.lower(), (
             f"{sheet} row-2 note missing or incomplete: {note!r}"
         )
+
+
+def test_sda_compliance_summary_block(wb):
+    """The per-SDA compliance summary lives on DOEE_COMPLIANCE (not under the
+    BMP table, as first planned): one row per SDA slot (4-23) comparing SWRv
+    required with the SDA's Rv applied (BMP col AS), plus a SITE TOTAL row."""
+    ws = wb["DOEE_COMPLIANCE"]
+    assert [ws.cell(3, c).value for c in range(1, 6)] == [
+        "SDA Number", "SWRv Required (CF)", "Rv Provided (CF)", "% Met", "Status"]
+    for r in range(4, 24):
+        assert f"'DOEE_SDA'!L{r}" in ws.cell(r, 2).value
+        provided = ws.cell(r, 3).value
+        assert "SUMIFS('BMP'!$AS$6:$AS$55,'BMP'!$B$6:$B$55" in provided
+        assert f"C{r}>=B{r}" in ws.cell(r, 5).value
+    assert ws["A25"].value == "SITE TOTAL"
+    assert ws["B25"].value == "=SUM(B4:B23)" and ws["C25"].value == "=SUM(C4:C23)"

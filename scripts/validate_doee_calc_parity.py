@@ -97,7 +97,7 @@ RV_CFG = {
 }
 
 
-# PARAMS_BMP — rows 36-42, columns C..G.
+# PARAMS_BMP — rows 36-43, columns C..G.
 # Each entry: (our_row, our_col, our_label, doee_sheet, doee_cell, expected_value, tag)
 # `tag` may be None, MODEL_APPROX, or a short literal description.
 # Columns with an em-dash placeholder in our generator are listed here with
@@ -145,6 +145,12 @@ BMP_ROWS = [
     (42, 5, "WetSwale n_reservoir", None,                None,  None, "em-dash"),
     (42, 6, "WetSwale Ret.Mult",    "3.9 O-3 Wet Swale", "F20", 0.1,  "=0.1*E20"),
     (42, 7, "WetSwale Drawdown",    None,                None,  None, "em-dash (no drawdown constraint on wet swales)"),
+    # Row 43 — PP / Standard (appended so rows 36-42 keep their INDEX numbers)
+    (43, 3, "PP/Standard n_media",      None,                     None,  None, "em-dash"),
+    (43, 4, "PP/Standard n_gravel",     None,                     None,  None, "em-dash"),
+    (43, 5, "PP/Standard n_reservoir",  "3.5 Permeable Pavement", "C60", 0.40, None),
+    (43, 6, "PP/Standard Ret.Mult",     None,                     None,  None, "em-dash (C67 Standard branch is 5*Ap/100, not a multiplier; BMP col AQ applies it)"),
+    (43, 7, "PP/Standard Drawdown",     None,                     None,  None, "em-dash (C63/C64 'Not Applicable' for Standard)"),
 ]
 
 BMP_CFG = {
@@ -533,7 +539,7 @@ def validate_tr55_block(our_wb, verbose=False) -> Iterable[tuple]:
 
 BLOCK_VALIDATORS = [
     ("PARAMS_Rv",          5,  validate_rv_block,            RV_CFG),
-    ("PARAMS_BMP",         25, validate_bmp_block,           BMP_CFG),
+    ("PARAMS_BMP",         26, validate_bmp_block,           BMP_CFG),
     ("PARAMS_DetentionCN", 4,  validate_detention_cn_block,  DETCN_CFG),
     ("PARAMS_TR55",        18, validate_tr55_block,          TR55_CFG),
 ]

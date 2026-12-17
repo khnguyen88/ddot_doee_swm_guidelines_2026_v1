@@ -91,7 +91,11 @@ def build_params_sheet(wb: Workbook) -> None:
     #   • Sheet 3.9 O-2 Dry Swale: C33 ηmedia=0.25, C35 ηgravel=0.40,
     #       C38 Rv = 0.6*Sv.
     #   • Sheet 3.9 O-3 Wet Swale: Rv = 0.1*Sv.
-    #   • Sheet 3.5 Permeable Pavement: n_reservoir=0.40.
+    #   • Sheet 3.5 Permeable Pavement: n_reservoir=0.40 (C60). Standard
+    #       (row 43, appended so INDEX(PARAMS_BMP,1..7,…) rows keep their
+    #       numbers): C67 Rv = 5*Ap/100 is not a multiplier of Sv and
+    #       C63/C64 drawdown is "Not Applicable" → both em-dash; BMP col AQ
+    #       applies the C67 Standard branch directly.
     # Any edit here must keep parity with the Calc (locked in by
     # tests/test_params.py::test_params_bmp_matches_doee_calc_2020).
     styles.hdr(ws, 34, 1, "BMP Design Parameters", styles.BS, span=7)
@@ -108,6 +112,7 @@ def build_params_sheet(wb: Workbook) -> None:
         ("Bioretention",       "Enhanced w/ Underdrain", 0.25, 0.40, None, 1.0, 3),
         ("Dry Swale",          "—",                      0.25, 0.40, None, 0.6, 3),
         ("Wet Swale",          "—",                      None, None, None, 0.1, None),
+        ("Permeable Pavement", "Standard",               None, None, 0.40, None, None),
     ]
     for i, row in enumerate(bmp_rows):
         r = 36 + i
@@ -202,7 +207,7 @@ def build_params_sheet(wb: Workbook) -> None:
         ("Bio Enhanced",               0.03, 0.10, 0.5,   2.0, 1.0, 0.25, None, 1),
         ("Bio Enhanced w/ Underdrain", 0.03, 0.10, 0.5,   2.0, 1.0, 0.25, None, 1),
         ("Dry Swale",                  0.03, 0.10, 0.167, 1.5, 1.0, 0.25, 0.04, 1),
-        ("PP Enhanced",                None, None, None,  None, 1.0, None, None, None),
+        ("PP Enhanced / Standard",     None, None, None,  None, 1.0, None, None, None),
         ("PP Underdrained",            None, None, None,  None, 1.0, None, None, None),
         ("Wet Swale",                  None, None, None,  None, None, None, None, None),
     ]
@@ -230,7 +235,7 @@ def _add_named_ranges(wb: Workbook) -> None:
         "PARAMS_CN":           "'PARAMS'!$A$15:$E$18",
         "PARAMS_Horton":       "'PARAMS'!$A$22:$C$25",
         "PARAMS_Depression":   "'PARAMS'!$A$30:$B$32",
-        "PARAMS_BMP":          "'PARAMS'!$A$36:$G$42",
+        "PARAMS_BMP":          "'PARAMS'!$A$36:$G$43",
         "PARAMS_Trees":        "'PARAMS'!$A$46:$C$51",
         "PARAMS_Detention":    "'PARAMS'!$A$55:$B$57",
         "PARAMS_DetentionCN":  "'PARAMS'!$A$61:$B$64",

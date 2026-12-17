@@ -37,7 +37,7 @@ TITLES = {"bio": "Bioretention", "swale": "Dry Swale", "pp": "Permeable Pavement
 SUBTYPES = {
     "bio": "Standard,Enhanced,Enhanced w/ Underdrain",
     "swale": "—",
-    "pp": "Enhanced,Underdrained Enhanced",
+    "pp": "Standard,Enhanced,Underdrained Enhanced",
 }
 # Rows with no model line (per-end swale freeboard, used by cs_freeboard).
 EXCEL_ONLY = {"fbUs", "fbDs"}
@@ -117,7 +117,7 @@ GIVENS = {
         I("nr", "Reservoir porosity  η_r", "", 0.4, "0.4 for No. 57 stone"),
         I("ksat", "Infiltration rate  Ksat", "ft/d", note="Field-verified. With impermeable liners, enter 0."),
         I("tf", "Fill time  t_f", "d", 0.083, "Assume 0.083 days (2 hours)"),
-        I("retMult", "Retention multiplier  f_Rv", "", 1.0, "PARAMS_BMP"),
+        I("retMult", "Retention multiplier  f_Rv", "", 1.0, "PARAMS_BMP; not used for Standard (Rv = 5 × Ap / 100)"),
     ],
 }
 
@@ -155,9 +155,10 @@ STORAGE = {
     "pp": [
         C("sv", "Storage volume  Sv (DOEE Eq. 3.4)", "in_ap*(in_dp*in_nr+in_ksat*in_tf)", "cf"),
         C("rvStruct", "Retention value  Rv",
+          'IF(in_subType="Standard",5*in_ap/100,'
           'IF(in_subType="Underdrained Enhanced",in_ap*(in_dSump*in_nr+in_ksat*in_tf)+5*in_ap/100,'
-          'cs_sv*in_retMult)', "cf",
-          "Template col AQ; Underdrained Enhanced: official '3.5 Permeable Pavement' C67"),
+          'cs_sv*in_retMult))', "cf",
+          "Template col AQ; Standard and Underdrained Enhanced: official '3.5 Permeable Pavement' C67"),
     ],
 }
 TRAIN = [
@@ -330,8 +331,8 @@ CHECKS = {
     ],
     "pp": [
         C("td", "Drawdown time  t_d = d × η_r / Ksat",
-          'IF(in_ksat=0,"",IF(in_subType="Underdrained Enhanced",in_dSump,in_dp)*in_nr/in_ksat)', "d",
-          "DOEE Eq. 3.3 (template col L)"),
+          'IF(OR(in_ksat=0,in_subType="Standard"),"",IF(in_subType="Underdrained Enhanced",in_dSump,in_dp)*in_nr/in_ksat)', "d",
+          "DOEE Eq. 3.3 (template col L); Standard: not applicable (official C63/C64)"),
         I("maxTd", "Maximum drawdown time", "d", 2, "Within 2 days"),
         C("chkTd", "Drawdown within 2 days",
           'IF(cs_td="","N/A",IF(cs_td<=in_maxTd,"Within time","Not within time"))', "",

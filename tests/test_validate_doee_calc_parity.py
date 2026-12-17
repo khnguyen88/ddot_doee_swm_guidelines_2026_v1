@@ -73,7 +73,7 @@ def test_validator_fails_on_injected_drift(tmp_path):
 
 def test_validator_counts_match_audit_summary():
     """Verbose output should surface the cell-count summary that matches the audit note:
-    5 Rv + 25 BMP + 4 DetentionCN + 18 TR55."""
+    5 Rv + 26 BMP + 4 DetentionCN + 18 TR55."""
     result = _run("-v")
     assert result.returncode == 0, result.stderr
     out = result.stdout

@@ -700,3 +700,15 @@ test('summary deck and education credit EISA 438 with eisaBmpStorage, not Rv app
     assert.doesNotMatch(src, /const bmpStorage = rvProvidedPerBmp/, app);
   }
 });
+
+// ─── PP Standard (official '3.5 Permeable Pavement' C65 / C67) ─────────────
+test('PP Standard: Sv = Ap·(dp·0.4 + Ksat·0.083), Rv = 5·Ap/100, no PARAMS warning (template K / AQ / AS)', async () => {
+  const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438.xlsx');
+  const bmps = [{ name: 'PP-S', sdaId: 'SDA-1', cdaId: null, type: 'Permeable Pavement', subType: 'Standard',
+    pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat: 0.5 } }];
+  const [o] = rvProvidedPerBmp(bmps, [], d.params);
+  approx(o.svCf, 441.5, 1e-9);
+  approx(o.rvUncappedCf, 50, 1e-9);
+  approx(o.rvCf, 50, 1e-9);
+  assert.equal(o.warning, null);
+});

@@ -89,6 +89,7 @@ export async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}
   const warnings = [...buildWarnings];
 
   // Fan-out path: effective.fanOut is an array of {filename, cells}.
+  // (clearCells applies to the single-output path only; fan-out ignores it.)
   // Reuse the already-opened `xlsx` for entry 0; clone the blank bytes for 1..N.
   if (Array.isArray(effective.fanOut) && effective.fanOut.length > 0) {
     const outputs = [];
@@ -109,8 +110,14 @@ export async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}
     return { targetId: mapping.id, outputs, warnings };
   }
 
-  // Single-output path (unchanged).
+  // Single-output path.
   const bySheet = {};
+  // clearCells: blank out example inputs the official blank ships with
+  // (value cells only; formulas are preserved). Queued first so any value the
+  // mapping writes to the same cell below wins.
+  for (const c of (effective.clearCells ?? [])) {
+    for (const ref of c.refs) (bySheet[c.sheet] ??= []).push({ ref, value: null });
+  }
   for (const cell of (effective.staticCells ?? [])) {
     let value;
     if ('value' in cell) {

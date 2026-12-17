@@ -443,3 +443,20 @@ test('parse: blankLabels lists required inputs read as blank', () => {
   assert.ok(Array.isArray(bio.blankLabels));
   assert.ok(!bio.blankLabels.includes('SA top (SF)'));
 });
+
+// PARAMS row 43 = Permeable Pavement / Standard (official '3.5 Permeable
+// Pavement' C60 ηr 0.4; Rv is 5·Ap/100, so multiplier / drawdown are "—").
+test('parse: PARAMS row 43 Permeable Pavement / Standard (n_reservoir 0.4)', () => {
+  const { params } = parseWorkbook(wb);
+  const d = params.bmpDesign['Permeable Pavement / Standard'];
+  assert.ok(d, 'PP Standard row read');
+  assert.equal(d.nReservoir, 0.4);
+  assert.equal(d.nMedia, null);
+  assert.equal(d.nGravel, null);
+});
+
+test('parse (old schema): no PP Standard PARAMS row → none invented', () => {
+  const { params } = parseWorkbook(oldLayoutWb);
+  assert.equal(params.bmpDesign['Permeable Pavement / Standard'], undefined);
+  assert.ok(params.bmpDesign['Wet Swale / —'], 'row 42 still read');
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadParsed, SAMPLES } from './helpers.mjs';
+import { loadParsed, SAMPLES, assertClean } from './helpers.mjs';
 import { listCompSheetBmps, buildCompContext, buildCompModel, buildCompModels } from '../src/comp-model.mjs';
 import { cuLine, cuNum, cuCheck } from '../src/comp-util.mjs';
 
@@ -25,8 +25,10 @@ test('listCompSheetBmps: TwoMethods 4, Trail 6', () => {
     ['SW-PA-A', 'SW-PA-B', 'SW-PA-C', 'SW-BR-B', 'SW-BR-C', 'SW-BS-B']);
 });
 
-test('listCompSheetBmps: a sub-type with no PARAMS row (PP Standard) is unsupported', () => {
+test('listCompSheetBmps: a sub-type with no PARAMS row (PP Standard in an old workbook) is unsupported', () => {
   const p = structuredClone(two);
+  // Workbooks built before PARAMS row 43 have no Permeable Pavement / Standard row.
+  delete p.params.bmpDesign['Permeable Pavement / Standard'];
   p.bmps.push({ name: 'PP-STD', type: 'Permeable Pavement', subType: 'Standard', cdaId: null, sdaId: 'SDA-1',
                 downstream: null, blankLabels: [], pp: { sa: 100, dReservoir: 1, dSump: 0, ksat: null } });
   const { unsupported } = listCompSheetBmps(p);
@@ -67,4 +69,59 @@ test('comp-util: number formatting, line defaults, verdicts', () => {
   assert.equal(cuCheck(true), 'OK');
   assert.equal(cuCheck(false), 'NG');
   assert.equal(cuCheck(null), null);
+});
+
+// PP Standard on the current template: PARAMS row 43 (n_reservoir 0.4; the
+// retention multiplier and drawdown are "—"), official '3.5 Permeable
+// Pavement' C65 Sv, C67 Rv = 5·Ap/100, C63/C64 drawdown "Not Applicable".
+const blankParams = loadParsed('SW_Required_Provided_DOEE_EISA438.xlsx').params;
+function ppStandard(dReservoir) {
+  const p = structuredClone(two);
+  p.params = structuredClone(blankParams);
+  p.bmps.push({ name: 'PP-STD', type: 'Permeable Pavement', subType: 'Standard', cdaId: null, sdaId: 'SDA-1',
+                downstream: null, blankLabels: ['PP d_sump (ft)'],
+                pp: { sa: 1000, dReservoir, dSump: 0, ksat: 0.5 } });
+  return p;
+}
+const ppLine = (m, key) => m.sections.flatMap(s => s.lines).find(l => l.key === key);
+
+test('buildCompModels: PP Standard (current template PARAMS) builds a comp sheet', () => {
+  assert.ok(blankParams.bmpDesign['Permeable Pavement / Standard'], 'template has PARAMS row 43');
+  const { models, unsupported } = buildCompModels(ppStandard(1.0));
+  assert.ok(!unsupported.some(u => u.name === 'PP-STD'));
+  const m = models.find(x => x.bmpName === 'PP-STD');
+  assert.equal(m.kind, 'pp');
+  assertClean(m);
+  // Sv = 1000 × (1.0 × 0.4 + 0.5 × 0.083) = 441.5; Rv = 5 × 1000 / 100 = 50
+  assert.ok(Math.abs(ppLine(m, 'sv').value - 441.5) < 1e-9);
+  assert.ok(Math.abs(ppLine(m, 'rvStruct').value - 50) < 1e-9);
+  assert.match(ppLine(m, 'rvStruct').equation, /Rv = 5 × Ap \/ 100/);
+  assert.match(ppLine(m, 'rvStruct').note, /C67 \(Standard\)/);
+  assert.equal(ppLine(m, 'rvApplied').value, 50);
+  const td = ppLine(m, 'td');
+  assert.equal(td.value, null);
+  assert.match(td.substituted, /Not applicable \(Standard\)/);
+  assert.doesNotMatch(td.substituted, /Ksat = 0/);
+  assert.equal(ppLine(m, 'chkTd').check, 'N/A');
+  assert.equal(ppLine(m, 'chkReservoir').check, 'OK');
+  assert.equal(m.avResult, '✓');
+  assert.equal(ppLine(m, 'av').check, 'OK');
+  // The PARAMS multiplier is "—" for Standard and not used: blank, not a stray "—" string.
+  assert.equal(m.inputs.retMult, null);
+  assert.match(ppLine(m, 'retMult').note, /not used for Standard/i);
+});
+
+test('buildCompModels: PP Standard with dp 0.5 fails the 1 ft reservoir depth', () => {
+  const m = buildCompModels(ppStandard(0.5)).models.find(x => x.bmpName === 'PP-STD');
+  assertClean(m);
+  assert.equal(ppLine(m, 'chkReservoir').check, 'NG');
+  assert.equal(m.avResult, '✗ d_gravel < 1 ft');
+});
+
+test('buildCompModels: PP Standard in an old workbook (no PARAMS row 43) is listed, not a crash', () => {
+  const p = ppStandard(1.0);
+  delete p.params.bmpDesign['Permeable Pavement / Standard'];
+  const { models, unsupported } = buildCompModels(p);
+  assert.ok(!models.some(x => x.bmpName === 'PP-STD'));
+  assert.match(unsupported.find(x => x.name === 'PP-STD').reason, /not in PARAMS/);
 });

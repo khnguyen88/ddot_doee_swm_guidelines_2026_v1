@@ -25,6 +25,12 @@ CDA_DL = 103   # must match DEFAULT_N_ROWS in sda.py (data rows 4..n_rows+3)
 BMP_FIRST = 6
 BMP_LAST = 55
 
+# Official SWMP-BMP Calc '3.5 Permeable Pavement': C62 tf = 0.083 d (time to
+# fill the reservoir); C67 Standard / Underdrained Enhanced add 5 % of Ap
+# (Rv term 5*Ap/100).
+PP_TF_DAYS = 0.083
+PP_RV_STANDARD_PCT = 5
+
 # Area_Summary CDA section anchors — kept in sync with
 # workbook.builders.area_summary module constants. BMP's Max-BMP-Credit and
 # SA:CDA% formulas look up by CDA_ID into this range.
@@ -65,7 +71,8 @@ BMP_TYPES = [
 ]
 
 # (BMP Type, Sub-Type) → PARAMS_BMP row index (1-based within named range).
-# PARAMS_BMP covers rows 36-42 on PARAMS sheet (7 BMP sub-type rows).
+# PARAMS_BMP covers rows 36-43 on PARAMS sheet (8 BMP sub-type rows). PP
+# Standard is appended last (row 43) so the older indices 1-7 never shift.
 BMP_PARAM_ROWS = [
     ("Permeable Pavement", "Enhanced",                1),
     ("Permeable Pavement", "Underdrained Enhanced",   2),
@@ -74,6 +81,7 @@ BMP_PARAM_ROWS = [
     ("Bioretention",       "Enhanced w/ Underdrain",  5),
     ("Dry Swale",          "—",                       6),
     ("Wet Swale",          "—",                       7),
+    ("Permeable Pavement", "Standard",                8),
 ]
 
 # ---------------------------------------------------------------------------
@@ -247,13 +255,14 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     styles.calc_c(ws, r, 10, _ifs_bmp_param(f"D{r}", f"E{r}", 5))
 
     # ── K: PP Sv = Ap*(dp*eta_r + Ksat*tf), tf = 0.083 d (DOEE Eq 3.4) ──
-    styles.calc_c(ws, r, 11, f"=IFERROR(F{r}*(G{r}*J{r}+I{r}*0.083),0)")
+    styles.calc_c(ws, r, 11, f"=IFERROR(F{r}*(G{r}*J{r}+I{r}*{PP_TF_DAYS}),0)")
 
     # ── L: PP Drawdown td = d*eta_r/Ksat (DOEE Eq 3.3); d = d_sump (H) for
     #    Underdrained Enhanced (official '3.5 Permeable Pavement'!C63 uses
-    #    C59), else dp (G) ──
+    #    C59), else dp (G). Standard: official C63/C64 "Not Applicable" → "" ──
     styles.calc_c(ws, r, 12,
-        f'=IFERROR(IF(I{r}=0,"",IF(E{r}="Underdrained Enhanced",H{r},G{r})*J{r}/I{r}),"")')
+        f'=IFERROR(IF(OR(I{r}=0,AND(D{r}="Permeable Pavement",E{r}="Standard")),"",'
+        f'IF(E{r}="Underdrained Enhanced",H{r},G{r})*J{r}/I{r}),"")')
 
     # ── M: PP Drawdown ≤ 2? (numeric L only; "" when Ksat = 0) ──
     styles.calc_c(ws, r, 13,
@@ -366,11 +375,15 @@ def _populate_outputs(ws, r: int) -> None:
     styles.calc_c(ws, r, 42, _ifs_bmp_param(f"D{r}", f"E{r}", 6))
     ws.cell(row=r, column=42).fill = styles.fill(styles.PARAMS_TINT)
 
-    # ── AQ: Rv Uncapped = AO*AP + AN; PP Underdrained Enhanced uses the
-    #    DOEE form Ap*(dsump*eta_r + Ksat*tf) + 5*Ap/100 instead ──
+    # ── AQ: Rv Uncapped = AO*AP + AN; PP uses the official
+    #    '3.5 Permeable Pavement'!C67 branches instead: Standard → 5*Ap/100,
+    #    Underdrained Enhanced → Ap*(dsump*eta_r + Ksat*tf) + 5*Ap/100 ──
     styles.calc_c(ws, r, 43,
-        f'=IFERROR(IF(AND(D{r}="Permeable Pavement",E{r}="Underdrained Enhanced"),'
-        f'F{r}*(H{r}*J{r}+I{r}*0.083)+5*F{r}/100,AO{r}*N(AP{r})),0)'
+        f'=IFERROR(IF(AND(D{r}="Permeable Pavement",E{r}="Standard"),'
+        f'{PP_RV_STANDARD_PCT}*F{r}/100,'
+        f'IF(AND(D{r}="Permeable Pavement",E{r}="Underdrained Enhanced"),'
+        f'F{r}*(H{r}*J{r}+I{r}*{PP_TF_DAYS})+{PP_RV_STANDARD_PCT}*F{r}/100,'
+        f'AO{r}*N(AP{r}))),0)'
         f'+IFERROR(AN{r},0)')
     # N(AP) and the separate IFERROR on AN: tree rows have AP = "" and
     # AO*"" is #VALUE!, which previously zeroed the tree credit too.
@@ -445,30 +458,33 @@ def _sizing_check_formula(r: int) -> str:
     """
     # Sub-type → PARAMS_BMPSizingRules row index (1-based within the named range)
     # Row 1: Bio Standard, 2: Bio Enhanced, 3: Bio Enhanced w/ UD,
-    # Row 4: Dry Swale, 5: PP Enhanced, 6: PP Underdrained, 7: Wet Swale
-    row_lookup = (
-        f'IFERROR('
-        f'IF(AND(D{r}="Bioretention",E{r}="Standard"),1,'
-        f'IF(AND(D{r}="Bioretention",E{r}="Enhanced"),2,'
-        f'IF(AND(D{r}="Bioretention",E{r}="Enhanced w/ Underdrain"),3,'
-        f'IF(D{r}="Dry Swale",4,'
-        f'IF(AND(D{r}="Permeable Pavement",E{r}="Enhanced"),5,'
-        f'IF(AND(D{r}="Permeable Pavement",E{r}="Underdrained Enhanced"),6,'
-        f'IF(D{r}="Wet Swale",7,0)))))))'
-        f',0)'
-    )
+    # Row 4: Dry Swale, 5: PP Enhanced, 6: PP Underdrained, 7: Wet Swale.
+    # PP Standard shares row 5: the PP rules there are min reservoir depth
+    # only; the drawdown rule reads L, which is "" for Standard (official
+    # C63/C64 "Not Applicable").
+    # Each branch below already knows the BMP Type (D), so it carries only
+    # its own sub-type lookup — one shared 7-way lookup pasted into every
+    # rule pushed the formula near Excel's 8192-character limit. An
+    # unlisted sub-type still gives row 0, as before.
+    bio_row = (f'IFERROR(IF(E{r}="Standard",1,IF(E{r}="Enhanced",2,'
+               f'IF(E{r}="Enhanced w/ Underdrain",3,0))),0)')
+    swale_row = '4'
+    pp_row = (f'IFERROR(IF(OR(E{r}="Enhanced",E{r}="Standard"),5,'
+              f'IF(E{r}="Underdrained Enhanced",6,0)),0)')
 
-    def rule(col: int) -> str:
-        return f'INDEX(PARAMS_BMPSizingRules,{row_lookup},{col})'
+    def rule(row_idx: str, col: int) -> str:
+        return f'INDEX(PARAMS_BMPSizingRules,{row_idx},{col})'
 
-    sa_cda_min = rule(2)
-    sa_cda_max = rule(3)
-    min_pond   = rule(4)
-    min_media  = rule(5)
-    min_gravel = rule(6)
-    min_fb     = rule(7)
-    max_slope  = rule(8)
-    min_cln    = rule(9)
+    # Rule columns: 2 SA:CDA min, 3 SA:CDA max, 4 min pond, 5 min media,
+    # 6 min gravel, 7 min freeboard, 8 max slope, 9 min cleanouts.
+    def rules(row_idx: str) -> dict:
+        return {k: rule(row_idx, c) for k, c in (
+            ("sa_cda_min", 2), ("sa_cda_max", 3), ("min_pond", 4),
+            ("min_media", 5), ("min_gravel", 6), ("min_fb", 7),
+            ("max_slope", 8), ("min_cln", 9))}
+
+    bio, swale = rules(bio_row), rules(swale_row)
+    pp_min_gravel = rule(pp_row, 6)
 
     # Footprint: CDA_Proposed "BMP" land cover should equal SA top (N), the
     # plan footprint. Warning only; placed after the ✗ checks.
@@ -489,34 +505,34 @@ def _sizing_check_formula(r: int) -> str:
     # (BD), then the footprint / cleanout warnings.
     enh = f'OR(E{r}="Enhanced",E{r}="Enhanced w/ Underdrain")'
     bio_check = (
-        f'IF(AU{r}<{sa_cda_min},"✗ SA:CDA below min",'
-        f'IF(AU{r}>{sa_cda_max},"✗ SA:CDA above max",'
-        f'IF(AA{r}<{min_pond},"✗ d_pond < min",'
-        f'IF(R{r}<{min_media},"✗ d_media < min",'
-        f'IF(U{r}<{min_gravel},"✗ d_gravel < min",'
+        f'IF(AU{r}<{bio["sa_cda_min"]},"✗ SA:CDA below min",'
+        f'IF(AU{r}>{bio["sa_cda_max"]},"✗ SA:CDA above max",'
+        f'IF(AA{r}<{bio["min_pond"]},"✗ d_pond < min",'
+        f'IF(R{r}<{bio["min_media"]},"✗ d_media < min",'
+        f'IF(U{r}<{bio["min_gravel"]},"✗ d_gravel < min",'
         f'IF(AND({enh},AB{r}<{BIO_MIN_KSAT}),"{BIO_KSAT_MSG}",'
         f'IF(AND(E{r}="Enhanced",AC{r}>{_sa_bot(r)}*AB{r}*{BIO_TD_DAYS}),"{BIO_72H_SV_MSG}",'
         f'IF(AND(E{r}="Enhanced w/ Underdrain",Y{r}>AB{r}*{BIO_TD_DAYS}/{BIO_SUMP_NR}),"{BIO_72H_SUMP_MSG}",'
-        f'IF(AND(ISNUMBER(BD{r}),BD{r}<{min_fb}),"✗ Freeboard < 3 in",'
+        f'IF(AND(ISNUMBER(BD{r}),BD{r}<{bio["min_fb"]}),"✗ Freeboard < 3 in",'
         + footprint(f'IF(NOT(ISNUMBER(BD{r})),"⚠ Freeboard not checked",'
-                    f'IF(BE{r}<{min_cln},"⚠ No cleanout/obs well","✓"))')
+                    f'IF(BE{r}<{bio["min_cln"]},"⚠ No cleanout/obs well","✓"))')
         + ')' * 9
     )
 
     # Dry Swale: SA:CDA, H_cd≈d_pond, media, gravel, freeboard (BZ), cleanouts (BW),
     # Actual mode with slope ≤ 0 (no wedge), slope > max
     swale_check = (
-        f'IF(AU{r}<{sa_cda_min},"✗ SA:CDA below min",'
-        f'IF(AU{r}>{sa_cda_max},"✗ SA:CDA above max",'
+        f'IF(AU{r}<{swale["sa_cda_min"]},"✗ SA:CDA below min",'
+        f'IF(AU{r}>{swale["sa_cda_max"]},"✗ SA:CDA above max",'
         f'IF(ABS(BU{r}-AA{r})>0.01,"✗ H_cd ≠ d_pond",'
-        f'IF(R{r}<{min_media},"✗ d_media < min",'
-        f'IF(U{r}<{min_gravel},"✗ d_gravel < min",'
-        f'IF(AND(ISNUMBER(BZ{r}),BZ{r}<{min_fb}),"✗ Freeboard < 3 in",'
+        f'IF(R{r}<{swale["min_media"]},"✗ d_media < min",'
+        f'IF(U{r}<{swale["min_gravel"]},"✗ d_gravel < min",'
+        f'IF(AND(ISNUMBER(BZ{r}),BZ{r}<{swale["min_fb"]}),"✗ Freeboard < 3 in",'
         + footprint(f'IF(NOT(ISNUMBER(BZ{r})),"⚠ Freeboard not checked",'
-                    f'IF(BW{r}<{min_cln},"⚠ No cleanout/obs well",'
+                    f'IF(BW{r}<{swale["min_cln"]},"⚠ No cleanout/obs well",'
                     f'IF(AND(CA{r}="Actual",ISNUMBER(BX{r}),BX{r}<=0),'
                     f'"⚠ Invert DS ≥ US (no wedge)",'
-                    f'IF(BX{r}>{max_slope},"⚠ Slope > max","✓"))))')
+                    f'IF(BX{r}>{swale["max_slope"]},"⚠ Slope > max","✓"))))')
         + '))))))'
     )
 
@@ -524,7 +540,7 @@ def _sizing_check_formula(r: int) -> str:
     # reservoir depth dp (G ≥ 1.0 ft)
     pp_check = (
         f'IF(AND(ISNUMBER(L{r}),L{r}>2),"✗ Drawdown > 2 d",'
-        f'IF(G{r}<{min_gravel},"✗ d_gravel < 1 ft",'
+        f'IF(G{r}<{pp_min_gravel},"✗ d_gravel < 1 ft",'
         f'IF({shared},"{SHARED_CDA_MSG}","✓")))'
     )
 
@@ -785,7 +801,8 @@ def _apply_zone_dividers(ws, row_first: int, row_last: int) -> None:
 
 
 def _ifs_bmp_param(cell_type: str, cell_sub: str, param_col: int) -> str:
-    """Emit a 7-arm IFS formula pulling param_col from PARAMS_BMP.
+    """Emit a nested-IF formula pulling param_col from PARAMS_BMP, with one
+    nested-IF arm per BMP_PARAM_ROWS entry.
 
     Each arm checks AND(D{r}="Type", E{r}="SubType") and returns
     INDEX(PARAMS_BMP, row_idx, param_col).  A final TRUE arm returns

@@ -660,6 +660,23 @@ test('renderPpSizingPage: Underdrained Enhanced drawdown uses d_sump (DOEE Eq 3.
   assert.ok(html.includes('0.40 d'));
 });
 
+test('renderPpSizingPage: Standard credits Rv = 5·A_p/100, drawdown not applicable', () => {
+  const bmps = [{ name: 'P-S', sdaId: 'SDA-1', cdaId: null, type: 'Permeable Pavement',
+    subType: 'Standard', pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat: 0.5 } }];
+  const params = { bmpDesign: { 'Permeable Pavement / Standard': { nReservoir: 0.4, retMultiplier: '—', maxDrawdownDays: '—' } },
+    treeCredits: {}, ksatByHsg: {} };
+  const html = renderPpSizingPage(sampleProject, bmps, [], params);
+  assert.ok(!html.includes('not in PARAMS'));
+  assert.ok(html.includes('Rv = 5 × A_p / 100'), 'formula block lists the Standard branch');
+  assert.ok(html.includes('5 × 1000 / 100'), 'worked Standard Rv');
+  assert.ok(html.includes('441.5'), 'Sv = 1000 × (1 × 0.4 + 0.5 × 0.083)');
+  assert.ok(/[Nn]ot applicable/.test(html), 'drawdown not applicable');
+  assert.ok(!html.includes('1 × 0.4 / 0.5'), 'no drawdown number');
+  assert.ok(html.includes('t_d — not applicable (Standard)'), 'worked drawdown formula is not applicable');
+  assert.equal(html.split('t_d = d_p × η_r / Ksat').length - 1, 1, 'd_p drawdown formula only in the formula block');
+  assert.ok(/authoritative compliance source/.test(html));
+});
+
 import { renderDrySwaleSizingPage as _fbSwalePage } from '../src/render-edu.mjs';
 test('renderDrySwaleSizingPage: freeboard not checked when H_cd blank; blank-invert end shows a dash', () => {
   const base = { saTop: 400, saBot: 400, dMedia: 2, dGravel: 0.5, dPond: 1, method: 'DOEE',
