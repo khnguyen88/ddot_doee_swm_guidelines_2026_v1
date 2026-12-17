@@ -287,7 +287,17 @@ function putPart(zip, path, content) {
   zip.file(path, content, { createFolders: false, ...(prev ? { date: prev.date } : {}) });
 }
 
-export async function saveXlsx(xlsx) {
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const XLSM_MIME = 'application/vnd.ms-excel.sheet.macroEnabled.12';
+const XLSX_MAIN_CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
+const XLSM_MAIN_CT = 'application/vnd.ms-excel.sheet.macroEnabled.main+xml';
+
+// format 'xlsx' (default) → plain workbook package.
+// format 'xlsm' → the same macro-free package (no VBA project, no macro
+// bindings) whose workbook part is typed macroEnabled.main+xml, as Excel
+// requires for a file named .xlsm. Only the package type differs.
+export async function saveXlsx(xlsx, { format = 'xlsx' } = {}) {
+  if (format !== 'xlsx' && format !== 'xlsm') throw new Error(`saveXlsx: unknown format "${format}"`);
   // Write back any mutated sheet XMLs.
   for (const sheetName of xlsx.sheetDirty) {
     const xml = xlsx.sheetXml[sheetName];
@@ -301,12 +311,13 @@ export async function saveXlsx(xlsx) {
   }
 
   await stripMacros(xlsx.zip);
+  await setWorkbookContentType(xlsx.zip, format === 'xlsm' ? XLSM_MAIN_CT : XLSX_MAIN_CT);
 
   const out = await xlsx.zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
-    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    mimeType: format === 'xlsm' ? XLSM_MIME : XLSX_MIME,
   });
   return out;
 }
@@ -350,6 +361,17 @@ async function stripMacros(zip) {
                    .replace(/<x:FmlaMacro>[\s\S]*?<\/x:FmlaMacro>/gi, '');
     if (out !== xml) putPart(zip, n, out);
   }
+}
+
+// Type the workbook part (stripMacros has already made it the plain type).
+// The same xlsx object may be saved as both formats, so set it explicitly.
+async function setWorkbookContentType(zip, contentType) {
+  const ctFile = zip.file('[Content_Types].xml');
+  if (!ctFile) return;
+  const ct = await ctFile.async('string');
+  const out = ct.replace(/<Override\b[^>]*PartName="\/xl\/workbook\.xml"[^>]*\/>/,
+    (el) => el.replace(/ContentType="[^"]*"/, `ContentType="${contentType}"`));
+  if (out !== ct) putPart(zip, '[Content_Types].xml', out);
 }
 
 function buildSstXml(sst) {

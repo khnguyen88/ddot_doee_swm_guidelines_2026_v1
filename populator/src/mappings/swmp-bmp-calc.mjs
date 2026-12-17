@@ -94,6 +94,10 @@ export const target = {
   id: 'swmp-bmp-calc',
   filename: 'SWMP-BMP Calc Spreadsheet.xlsx',
   blankVersion: '2020-11-25',
+  // The official blank is an .xlsm. With options.xlsm the orchestrator also
+  // emits a macro-free .xlsm copy of each output (same cells; VBA still
+  // stripped). Default output stays .xlsx.
+  xlsmCopy: true,
   // Only assert the sheets present in the Minnesota Ave BMP set (PP, Bio, Trees).
   // 3.9 O-2 Dry Swale exists in the blank but no Dry Swale BMPs are in the fixture.
   signatureSheets: [

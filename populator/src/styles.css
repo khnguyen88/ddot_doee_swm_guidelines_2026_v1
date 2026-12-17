@@ -61,6 +61,7 @@ body {
 
 .phases { display: flex; gap: 14px; }
 .phases label { font-size: 13px; cursor: pointer; }
+.format-hint { font-size: 12px; color: var(--muted, #666); margin-top: 6px; }
 
 .btn-primary {
   all: unset; cursor: pointer; padding: 10px 20px; border-radius: 6px;

@@ -37,7 +37,7 @@
 3. **PP Standard defaults:** the sizing check applies the template's 1.0 ft minimum reservoir depth (no DOEE rule either way), and Ksat has no HSG default (user-typed). Revisit if DOEE guidance says otherwise.
 4. **Mixed MLD + MSI sites:** the template's Trigger Type is project-wide, so a site with both can't be represented per SDA.
 5. **DOEE detention vs template mirror:** DOEE's '3. Detention' reads only MLD/PROW areas and zeroes PROW SDAs; the template's DOEE_DETENTION mirror computes every SDA. Project-specific detention CNs are not written (DOEE's CN cells are formulas).
-6. **The SWMP-BMP Calc output is `.xlsx`; the official file is `.xlsm`.** Its VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block it. Confirm DOEE accepts `.xlsx` submissions; spot-check a download with Microsoft Defender.
+6. **The SWMP-BMP Calc output is `.xlsx` by default; an opt-in `.xlsm` copy is also offered.** The official file is `.xlsm`. Both downloads are macro-free: the VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block them; the `.xlsm` differs only in package type (Excel opens it as FileFormat 52 with no VBA project; `olevba` finds no macros). Still confirm which extension DOEE accepts; spot-check a download with Microsoft Defender.
 
 ## Lessons learned (keep for any rewrite)
 
