@@ -8,6 +8,10 @@
 // (<Name>-MSI: a copy of the sample with PROJECT Trigger Type = MSI and
 // Retention Target = 0.8″, written to <outDir>) so the Major Substantial
 // Improvement routing (DOEE K–N / Z–AD, 'Site Data' U19) is checked too.
+// Each sample also gets an AWDZ variant (<Name>-AWDZ: PROJECT In AWDZ? = Yes,
+// so DOEE 'Site Data' C4 = Yes) covering the WQTv paths (AK, BB, BC). Only
+// its General Retention output is written: AWDZ changes nothing else, and
+// skipping the per-BMP SWMP-BMP Calc copies keeps the cross-check short.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -32,11 +36,11 @@ for (const id of IDS) {
 const out = resolve(process.argv[2] || 'official-cross-check');
 mkdirSync(out, { recursive: true });
 const manifest = [];
-// PROJECT!B9 = Retention Target (PROJECT_Rainfall_Retention), B11 = Trigger Type.
-// The samples are openpyxl output (Relationship attributes in Type/Target/Id
-// order, which xlsx-surgical's openXlsx does not read), so edit the PROJECT
-// sheet XML directly, keeping each cell's style.
-async function msiCopy(src, dest) {
+// PROJECT!B6 = In AWDZ?, B9 = Retention Target (PROJECT_Rainfall_Retention),
+// B11 = Trigger Type. The samples are openpyxl output (Relationship attributes
+// in Type/Target/Id order, which xlsx-surgical's openXlsx does not read), so
+// edit the PROJECT sheet XML directly, keeping each cell's style.
+async function projectCopy(src, dest, edits) {
   const zip = await JSZip.loadAsync(readFileSync(src));
   const wbXml = await zip.file('xl/workbook.xml').async('string');
   const rels = await zip.file('xl/_rels/workbook.xml.rels').async('string');
@@ -52,8 +56,7 @@ async function msiCopy(src, dest) {
     const style = /\bs="\d+"/.exec(m[1])?.[0] ?? '';
     xml = xml.replace(re, `<c r="${ref}" ${style}${type ? ` t="${type}"` : ''}>${inner}</c>`);
   };
-  put('B9', '<v>0.8</v>');
-  put('B11', '<is><t>MSI</t></is>', 'inlineStr');
+  for (const [ref, inner, type] of edits) put(ref, inner, type);
   zip.file(path, xml);
   writeFileSync(dest, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 }
@@ -63,14 +66,18 @@ for (const name of ['MinnesotaAve', 'Trail', 'TwoMethods']) {
   const src = join(ROOT, `SW_Required_Provided_DOEE_EISA438_SAMPLE_${name}.xlsx`);
   variants.push({ sample: name, template: src });
   const msi = join(out, `SW_Required_Provided_DOEE_EISA438_SAMPLE_${name}-MSI.xlsx`);
-  await msiCopy(src, msi);
+  await projectCopy(src, msi, [['B9', '<v>0.8</v>'], ['B11', '<is><t>MSI</t></is>', 'inlineStr']]);
   variants.push({ sample: `${name}-MSI`, template: msi });
+  const awdz = join(out, `SW_Required_Provided_DOEE_EISA438_SAMPLE_${name}-AWDZ.xlsx`);
+  await projectCopy(src, awdz, [['B6', '<is><t>Yes</t></is>', 'inlineStr']]);
+  variants.push({ sample: `${name}-AWDZ`, template: awdz, only: 'general-retention' });
 }
-for (const { sample, template } of variants) {
+for (const { sample, template, only } of variants) {
   const wb = XLSX.read(new Uint8Array(readFileSync(template)), { type: 'array' });
   const parsed = parseWorkbook(wb);
   const { outputs } = await populateAll(wb, { mappings, blanks });
   for (const o of outputs) {
+    if (only && o.targetId !== only) continue;
     const file = `${sample}__${o.filename}`;
     writeFileSync(join(out, file), Buffer.from(await o.blob.arrayBuffer()));
     const bmp = o.targetId === 'swmp-bmp-calc'

@@ -14,11 +14,17 @@
 #     AK WQTv = DOEE_SDA O, AL vehicular access volume = DOEE_SDA N,
 #     AT treated = DOEE_COMPLIANCE I, AX = G, AY = H, AZ = J, BA = K, BB = L,
 #     BC = M, BD Minimum Requirements Met = N ("N/A" text compares as text)
+#   General Retention '1. Site Drainage Areas' row 8 (Total Site) = DOEE_COMPLIANCE
+#     total row: AJ = B, AS = C, AT = I, AX..BD = G, H, J, K, L, M, N, and
+#     AK / AL = the sums of DOEE_SDA O / N
+#   A template value that is missing (a BMP absent from DOEE_BMP_DATA, an
+#   empty cell) counts as a mismatch; only "" and "—" read as 0.
 #   SWMP-BMP Calc per BMP: Sv = AO, Rv = AQ - AN (structural). Swale Method =
 #     Actual is a documented deviation (the official sheet computes DOEE Eq.
 #     3.23) and is reported as expected, not as a mismatch. A SWMP-BMP Calc
 #     output that matches no template BMP counts as a mismatch.
-# export-official.mjs also writes an MSI variant of each sample (<Name>-MSI).
+# export-official.mjs also writes an MSI variant (<Name>-MSI) and an AWDZ variant
+# (<Name>-AWDZ, General Retention only) of each sample.
 param([Parameter(Mandatory)][string]$Dir)
 $ErrorActionPreference = 'Stop'
 $manifest = Get-Content (Join-Path $Dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -28,15 +34,27 @@ $mism = New-Object System.Collections.ArrayList
 $expected = New-Object System.Collections.ArrayList
 $n = 0
 
-function Get-Num($v) { if ($v -is [double]) { return $v } if ("$v" -eq '' -or "$v" -eq [string][char]0x2014) { return 0.0 } return $null }
+# $null (a missing value or an empty cell) is not a number; "" and "—" are 0.
+function Get-Num($v) {
+  if ($null -eq $v) { return $null }
+  if ($v -is [double]) { return $v }
+  if ("$v" -eq '' -or "$v" -eq [string][char]0x2014) { return 0.0 }
+  return $null
+}
 function Test-Close($a, $b) {
+  # A missing template value never matches; an empty official cell reads as "".
+  if ($null -eq $b) { return $false }
+  if ($null -eq $a) { $a = '' }
   $x = Get-Num $a; $y = Get-Num $b
   if ($null -eq $x -or $null -eq $y) { return ("$a" -eq "$b") }
   return ([Math]::Abs($x - $y) -le [Math]::Max(1e-6, 1e-9 * [Math]::Abs($y)))
 }
 function Add-Check($label, $official, $template) {
   $script:n++
-  if (-not (Test-Close $official $template)) { [void]$script:mism.Add("$label | official=$official | template=$template") }
+  if (-not (Test-Close $official $template)) {
+    $tv = if ($null -eq $template) { '<missing>' } else { "$template" }
+    [void]$script:mism.Add("$label | official=$official | template=$tv")
+  }
 }
 # Column letters -> 1-based index into a Range.Value2 array starting at $start.
 function Get-Col([string]$letters, [string]$start = 'A') {
@@ -83,6 +101,16 @@ try {
         $k = Get-SdaKey $cmp[$i,(Get-Col 'A')]; if ($null -eq $k -or -not $tSda.ContainsKey($k)) { continue }
         foreach ($c in $cmpMap.Keys) { $tSda[$k][$c] = $cmp[$i,(Get-Col $cmpMap[$c])] }
       }
+      # Total row (DOEE_COMPLIANCE row 25 = official row 8).
+      $tot = $twb.Worksheets.Item('DOEE_COMPLIANCE').Range('A25:N25').Value2
+      $tTotal = @{ AJ = $tot[1,(Get-Col 'B')] }
+      foreach ($c in $cmpMap.Keys) { $tTotal[$c] = $tot[1,(Get-Col $cmpMap[$c])] }
+      $sumO = 0.0; $sumN = 0.0
+      for ($i = 1; $i -le 20; $i++) {
+        if ($sda[$i,(Get-Col 'O')] -is [double]) { $sumO += $sda[$i,(Get-Col 'O')] }
+        if ($sda[$i,(Get-Col 'N')] -is [double]) { $sumN += $sda[$i,(Get-Col 'N')] }
+      }
+      $tTotal.AK = $sumO; $tTotal.AL = $sumN
     } finally { $twb.Close($false) }
 
     foreach ($it in $items) {
@@ -122,6 +150,10 @@ try {
         # '1. Site Drainage Areas' D9:BD25: D SDA number, AJ SWRv, AK WQTv, AL vehicular
         # access volume, AS retained, AT treated, AX..BD minimum requirements.
         $s = $wb.Worksheets.Item('1. Site Drainage Areas').Range('D9:BD25').Value2
+        $s8 = $wb.Worksheets.Item('1. Site Drainage Areas').Range('D8:BD8').Value2
+        foreach ($c in @('AJ', 'AK', 'AL', 'AS', 'AT', 'AX', 'AY', 'AZ', 'BA', 'BB', 'BC', 'BD')) {
+          Add-Check "$sample GR Total Site $c" $s8[1,(Get-Col $c 'D')] $tTotal[$c]
+        }
         foreach ($k in $tSda.Keys) {
           $row = $null
           for ($i = 1; $i -le 17; $i++) { if ((Get-SdaKey $s[$i,(Get-Col 'D' 'D')]) -eq $k) { $row = $i } }

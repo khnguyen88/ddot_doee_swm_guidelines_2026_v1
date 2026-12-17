@@ -627,12 +627,21 @@ def build_doee_compliance(wb: Workbook) -> None:
     styles.calc_c(ws, total_r, 4, f"=IFERROR(C{total_r}/B{total_r},0)")
     ws.cell(row=total_r, column=4).number_format = "0%"
     styles.calc_c(ws, total_r, 5, _status_formula(total_r))
-    # DOEE summary rows: volumes summed; Minimum Requirements Met is "No"
-    # when any SDA's is "No" (official '1. Site Drainage Areas' BD8).
-    styles.calc_c(ws, total_r, 9, f"=SUM(I4:I{SDA_ROWS_LAST})")
-    styles.calc_c(ws, total_r, 11, f"=SUM(K4:K{SDA_ROWS_LAST})")
-    styles.calc_c(ws, total_r, 14,
-                  f'=IF(COUNTIF(N4:N{SDA_ROWS_LAST},"No")>0,"No","Yes")')
+    # DOEE's Total Site row ('1. Site Drainage Areas' row 8): AX8 is not
+    # gated on MS4; AY8 / BB8 / BD8 are "No" when any SDA is "No"; AT8 sums;
+    # AZ8 and BA8 are the text "N/A"; BC8 = IF(BB8="No", AJ8+AK8-AS8-AT8,
+    # "N/A") with AK8 = SUM(AK9:AK25) (DOEE_SDA col O; text adds nothing).
+    t, last = total_r, SDA_ROWS_LAST
+    no_any = lambda c: f'=IF(COUNTIF({c}4:{c}{last},"No")>0,"No","Yes")'
+    styles.calc_c(ws, t, 7, f'=IFERROR(IF(C{t}>=0.5*B{t},"Yes","No"),"")')
+    styles.calc_c(ws, t, 8, no_any("H"))
+    styles.calc_c(ws, t, 9, f"=SUM(I4:I{last})")
+    styles.calc_c(ws, t, 10, "N/A")
+    styles.calc_c(ws, t, 11, "N/A")
+    styles.calc_c(ws, t, 12, no_any("L"))
+    styles.calc_c(ws, t, 13,
+                  f"=IF(L{t}=\"No\",B{t}+SUM('DOEE_SDA'!O4:O{last})-C{t}-I{t},\"N/A\")")
+    styles.calc_c(ws, t, 14, no_any("N"))
     # Promote the total-row's B-N cells to bold + BH fill (matching the SITE TOTAL label).
     for col in range(2, len(headers) + 1):
         cell = ws.cell(row=total_r, column=col)

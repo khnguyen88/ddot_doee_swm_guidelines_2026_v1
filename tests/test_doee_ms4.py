@@ -216,13 +216,23 @@ def test_doee_compliance_status_reflects_minimum_requirements(wb):
         'IF(N4="No","✗ FAIL — min. req.","✓ PASS"))))')
 
 
-def test_doee_compliance_site_total_rolls_up_minimum_requirements(wb):
+def test_doee_compliance_site_total_mirrors_doee_row_8(wb):
+    """Official '1. Site Drainage Areas' row 8 (Total Site): AX8 is not gated
+    on MS4; AY8 / BB8 / BD8 are "No" when any SDA is "No"; AZ8 and BA8 are
+    the text "N/A"; AT8 sums; BC8 = IF(BB8="No", AJ8+AK8-AS8-AT8, "N/A")
+    with AK8 = SUM(AK9:AK25) (text "N/A" adds nothing)."""
     ws = wb["DOEE_COMPLIANCE"]
     t = LAST + 2
+    no_any = lambda c: f'=IF(COUNTIF({c}4:{c}{LAST},"No")>0,"No","Yes")'
+    assert ws.cell(t, 7).value == f'=IFERROR(IF(C{t}>=0.5*B{t},"Yes","No"),"")'
+    assert ws.cell(t, 8).value == no_any("H")
     assert ws.cell(t, 9).value == f"=SUM(I4:I{LAST})"
-    assert ws.cell(t, 11).value == f"=SUM(K4:K{LAST})"
-    assert ws.cell(t, 14).value == (
-        f'=IF(COUNTIF(N4:N{LAST},"No")>0,"No","Yes")')
+    assert ws.cell(t, 10).value == "N/A"
+    assert ws.cell(t, 11).value == "N/A"
+    assert ws.cell(t, 12).value == no_any("L")
+    assert ws.cell(t, 13).value == (
+        f"=IF(L{t}=\"No\",B{t}+SUM('DOEE_SDA'!O4:O{LAST})-C{t}-I{t},\"N/A\")")
+    assert ws.cell(t, 14).value == no_any("N")
     assert ws.cell(t, 5).value == (
         f'=IF(B{t}=0,"—",IF(C{t}<B{t},"✗ FAIL",'
         f'IF(N{t}="No","✗ FAIL — min. req.","✓ PASS")))')
