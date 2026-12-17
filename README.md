@@ -75,7 +75,7 @@ Targets filled:
 | General Retention Compliance Calculator | Full — project header + per-SDA + per-BMP |
 | DDOT MEP Worksheet | Full — user-selected phases |
 | SWDB PROW Import Template | Full — Drainage Areas + BMPs sheets (`.xlsx` with sheet protection; written at XML level) |
-| SWMP-BMP Calc Spreadsheet (`.xlsx`; official blank is `.xlsm`) | **One output file per BMP** (fan-out). Each clone of the DOEE blank gets only its one BMP's cells populated on its type-specific sheet (3.5 PP / 3.6 Bio / 3.9 O-2 Dry Swale / 3.14 Trees). VBA removed (output is macro-free `.xlsx`) |
+| SWMP-BMP Calc Spreadsheet (`.xlsx`; official blank is `.xlsm`) | **One output file per BMP** (fan-out). Each clone of the DOEE blank gets only its one BMP's cells populated on its type-specific sheet (3.5 PP / 3.6 Bio / 3.9 O-2 Dry Swale / 3.9 O-3 Wet Swale / 3.14 Trees). VBA removed (output is macro-free `.xlsx`) |
 | Rainwater Harvesting Calculator | Skipped unless the template has an RWH BMP |
 
 ### Rebuilding the template or webapps (developers only)

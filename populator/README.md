@@ -13,7 +13,7 @@ Open `summary-populator.html` in any modern browser (works offline from `file://
 | General Retention Compliance Calculator | Full |
 | DDOT MEP Worksheet | Full (user-selected phases) |
 | SWDB PROW Import Template | Full |
-| SWMP-BMP Calc Spreadsheet (`.xlsx`; blank is `.xlsm`) | First BMP per type (warns on additional) |
+| SWMP-BMP Calc Spreadsheet (`.xlsx`; blank is `.xlsm`) | One output per BMP: 3.5 PP, 3.6 Bio, 3.9 O-2 Dry Swale, 3.9 O-3 Wet Swale, 3.14 Trees |
 | Rainwater Harvesting Calculator | Skipped unless template has RWH BMPs |
 
 ## Development
