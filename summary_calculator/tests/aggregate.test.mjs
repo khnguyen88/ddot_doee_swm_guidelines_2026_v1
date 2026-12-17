@@ -250,20 +250,21 @@ test('Excel parity: TwoMethods per-BMP Sv and Rv applied', async () => {
 
 test('Excel parity: MinnesotaAve per-BMP Rv applied (col AS) and per-SDA totals', async () => {
   const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
+  // The four planters are Standard bioretention (HSG D), Rv = 0.6·Sv.
   const expected = [
-    ['BMP-02-A', 328.125], ['BMP-02-B', 60], ['BMP-03-A', 516], ['BMP-04-A', 372],
-    // BMP-05-A / BMP-08-A are capped at the Rv-weighted Max BMP Credit
-    // (was CDA area × 1.7/12 = 529.8333 / 1513.7083).
+    ['BMP-02-A', 196.875], ['BMP-02-B', 60], ['BMP-03-A', 516], ['BMP-04-A', 372],
+    // BMP-05-A is capped at the Rv-weighted Max BMP Credit
+    // (was CDA area × 1.7/12 = 529.8333).
     ['BMP-04-T', 20], ['BMP-05-A', 503.3417], ['BMP-05-S', 115.005], ['BMP-05-T', 120],
-    ['BMP-06-A', 351.5625], ['BMP-06-T', 20], ['BMP-07-A', 343.75], ['BMP-07-T', 10],
-    ['BMP-08-A', 1438.0229], ['BMP-08-T', 30], ['BMP-09-T', 30], ['BMP-10-T', 20],
+    ['BMP-06-A', 210.9375], ['BMP-06-T', 20], ['BMP-07-A', 206.25], ['BMP-07-T', 10],
+    ['BMP-08-A', 937.5], ['BMP-08-T', 30], ['BMP-09-T', 30], ['BMP-10-T', 20],
   ];
   const per = rvProvidedPerBmp(d.bmps, d.cdas, d.params);
   assert.deepEqual(per.map(b => b.name), expected.map(e => e[0]), 'sheet order');
   per.forEach((b, i) => approx(b.rvCf, expected[i][1]));
   const sda = rvProvidedPerSda(d.bmps, d.cdas, d.params);
-  const expSda = { 'SDA-2': 388.125, 'SDA-3': 516, 'SDA-4': 392, 'SDA-5': 738.3467,
-    'SDA-6': 371.5625, 'SDA-7': 353.75, 'SDA-8': 1468.0229, 'SDA-9': 30, 'SDA-10': 20 };
+  const expSda = { 'SDA-2': 256.875, 'SDA-3': 516, 'SDA-4': 392, 'SDA-5': 738.3467,
+    'SDA-6': 230.9375, 'SDA-7': 216.25, 'SDA-8': 967.5, 'SDA-9': 30, 'SDA-10': 20 };
   assert.deepEqual(Object.keys(sda).sort(), Object.keys(expSda).sort());
   for (const [k, v] of Object.entries(expSda)) approx(sda[k], v);
 });
@@ -286,7 +287,7 @@ test('Excel parity: Trail per-BMP Max BMP Credit (col AR) and Rv applied (col AS
 // "The surface area of a BMP shall be calculated as part of the impervious
 // cover"). MinnesotaAve: (65816 + 1905)·0.95 + 4478·0.25 = 65454.45 → ×1.2/12.
 for (const [name, req, prov, status] of [
-  ['SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx', 6545.445, 4277.807, '✗ FAIL'],
+  ['SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx', 6545.445, 3367.90917, '✗ FAIL'],
   ['SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx',        26025.795, 26973.436, '✓ PASS'],
   ['SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx',   1615, 1281.09517, '✗ FAIL'],
 ]) {
@@ -637,4 +638,65 @@ test('bmpParamWarning: matched rows and tree rows carry no warning', async () =>
   const { bmpParamWarning } = await import('../src/aggregate.mjs');
   assert.equal(bmpParamWarning({ name: 'A', type: 'Permeable Pavement', subType: 'Enhanced' }, params), null);
   assert.equal(bmpParamWarning({ name: 'T', type: 'Planted Trees', subType: null }, params), null);
+});
+
+import { bmpKsat, eisaBmpCredits } from '../src/aggregate.mjs';
+
+test('bmpKsat: typed value wins, else the HSG default (template PP col I / Bio col AB)', () => {
+  const params = { ksatByHsg: { A: 4.8, B: 1.0, C: 0.2, D: 0.06 } };
+  const cdas = [{ cdaId: 'C1', landUse: 'Natural', hsg: 'C', postIn: 100 }];
+  assert.equal(bmpKsat({ type: 'Bioretention', subType: 'Enhanced', cdaId: 'C1', bio: { ksat: 1.5 } }, cdas, params), 1.5);
+  assert.equal(bmpKsat({ type: 'Bioretention', subType: 'Enhanced', cdaId: 'C1', bio: { ksat: null } }, cdas, params), 0.2);
+  assert.equal(bmpKsat({ type: 'Dry Swale', subType: 'Dry Swale', cdaId: 'C1', swale: {} }, cdas, params), null);
+});
+
+test('eisaBmpCredits: underdrain rows credit Y·Z·SA_bot (AT), others Rv applied (AS)', () => {
+  const params = { bmpDesign: {
+    'Bioretention / Enhanced w/ Underdrain': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1 },
+    'Bioretention / Enhanced': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1 } },
+    treeCredits: {}, rv: {}, ksatByHsg: {} };
+  const bmps = [
+    { name: 'U', type: 'Bioretention', subType: 'Enhanced w/ Underdrain', cdaId: null,
+      bio: { saTop: 100, saBot: 80, dMedia: 2, dGravel: 1, underdrain: 'Y', dSump: 0.5, dPond: 0.5, ksat: 1 } },
+    { name: 'N', type: 'Bioretention', subType: 'Enhanced', cdaId: null,
+      bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, underdrain: 'N', dSump: 1, dPond: 0.5, ksat: 1 } },
+  ];
+  const [u, n] = eisaBmpCredits(bmps, [], params);
+  assert.equal(u.rvReservoirCf, 0.5 * 0.4 * 80);
+  assert.equal(u.creditCf, u.rvReservoirCf);
+  assert.equal(n.creditCf, n.rvAppliedCf);
+  assert.ok(n.rvAppliedCf > 0);
+});
+
+// ─── EISA 438 BMP credit for the deck (template EISA_DIRECT / EISA_TR55) ────
+import { eisaBmpStorage } from '../src/aggregate.mjs';
+
+test('eisaBmpStorage: underdrained rows credit AT (storage below the pipe), others AS', async () => {
+  const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx');
+  const rows = eisaBmpStorage(d.bmps, d.cdas, d.params);
+  const by = Object.fromEntries(rows.map(r => [r.name, r]));
+  // BMP-02-A: Standard bio with underdrain: AT = d_sump · η_gravel · SA_bot, not Rv applied 196.875.
+  approx(by['BMP-02-A'].rvCf, 14);
+  approx(by['BMP-02-A'].rvAppliedCf, 196.875);
+  assert.equal(by['BMP-02-A'].underdrain, 'Y');
+  approx(by['BMP-05-S'].rvCf, 115.005);   // dry swale, no underdrain → AS
+  approx(by['BMP-04-T'].rvCf, 20);        // tree row → AS
+  approx(rows.reduce((s, r) => s + r.rvCf, 0), 1926.680, 1e-3);
+  assert.ok(rows.every(r => r.rvCf > 0));
+  assert.ok(rows.every(r => 'sdaId' in r && 'type' in r));
+});
+
+test('eisaBmpStorage: Trail total = Σ AS for non-underdrain rows + AT for SW-BR-C', async () => {
+  const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx');
+  const rows = eisaBmpStorage(d.bmps, d.cdas, d.params);
+  approx(rows.find(r => r.name === 'SW-BR-C').rvCf, 1876 * 0.4 * (1 - 0.25 - 4 / 12));
+  approx(rows.reduce((s, r) => s + r.rvCf, 0), 25298.477, 1e-3);
+});
+
+test('summary deck and education credit EISA 438 with eisaBmpStorage, not Rv applied', async () => {
+  for (const app of ['summary_calculator', 'education']) {
+    const src = await readFile(join(__dirname, '..', '..', app, 'src', 'ui.mjs'), 'utf8');
+    assert.match(src, /const bmpStorage = eisaBmpStorage\(bmps, cdas, params\);/, app);
+    assert.doesNotMatch(src, /const bmpStorage = rvProvidedPerBmp/, app);
+  }
 });

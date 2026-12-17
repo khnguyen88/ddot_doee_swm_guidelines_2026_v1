@@ -60,7 +60,7 @@ test('parse: CDA rows have pre/post land-cover fields', () => {
   const first = cdas[0];
   assert.ok(first.cdaId, 'cdaId required');
   assert.ok(first.sdaId, 'sdaId required');
-  // Sample doesn't set HSG on CDA rows — field may be null; just assert all numeric fields are numbers.
+  // Only the bioretention CDAs tag an HSG (D) — field may be null; just assert all numeric fields are numbers.
   assert.equal(typeof first.preIn,  'number');
   assert.equal(typeof first.preOut, 'number');
   assert.equal(typeof first.postIn, 'number');
@@ -83,10 +83,12 @@ test('parse: BMP rows (bio + pp + trees)', () => {
   const { bmps } = parseWorkbook(wb);
   const byName = Object.fromEntries(bmps.map(b => [b.name, b]));
 
-  // Bioretention
+  // Bioretention — Standard with underdrain (HSG D, Ksat 0.06 < 0.1 ft/d
+  // rules out Enhanced per the official 72-hour check).
   const bio = byName['BMP-02-A'];
   assert.equal(bio.type, 'Bioretention');
-  assert.equal(bio.subType, 'Enhanced');
+  assert.equal(bio.subType, 'Standard');
+  assert.equal(bio.bio.underdrain, 'Y');
   assert.equal(bio.bio.saBot, 210);
   assert.equal(bio.bio.dMedia, 2.0);
 
@@ -255,8 +257,9 @@ test('parse (81-col): TwoMethods bioretention reads by header label', async () =
   assert.equal(b.bio.dChoker, 0.25);
   assert.equal(b.bio.dGravel, 1);
   assert.equal(b.bio.dPond, 0.5);
-  assert.equal(b.bio.underdrain, 'N');
-  assert.equal(b.bio.dSump, 1, 'no underdrain: sump depth = full gravel depth');
+  // Enhanced w/ Underdrain on HSG C: 4-in pipe, 0.25 ft stone above it.
+  assert.equal(b.bio.underdrain, 'Y');
+  assert.equal(b.bio.dSump, 1 - 0.25 - 4 / 12, 'sump = gravel - headspace - pipe (template col Y)');
   assert.equal(b.bio.topElev, 100);
   assert.equal(b.bio.head15, 0.25);
   assert.equal(b.bio.sidewalkElev, 101.25);
@@ -407,4 +410,36 @@ test('parse: duplicate CDA / SDA rows (same id + land use + HSG) are summed, not
   const sdaId = p.sdaProposed[0].sdaId;
   assert.equal(sum(p.sdas, 'sdaId', sdaId, 'postIn'), sum(p.sdaProposed, 'sdaId', sdaId, 'areaIn'));
   assert.equal(sum(p.sdas, 'sdaId', sdaId, 'preIn'), sum(p.sdaExisting, 'sdaId', sdaId, 'areaIn'));
+});
+
+// ─── Comp-sheet support: layout flag, blank inputs, cleanouts, swale UD ─────
+
+async function compLoad(name) {
+  const bytes = await readFile(join(__dirname, '..', '..', name));
+  return parseWorkbook(XLSX.read(new Uint8Array(bytes), { type: 'array', sheetStubs: true }));
+}
+const compTwo = await compLoad('SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx');
+
+test('parseWorkbook: bmpSchema is "current" for the 86-col template', () => {
+  assert.equal(compTwo.bmpSchema, 'current');
+});
+
+test('parseWorkbook: bmpSchema is "legacy" for the old BMP layout (frozen fixture, read only)', async () => {
+  const old = await compLoad('summary_calculator/tests/fixtures/minnesota-ave-pre-81col.xlsx');
+  assert.equal(old.bmpSchema, 'legacy');
+});
+
+test('parse: bio and swale rows carry cleanouts; swale rows carry underdrain + dSump', () => {
+  const bio = compTwo.bmps.find(b => b.name === 'BMP-01-BIO-A');
+  const sw = compTwo.bmps.find(b => b.type === 'Dry Swale');
+  assert.equal(typeof bio.bio.cleanouts, 'number');
+  assert.ok('underdrain' in sw.swale);
+  assert.equal(sw.swale.dSump, sw.swale.underdrain === 'Y' ? sw.swale.dSump : sw.swale.dGravel);
+  assert.ok('cleanouts' in sw.swale);
+});
+
+test('parse: blankLabels lists required inputs read as blank', () => {
+  const bio = compTwo.bmps.find(b => b.name === 'BMP-01-BIO-A');
+  assert.ok(Array.isArray(bio.blankLabels));
+  assert.ok(!bio.blankLabels.includes('SA top (SF)'));
 });

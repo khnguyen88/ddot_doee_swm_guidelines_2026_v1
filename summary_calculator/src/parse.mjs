@@ -337,7 +337,14 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
   const col = (label, nth = 0) => (hdr.get(label) || [])[nth] ?? null;
   const raw = (c) => (c == null ? null : cell(sheet, r, c));
   const opt = (label, nth) => _numOrNull(raw(col(label, nth)));
-  const req = (label, nth) => opt(label, nth) ?? 0;
+  // req(): blank → 0 (Excel reads a blank as 0). The label is recorded in
+  // row.blankLabels so a report can print "—" instead of a silent 0.
+  row.blankLabels = [];
+  const req = (label, nth) => {
+    const v = opt(label, nth);
+    if (v == null) row.blankLabels.push(label);
+    return v ?? 0;
+  };
   const typed = (label) => _typedNumOrNull(sheet, r, col(label));
   // The swale's "15-yr head (ft)" is the occurrence AFTER "Swale L_s (ft)".
   const swaleStart = col('Swale L_s (ft)');
@@ -392,17 +399,31 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
       head15:       opt('15-yr head (ft)', 0),
       sidewalkElev: opt('Min sidewalk elev (ft)'),
       curbCutElev:  opt('Min curb-cut elev (ft)'),
+      cleanouts:    opt('# obs wells / cleanouts', 0),
     };
   } else if (type === 'Dry Swale') {
     const saTop = req('SA top (SF)');
     const methodRaw = raw(col('Swale Method'));
+    const swGravel = req('d_gravel (ft)');
+    const swUdRaw = raw(col('Underdrain'));
+    const swUnderdrain = typeof swUdRaw === 'string' && swUdRaw.trim() ? canon.yN(swUdRaw) : null;
+    const swUdDiameterIn = opt('UD Ø (in)');
+    const swUdHeadspace = opt('UD headspace (ft)');
     row.swale = {
+      underdrain:      swUnderdrain,
+      udDiameterIn:    swUdDiameterIn,
+      udHeadspace:     swUdHeadspace,
+      // Template col Y applies to every N..AA row: =IF(V="Y",MAX(0,U-X-W/12),U)
+      dSump: swUnderdrain === 'Y'
+        ? Math.max(0, swGravel - (swUdHeadspace ?? 0) - (swUdDiameterIn ?? 0) / 12)
+        : swGravel,
+      cleanouts:       opt('# obs wells / cleanouts', 1),
       saTop,
       saBot:           opt('SA bot (SF)') ?? saTop,
       dTopsoil:        req('d_topsoil (ft)'),
       dMedia:          req('d_media (ft)'),
       dChoker:         req('d_choker (ft)'),
-      dGravel:         req('d_gravel (ft)'),
+      dGravel:         swGravel,
       dPond:           req('d_pond (ft)'),
       length:          opt('Swale L_s (ft)'),
       bottomWidth:     opt('Swale w_s (ft)'),
@@ -438,6 +459,7 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
 // Old 66-col schema: fixed positions. New fields get neutral defaults so
 // downstream math for old workbooks is unchanged.
 function _parseBmpOldRow(sheet, r, row) {
+  row.blankLabels = [];
   const type = row.type;
   if (type === 'Permeable Pavement') {
     row.pp = {
@@ -767,6 +789,9 @@ export function parseWorkbook(wb) {
     sdas: _mergeSdaCompat(sdaExisting, sdaProposed),
     cdas: _mergeCdaCompat(cdaExisting, cdaProposed),
     bmps: parseBmp(requireSheet(wb, 'BMP'), canon),
+    // 'current' = header row 4 + data from row 6 (the 81/86-col layouts);
+    // 'legacy' = the old 57/66-col layout (data from row 4).
+    bmpSchema: _detectBmpFirstRow(requireSheet(wb, 'BMP')) === 6 ? 'current' : 'legacy',
     params,
     tcPaths: parseTcPath(optionalSheet(wb, 'TC_PATH')),
   };

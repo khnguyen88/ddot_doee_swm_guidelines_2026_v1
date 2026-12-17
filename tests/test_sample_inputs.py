@@ -11,6 +11,10 @@ reads "✓". The checks below re-derive the AV rules from the raw input cells
   >= 1 cleanout.
 * Dry Swale: SA_top = L x (w + 2 z d_pond), SA_bot = L x w (explicit),
   d_pond = H_cd, X_cd <= L, slope <= 0.04, freeboard at both ends.
+* Bioretention Enhanced / Enhanced w/ Underdrain: Ksat >= 0.1 ft/d and the
+  official 72-hour rule (Sv <= SA_bot*Ksat*3, or d_sump <= Ksat*3/0.4). The
+  CDA must carry the site's HSG, and a typed Ksat may not exceed that HSG's
+  PARAMS_Ksat default.
 * Permeable Pavement: reservoir depth G >= 1.0 ft.
 * Areas: CDA_Existing totals = CDA_Proposed totals per CDA; SDA Existing
   = Proposed per SDA; PROJECT TotalLOD = SDA total; no "BMP" land use on
@@ -78,6 +82,53 @@ def _bmps(wb):
             in ("Bioretention", "Dry Swale", "Permeable Pavement")]
 
 
+def _cda_hsg(cda_p, cda_id):
+    """Most restrictive HSG (D > C > B > A) tagged in the CDA, or None."""
+    hsgs = {h for cid, _s, _lu, h, a in cda_p if cid == cda_id and a > 0}
+    return next((h for h in "DCBA" if h in hsgs), None)
+
+
+def _bio_ksat(ws, r, cda_p, cda_id):
+    """Template col AB: a typed number, else PARAMS_Ksat of the most
+    restrictive HSG in the CDA (D > C > B > A); no HSG → 0."""
+    typed = ws.cell(r, 28).value
+    if isinstance(typed, (int, float)):
+        return typed
+    hsg = _cda_hsg(cda_p, cda_id)
+    return KSAT[hsg] if hsg else 0
+
+
+def _bio_72h_failures(ws, r, name, sub, cda_p, cda_id):
+    """Official '3.6 Bioretention' C68-C73 (the template AV 72-hour rules)."""
+    if sub not in ("Enhanced", "Enhanced w/ Underdrain"):
+        return []
+    fails = []
+    ksat = _bio_ksat(ws, r, cda_p, cda_id)
+    hsg = _cda_hsg(cda_p, cda_id)
+    if hsg is None:
+        fails.append(f"{name}: no HSG tagged in {cda_id} (Ksat lookup needs the soil)")
+    elif ksat > KSAT[hsg] + EPS:
+        fails.append(f"{name}: typed Ksat {ksat} > HSG {hsg} default {KSAT[hsg]}")
+    if ksat < 0.1:
+        fails.append(f"{name}: Ksat {ksat} < 0.1 ft/d")
+    n = _v(ws, r, 14)
+    sa_bot = _v(ws, r, 15) or n
+    gravel = _v(ws, r, 21)
+    if sub == "Enhanced":
+        sv = (sa_bot * ((_v(ws, r, 17) + _v(ws, r, 18)) * 0.25
+                        + (_v(ws, r, 20) + gravel) * 0.40)
+              + (n + sa_bot) / 2 * _v(ws, r, 27))
+        if sv > sa_bot * ksat * 3 + EPS:
+            fails.append(f"{name}: exceeds 72 hours (Sv {sv:.1f} > "
+                         f"Sv_infiltrate {sa_bot * ksat * 3:.1f})")
+    else:
+        ud = ws.cell(r, 22).value == "Y"
+        d_sump = max(0, gravel - _v(ws, r, 24) - _v(ws, r, 23) / 12) if ud else gravel
+        if d_sump > ksat * 3 / 0.4 + EPS:
+            fails.append(f"{name}: exceeds 72 hours (d_sump {d_sump} > {ksat * 3 / 0.4:.2f})")
+    return fails
+
+
 def _structural_failures(wb):
     """Return a list of human-readable failures (empty = every AV is ✓)."""
     fails = []
@@ -116,6 +167,7 @@ def _structural_failures(wb):
             fails.append(f"{name}: d_gravel {gravel} < 1.0")
 
         if typ == "Bioretention":
+            fails.extend(_bio_72h_failures(ws, r, name, sub, cda_p, cda_id))
             if pond < MIN_POND_BIO:
                 fails.append(f"{name}: d_pond < 0.5")
             if media < MIN_MEDIA[sub]:

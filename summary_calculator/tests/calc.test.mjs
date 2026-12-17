@@ -679,3 +679,35 @@ test('eisaTimestepTrace: Horton params missing → fallback scs-cn', () => {
   const t1 = eisaTimestepTrace({ sdas, bmps: [], params: { horton: null }, P: 1.7 });
   assert.equal(t1.lossModelUsed, 'scs-cn');
 });
+
+import { bioInfiltrationCheck, BIO_DRAINS, BIO_EXCEEDS } from '../src/calc.mjs';
+
+test('bioInfiltrationCheck: Enhanced compares Sv with SA_bot·Ksat·3 (official C72/C73)', () => {
+  const ok = bioInfiltrationCheck({ subType: 'Enhanced', saTop: 150, saBot: null, ksat: 1, sv: 234.375, dSump: 1 });
+  assert.equal(ok.applies, true);
+  assert.equal(ok.svInfiltrate, 450);
+  assert.equal(ok.drains, true);
+  assert.equal(ok.status, BIO_DRAINS);
+  assert.equal(ok.ksatOk, true);
+  const ng = bioInfiltrationCheck({ subType: 'Enhanced', saTop: 2329, saBot: 1876, ksat: 0.2, sv: 3044.5, dSump: 1 });
+  approx(ng.svInfiltrate, 1125.6, 1e-9);
+  assert.equal(ng.drains, false);
+  assert.equal(ng.status, BIO_EXCEEDS);
+});
+
+test('bioInfiltrationCheck: Enhanced w/ Underdrain compares d_sump with Ksat·3/0.4 (official C71)', () => {
+  const ng = bioInfiltrationCheck({ subType: 'Enhanced w/ Underdrain', saTop: 100, ksat: 0.1, sv: 999, dSump: 1 });
+  approx(ng.dSumpMax, 0.75, 1e-12);
+  assert.equal(ng.drains, false);
+  const ok = bioInfiltrationCheck({ subType: 'Enhanced w/ Underdrain', saTop: 100, ksat: 0.2, sv: 999, dSump: 1 });
+  approx(ok.dSumpMax, 1.5, 1e-12);
+  assert.equal(ok.drains, true);
+});
+
+test('bioInfiltrationCheck: Ksat below 0.1 ft/d is flagged; Standard is N/A', () => {
+  assert.equal(bioInfiltrationCheck({ subType: 'Enhanced', saTop: 100, ksat: 0.06, sv: 1 }).ksatOk, false);
+  const s = bioInfiltrationCheck({ subType: 'Standard', saTop: 100, ksat: 0, sv: 1 });
+  assert.equal(s.applies, false);
+  assert.equal(s.status, 'N/A');
+  assert.equal(s.drains, null);
+});

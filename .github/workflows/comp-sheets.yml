@@ -1,0 +1,54 @@
+name: Comp Sheets App
+
+on:
+  push:
+    paths:
+      - 'comp_sheets/**'
+      - 'summary_calculator/src/calc.mjs'
+      - 'summary_calculator/src/aggregate.mjs'
+      - 'summary_calculator/src/parse.mjs'
+      - 'populator/lib/**'
+      - 'workbook/**'
+      - 'workbook/comp_sheets.py'                    # builds comp_sheets/blanks
+      - 'tests/test_comp_sheets.py'
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'   # tests load the root samples directly
+      - 'scripts/sync-education-engines.sh'
+      - '.github/workflows/comp-sheets.yml'
+  pull_request:
+    paths:
+      - 'comp_sheets/**'
+      - 'summary_calculator/src/calc.mjs'
+      - 'summary_calculator/src/aggregate.mjs'
+      - 'summary_calculator/src/parse.mjs'
+      - 'populator/lib/**'
+      - 'workbook/**'
+      - 'workbook/comp_sheets.py'                    # builds comp_sheets/blanks
+      - 'tests/test_comp_sheets.py'
+      - 'SW_Required_Provided_DOEE_EISA438*.xlsx'   # tests load the root samples directly
+      - '.github/workflows/comp-sheets.yml'
+
+jobs:
+  blanks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m pytest tests/test_comp_sheets.py -q
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: comp_sheets
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node build.js
+      - run: node --test tests/*.test.mjs
+      - run: npx playwright test

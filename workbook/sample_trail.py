@@ -171,6 +171,17 @@ CDA_ROWS_EXISTING = [
 #
 # Dimensions chosen per DOEE §3.5 / §3.6 / §3.9 (Enhanced sub-type defaults).
 #
+# 72-hour drawdown (Guidebook §3.6.4 Eq. 3.6/3.7; official '3.6 Bioretention'
+# C68-C73), Ksat = PARAMS_Ksat default of the CDA's HSG:
+#   SW-BR-B (HSG B, 1.0 ft/d): Enhanced, no underdrain. Sv 957 CF <=
+#     Sv_infiltrate = 576 x 1.0 x 3 = 1,728 CF.
+#   SW-BR-C (HSG C, 0.2 ft/d): the whole Sv cannot infiltrate (3,044.5 >
+#     1,876 x 0.2 x 3 = 1,125.6 CF), so it is "Enhanced w/ Underdrain": a
+#     4-in underdrain with 3 in of stone above it leaves an infiltration
+#     sump d_sump = 1.0 - 0.25 - 4/12 = 0.417 ft <= 0.2 x 3 / 0.4 = 1.5 ft.
+#     Retention multiplier 1.0, so Sv and Rv are unchanged; EISA credits
+#     only the sump (BMP col AT) for an underdrained row.
+#
 # Bioretention basins are sloped (3:1 sides over the 0.5 ft ponding depth →
 # 1.5 ft inset per side). SA_top = the PDF facility area:
 #   SW-BR-B: 12 x 67  = 804 sf top;   9 x 64  =   576 sf bottom
@@ -191,9 +202,10 @@ BMPS = [
     (1, "SW-BR-B", "Bioretention",       "Enhanced",   804, {},
      {"sa_bot": 576, "top_elev": 100.0,
       "sidewalk_elev": 101.25, "curb_cut_elev": 101.0}, "CDA-BR-B"),
-    (1, "SW-BR-C", "Bioretention",       "Enhanced",  2329, {},
+    (1, "SW-BR-C", "Bioretention",       "Enhanced w/ Underdrain",  2329, {},
      {"sa_bot": 1876, "top_elev": 100.0,
-      "sidewalk_elev": 101.25, "curb_cut_elev": 101.0}, "CDA-BR-C"),
+      "sidewalk_elev": 101.25, "curb_cut_elev": 101.0,
+      "ud_size_in": 4, "ud_headspace": 0.25}, "CDA-BR-C"),
     # Dry Swale exercises the new channel geometry + check-dam wedge pond math.
     (1, "SW-BS-B", "Dry Swale",          "—",         500, {},
      {"length": 50, "width": 4, "side": 3, "sa_bot": 200,
@@ -303,9 +315,14 @@ def _fill_bmp(ws) -> None:
             ws.cell(row=row, column=18).value = BIO_D_MEDIA   # R — d_media
             ws.cell(row=row, column=20).value = 0.25          # T — d_choker
             ws.cell(row=row, column=21).value = BIO_D_GRAVEL  # U — d_gravel
-            ws.cell(row=row, column=22).value = "N"           # V — Underdrain (trail: no UD)
+            if "ud_size_in" in geom:
+                ws.cell(row=row, column=22).value = "Y"                    # V — Underdrain
+                ws.cell(row=row, column=23).value = geom["ud_size_in"]     # W — UD size (in)
+                ws.cell(row=row, column=24).value = geom["ud_headspace"]   # X — UD headspace (ft)
+            else:
+                ws.cell(row=row, column=22).value = "N"                    # V — no underdrain
             ws.cell(row=row, column=27).value = BIO_D_POND    # AA — d_pond
-            # AB (Bio Ksat) is AUTO.
+            # AB (Bio Ksat) is AUTO (PARAMS_Ksat of the CDA's HSG).
             # Bio supplemental (AW-BE):
             if "top_elev" in geom:
                 ws.cell(row=row, column=49).value = geom["top_elev"]      # AW

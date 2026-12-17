@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BMP Comp Sheets</title>
+  <link rel="stylesheet" href="./src/styles.css">
+</head>
+<body>
+  <div class="app no-print">
+    <div class="title">BMP Comp Sheets</div>
+    <div class="sub">Computation sheets for each Bioretention, Dry Swale and Permeable Pavement BMP in a filled DOEE EISA 438 template</div>
+    <div class="stage">
+      <div class="card">
+        <div class="card-title">① Filled Template</div>
+        <label class="file-input-label" id="fileLabel">
+          <input type="file" id="fileInput" accept=".xlsx,.xlsm" hidden>
+          <span id="fileName">Click to upload SW_Required_Provided_DOEE_EISA438...xlsx</span>
+        </label>
+        <div id="status" class="status"></div>
+      </div>
+      <div id="bmpPanel" class="stage" hidden>
+        <div id="projectWarnings" class="card" hidden></div>
+        <div class="card">
+          <div class="card-title">② BMPs with a comp sheet</div>
+          <div class="bmp-tools">
+            <button id="allBtn" type="button" class="btn-link">Select all</button>
+            <button id="noneBtn" type="button" class="btn-link">Select none</button>
+          </div>
+          <div id="bmpList"></div>
+          <div id="unsupported"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">③ Output (selected BMPs)</div>
+          <div class="actions">
+            <button id="printBtn" type="button" class="btn-primary">Print / Save as PDF</button>
+            <button id="zipBtn" type="button" class="btn-primary">Download Excel ZIP</button>
+            <button id="previewBtn" type="button" class="btn-secondary">Preview</button>
+          </div>
+          <div class="hint">Print uses letter portrait: one index sheet plus three sheets per BMP. The ZIP holds one live-formula workbook per BMP. The official DOEE / DDOT spreadsheets stay the authoritative compliance source.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="printArea"></div>
+  <script src="./lib/sheetjs-bundle.js"></script>
+  <script src="./lib/jszip.min.js"></script>
+  <script type="module" src="./src/ui.mjs"></script>
+</body>
+</html>

@@ -5,7 +5,7 @@ import {
   siteAggregateLandCover, siteSwrv, detentionSummary,
   eisaDirectVolumeTraceCf, tr55VolumeTraceCf, tcFinalMin, eisaTimestepTrace,
 } from './calc.mjs';
-import { rvProvidedPerBmp, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, swrvComplianceRows, bmpWarnings } from './aggregate.mjs';
+import { eisaBmpStorage, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, swrvComplianceRows, bmpWarnings } from './aggregate.mjs';
 import {
   renderCoverSheet, renderSiteDaSheet, renderSiteSwrvSheet,
   renderSdaPreSheet, renderSdaPostSheet, renderCdaPreSheet, renderCdaPostSheet,
@@ -49,7 +49,10 @@ function buildDeck(parsed) {
   const eisaDirectPost = eisaDirectVolumeTraceCf(postRows, 1.7);
   const eisaTr55Pre    = tr55VolumeTraceCf(preRows,  1.7);
   const eisaTr55Post   = tr55VolumeTraceCf(postRows, 1.7);
-  const bmpStorage = rvProvidedPerBmp(bmps, cdas, params).filter(b => b.rvCf > 0);
+  // EISA 438 credit per BMP = template EISA_DIRECT / EISA_TR55 "Volume
+  // Infiltrated in BMPs": storage below the underdrain (AT) for underdrained
+  // rows, Rv applied (AS) otherwise.
+  const bmpStorage = eisaBmpStorage(bmps, cdas, params);
   const direct = { preCf: eisaDirectPre.value, postCf: eisaDirectPost.value,
                    deltaCf: eisaDirectPost.value - eisaDirectPre.value };
   const tr55   = { preCf: eisaTr55Pre.value,   postCf: eisaTr55Post.value,

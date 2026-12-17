@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
+# Copies the engine (calc/aggregate/parse.mjs) from summary_calculator to the
+# education app and the comp sheets app. All three copies must stay
+# byte-identical (education/tests/engine-parity.test.mjs).
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-cp "$ROOT/summary_calculator/src/calc.mjs"      "$ROOT/education/src/calc.mjs"
-cp "$ROOT/summary_calculator/src/aggregate.mjs" "$ROOT/education/src/aggregate.mjs"
-cp "$ROOT/summary_calculator/src/parse.mjs"     "$ROOT/education/src/parse.mjs"
-echo "Education engine files synced from summary_calculator"
+mkdir -p "$ROOT/comp_sheets/src"
+for f in calc.mjs aggregate.mjs parse.mjs; do
+  cp "$ROOT/summary_calculator/src/$f" "$ROOT/education/src/$f"
+  cp "$ROOT/summary_calculator/src/$f" "$ROOT/comp_sheets/src/$f"
+done
+echo "Education and comp_sheets engine files synced from summary_calculator"

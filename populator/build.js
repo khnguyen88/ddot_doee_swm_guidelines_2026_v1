@@ -12,7 +12,7 @@
 //     const ALL_MAPPINGS = [target_0..target_4];
 //     src/ui.mjs          (its ALL_MAPPINGS line stripped; BUNDLED_BLANK_URLS patched)
 //     → single <script type="module">
-//   • 5 blank xlsx/xlsm files    → base64 data URLs patched into BUNDLED_BLANK_URLS
+//   • 5 blank xlsx/xlsm files    → macro-free xlsx base64 data URLs patched into BUNDLED_BLANK_URLS
 
 import { readFile, writeFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -72,10 +72,19 @@ function stripMappingFile(src, index) {
   return `const target_${index} = (() => {\n${withReturn}\n})();`;
 }
 
-async function toDataUrl(filePath, mimeType) {
-  const bytes = await readFile(filePath);
-  const b64 = bytes.toString('base64');
-  return `data:${mimeType};base64,${b64}`;
+// Inline each blank as a macro-free .xlsx: round-trip it through the same
+// openXlsx/saveXlsx path the app uses, which strips the SWMP-BMP Calc VBA.
+// Office files with VBA embedded in an HTML page match HTML-smuggling
+// detections in enterprise endpoint protection.
+async function toMacroFreeDataUrl(filePath) {
+  if (!globalThis.JSZip) {
+    const src = await readFile(join(__dirname, 'lib', 'jszip.min.js'), 'utf8');
+    globalThis.JSZip = new Function(src + '; return JSZip;')();
+  }
+  const { openXlsx, saveXlsx } = await import('./src/xlsx-surgical.mjs');
+  const blob = await saveXlsx(await openXlsx(await readFile(filePath)));
+  const b64 = Buffer.from(await blob.arrayBuffer()).toString('base64');
+  return `data:${blob.type};base64,${b64}`;
 }
 
 async function main() {
@@ -152,12 +161,8 @@ return { ${exports.join(', ')} };
   // Convert blank workbooks to base64 data URLs so fetch(BUNDLED_BLANK_URLS[id])
   // works from file:// without a server.
   const blankEntries = await Promise.all(
-    Object.entries(paths.blanks).map(async ([id, filePath]) => {
-      const mime = filePath.endsWith('.xlsm')
-        ? 'application/vnd.ms-excel.sheet.macroEnabled.12'
-        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-      return [id, await toDataUrl(filePath, mime)];
-    }),
+    Object.entries(paths.blanks).map(async ([id, filePath]) =>
+      [id, await toMacroFreeDataUrl(filePath)]),
   );
   const bundledBlanksJs = `const __BUNDLED_BLANKS = ${JSON.stringify(Object.fromEntries(blankEntries))};`;
 

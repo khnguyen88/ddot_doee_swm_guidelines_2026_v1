@@ -29,8 +29,8 @@ test('parse (81-col): TwoMethods bioretention reads by header label', async () =
   assert.equal(b.bio.dChoker, 0.25);
   assert.equal(b.bio.dGravel, 1);
   assert.equal(b.bio.dPond, 0.5);
-  assert.equal(b.bio.underdrain, 'N');
-  assert.equal(b.bio.dSump, 1);
+  assert.equal(b.bio.underdrain, 'Y');
+  assert.equal(b.bio.dSump, 1 - 0.25 - 4 / 12);   // gravel − headspace − 4-in pipe
   assert.equal(b.bio.topElev, 100);
   assert.equal(b.bio.sidewalkElev, 101.25);
   assert.equal(b.bio.curbCutElev, 101);

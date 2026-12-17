@@ -1,0 +1,108 @@
+// Comp-sheet model: parsed workbook + one BMP → ordered sections of lines.
+// Pure: no DOM, no I/O. Every number comes from the engine (calc /
+// aggregate) or from the same formula the template uses.
+import {
+  trainOutputs, trainChecks, sharedCdaBmps, eisaBmpCredits, detentionBmpRollup,
+  bmpParamWarning,
+} from './aggregate.mjs';
+import { COMP_KIND_BY_TYPE, KIND_LABEL } from './comp-util.mjs';
+import { buildGivens } from './comp-givens.mjs';
+import { buildRetention } from './comp-retention.mjs';
+import { buildChecks } from './comp-checks.mjs';
+import { buildDetention } from './comp-detention.mjs';
+import { buildEisa } from './comp-eisa.mjs';
+
+export const LEGACY_WARNING =
+  'Old BMP layout: this workbook predates the 81/86-column BMP sheet. ' +
+  'Values the old layout lacks (underdrain, Ksat, cleanouts, swale geometry) show "—". ' +
+  'Regenerate from the current template for a complete comp sheet.';
+
+// Section builders, in print order (Tasks 9–16 add to this list).
+const SECTION_BUILDERS = [buildGivens, buildRetention, buildChecks, buildDetention, buildEisa];
+
+function cmGeo(bmp, kind) {
+  return kind === 'pp' ? bmp.pp : kind === 'bio' ? bmp.bio : bmp.swale;
+}
+
+export function listCompSheetBmps(parsed) {
+  const supported = [];
+  const unsupported = [];
+  for (const bmp of parsed.bmps || []) {
+    const kind = COMP_KIND_BY_TYPE[bmp.type];
+    if (!kind) {
+      unsupported.push({ name: bmp.name, type: bmp.type || '',
+        reason: `No comp sheet for ${bmp.type || 'a row with no BMP Type'}` });
+      continue;
+    }
+    const warn = bmpParamWarning(bmp, parsed.params);
+    if (warn) { unsupported.push({ name: bmp.name, type: bmp.type, reason: warn }); continue; }
+    if (!cmGeo(bmp, kind)) {
+      unsupported.push({ name: bmp.name, type: bmp.type, reason: 'No geometry on the BMP row' });
+      continue;
+    }
+    supported.push(bmp);
+  }
+  return { supported, unsupported };
+}
+
+// Project-wide results every model needs, computed once.
+export function buildCompContext(parsed) {
+  const bmps = parsed.bmps || [];
+  const cdas = parsed.cdas || [];
+  const params = parsed.params;
+  return {
+    parsed, params, bmps, cdas,
+    project: parsed.project || {},
+    cdaProposed: parsed.cdaProposed || [],
+    legacy: parsed.bmpSchema === 'legacy',
+    train: trainOutputs(bmps, cdas, params),
+    trainCheck: trainChecks(bmps),
+    eisa: eisaBmpCredits(bmps, cdas, params),
+    detention: detentionBmpRollup(parsed.cdaExisting, parsed.cdaProposed, bmps, params),
+    shared: new Set(sharedCdaBmps(bmps)),
+  };
+}
+
+export function buildCompModel(ctx, bmp) {
+  const i = ctx.bmps.indexOf(bmp);
+  if (i < 0) throw new Error(`${bmp.name} is not in this workbook`);
+  const kind = COMP_KIND_BY_TYPE[bmp.type];
+  if (!kind) throw new Error(`${bmp.name}: no comp sheet for ${bmp.type}`);
+  const model = {
+    kind,
+    bmpName: bmp.name,
+    typeLabel: KIND_LABEL[kind],
+    subType: bmp.subType ?? '',
+    sdaId: bmp.sdaId ?? '',
+    cdaId: bmp.cdaId ?? '',
+    project: { name: ctx.project.name ?? '', number: ctx.project.number ?? '' },
+    legacy: ctx.legacy,
+    inputs: {
+      projectName: ctx.project.name ?? '',
+      projectNumber: ctx.project.number ?? '',
+      bmpId: bmp.name,
+      subType: bmp.subType ?? '',
+      sdaId: bmp.sdaId ?? '',
+      cdaId: bmp.cdaId ?? '',
+    },
+    sections: [],
+    values: {},
+    avResult: null,
+    warnings: ctx.legacy ? [LEGACY_WARNING] : [],
+  };
+  for (const build of SECTION_BUILDERS) {
+    const out = build(ctx, bmp, i, kind, model);
+    model.sections.push(out.section);
+    Object.assign(model.inputs, out.inputs || {});
+    Object.assign(model.values, out.values || {});
+    model.warnings.push(...(out.warnings || []));
+    if (out.avResult !== undefined) model.avResult = out.avResult;
+  }
+  return model;
+}
+
+export function buildCompModels(parsed) {
+  const { supported, unsupported } = listCompSheetBmps(parsed);
+  const ctx = buildCompContext(parsed);
+  return { models: supported.map(b => buildCompModel(ctx, b)), unsupported, ctx };
+}

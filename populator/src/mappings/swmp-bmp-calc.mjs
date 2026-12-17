@@ -1,10 +1,11 @@
 // src/mappings/swmp-bmp-calc.mjs
-// Mapping for DOEE "SWMP-BMP Calc Spreadsheet" (xlsm with VBA macros).
-// xlsx-surgical.mjs preserves xl/vbaProject.bin automatically.
+// Mapping for DOEE "SWMP-BMP Calc Spreadsheet". The official blank is an .xlsm;
+// xlsx-surgical.mjs strips its VBA ("Clear Data" buttons only) and the outputs
+// are plain .xlsx so enterprise endpoint protection does not block them.
 //
 // Each parsed BMP of a supported type (Permeable Pavement, Bioretention,
 // Dry Swale, Planted Trees, Preserve Trees) produces its own output file
-// via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsm per BMP.
+// via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsx per BMP.
 // Each output has only its one BMP's cells populated on its one type-
 // specific sheet; other sheets stay in the blank state.
 //
@@ -88,7 +89,7 @@ const TREE_SHEET = '3.14 Tree Planting Preservation';
 
 export const target = {
   id: 'swmp-bmp-calc',
-  filename: 'SWMP-BMP Calc Spreadsheet.xlsm',
+  filename: 'SWMP-BMP Calc Spreadsheet.xlsx',
   blankVersion: '2020-11-25',
   // Only assert the sheets present in the Minnesota Ave BMP set (PP, Bio, Trees).
   // 3.9 O-2 Dry Swale exists in the blank but no Dry Swale BMPs are in the fixture.
@@ -137,7 +138,7 @@ export const target = {
     const uniqueFilename = (base) => {
       let name = base;
       let i = 2;
-      while (usedFilenames.has(name)) name = base.replace(/\.xlsm$/, `-${i++}.xlsm`);
+      while (usedFilenames.has(name)) name = base.replace(/\.xlsx$/, `-${i++}.xlsx`);
       usedFilenames.add(name);
       return name;
     };
@@ -216,7 +217,7 @@ export const target = {
 
       if (cells.length === 0) continue;
 
-      const base = `SWMP-BMP Calc Spreadsheet - ${sanitize(bmp.name)}.xlsm`;
+      const base = `SWMP-BMP Calc Spreadsheet - ${sanitize(bmp.name)}.xlsx`;
       fanOut.push({ filename: uniqueFilename(base), cells });
     }
 

@@ -271,6 +271,37 @@ CANONICAL_FORMULAS = [
             },
         ],
     },
+    {
+        'name': 'Bioretention 72-hour infiltration (official C68-C73)',
+        'citation': (
+            "SWMP-BMP Calc Spreadsheet '3.6 Bioretention'!C71: d_sump = Ksat*td/nr; "
+            'C72: Sv_infiltrate = SA_bottom*Ksat*td; C73: Sv <= Sv_infiltrate '
+            '(Enhanced) or d_sump <= C71 (Enhanced with Underdrain); td = 3, nr = 0.4.'
+        ),
+        'implementations': [
+            {
+                'file': 'summary_calculator/src/calc.mjs',
+                'symbol': r'export function bioInfiltrationCheck\b',
+                'end_pattern': r'^\}',
+                'expected_tokens_in_order': [
+                    'bot * k * BIO_TD_DAYS',
+                    'k * BIO_TD_DAYS / BIO_SUMP_NR',
+                    '_num(dSump) <= dSumpMax',
+                    '_num(sv) <= svInfiltrate',
+                ],
+            },
+            {
+                'file': 'workbook/builders/bmp.py',
+                'symbol': r'def _sizing_check_formula\b',
+                'end_pattern': r'^def ',
+                'expected_tokens_in_order': [
+                    'AB{r}<{BIO_MIN_KSAT}',
+                    'AC{r}>{_sa_bot(r)}*AB{r}*{BIO_TD_DAYS}',
+                    'Y{r}>AB{r}*{BIO_TD_DAYS}/{BIO_SUMP_NR}',
+                ],
+            },
+        ],
+    },
 ]
 
 

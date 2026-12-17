@@ -7,7 +7,7 @@ import {
   tcFinalMin, eisaTimestepTrace,
 } from './calc.mjs';
 import {
-  rvProvidedPerBmp, areaSummaryRollup,
+  eisaBmpStorage, areaSummaryRollup,
   peakDischargeRollup, detentionBmpRollup, swrvComplianceRows,
 } from './aggregate.mjs';
 import { tr16LookupQ } from './tr16-exhibit.mjs';
@@ -253,11 +253,15 @@ function buildAndRender() {
                           deltaCf: direct.post.value - direct.pre.value };
   const tr55Summary   = { preCf: tr55.pre.value,   postCf: tr55.post.value,
                           deltaCf: tr55.post.value   - tr55.pre.value };
-  const bmpStorage = rvProvidedPerBmp(bmps, cdas, params).filter(b => b.rvCf > 0);
+  // EISA 438 credit per BMP = template EISA_DIRECT / EISA_TR55 "Volume
+  // Infiltrated in BMPs": storage below the underdrain (AT) for underdrained
+  // rows, Rv applied (AS) otherwise.
+  const bmpStorage = eisaBmpStorage(bmps, cdas, params);
 
   // EISA Direct Timestep trace (SCS Type-II hyetograph + Horton loss model).
   // Uses the merged `sdas` compat shape so eisaTimestepTrace sees preIn/postIn
-  // per row; bmpStorage carries rvCf applied so the step budget is correct.
+  // per row; bmpStorage carries the EISA credit as rvCf, so the step budget
+  // matches the EISA sheets.
   const eisaTimestep = eisaTimestepTrace({
     sdas,
     bmps: bmpStorage,

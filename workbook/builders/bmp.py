@@ -410,6 +410,17 @@ def _sa_cda_pct_formula(r: int) -> str:
 SHARED_CDA_MSG = "⚠ CDA shared with another BMP"
 TREE_TYPES = ("Planted Trees", "Preserve Trees")
 
+# Official SWMP-BMP Calc '3.6 Bioretention' C68-C73 (72-hour infiltration):
+# E68 Ksat must exceed 0.1 ft/day; C69 td = 3 d; C70 nr = 0.4;
+# C72 Sv_infiltrate = SA_bottom*Ksat*td >= Sv (Enhanced);
+# C71 d_sump <= Ksat*td/nr (Enhanced with Underdrain).
+BIO_MIN_KSAT = 0.1
+BIO_TD_DAYS = 3
+BIO_SUMP_NR = 0.4
+BIO_KSAT_MSG = "✗ Ksat < 0.1 ft/d"
+BIO_72H_SV_MSG = "✗ Exceeds 72 hours (Sv > Sv_infiltrate)"
+BIO_72H_SUMP_MSG = "✗ Exceeds 72 hours (d_sump > Ksat·3/0.4)"
+
 
 def _structural_countifs(crit_range: str, crit: str) -> str:
     """COUNTIFS of structural BMP rows (D non-blank and not a tree type)
@@ -473,17 +484,23 @@ def _sizing_check_formula(r: int) -> str:
                 f'IF({bmp_area}=0,"⚠ No BMP land cover in CDA",'
                 f'IF(ABS({bmp_area}-N{r})>1,"⚠ CDA BMP area ≠ SA top",{rest})))')
 
-    # Bio checks: SA:CDA, pond, media, gravel, freeboard (BD), cleanouts (BE)
+    # Bio checks: SA:CDA, pond, media, gravel, official 72-hour rules
+    # (Ksat AB, Sv AC vs SA_bot*Ksat*3, d_sump Y vs Ksat*3/0.4), freeboard
+    # (BD), then the footprint / cleanout warnings.
+    enh = f'OR(E{r}="Enhanced",E{r}="Enhanced w/ Underdrain")'
     bio_check = (
         f'IF(AU{r}<{sa_cda_min},"✗ SA:CDA below min",'
         f'IF(AU{r}>{sa_cda_max},"✗ SA:CDA above max",'
         f'IF(AA{r}<{min_pond},"✗ d_pond < min",'
         f'IF(R{r}<{min_media},"✗ d_media < min",'
         f'IF(U{r}<{min_gravel},"✗ d_gravel < min",'
+        f'IF(AND({enh},AB{r}<{BIO_MIN_KSAT}),"{BIO_KSAT_MSG}",'
+        f'IF(AND(E{r}="Enhanced",AC{r}>{_sa_bot(r)}*AB{r}*{BIO_TD_DAYS}),"{BIO_72H_SV_MSG}",'
+        f'IF(AND(E{r}="Enhanced w/ Underdrain",Y{r}>AB{r}*{BIO_TD_DAYS}/{BIO_SUMP_NR}),"{BIO_72H_SUMP_MSG}",'
         f'IF(AND(ISNUMBER(BD{r}),BD{r}<{min_fb}),"✗ Freeboard < 3 in",'
         + footprint(f'IF(NOT(ISNUMBER(BD{r})),"⚠ Freeboard not checked",'
                     f'IF(BE{r}<{min_cln},"⚠ No cleanout/obs well","✓"))')
-        + '))))))'
+        + ')' * 9
     )
 
     # Dry Swale: SA:CDA, H_cd≈d_pond, media, gravel, freeboard (BZ), cleanouts (BW),

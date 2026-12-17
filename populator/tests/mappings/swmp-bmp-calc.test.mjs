@@ -35,10 +35,10 @@ test('swmp-bmp-calc: 16 outputs for Minnesota Ave (4 PP + 4 Bio + 1 Dry Swale + 
   assert.equal(result.outputs.length, 16, `expected 16 outputs, got ${result.outputs.length}`);
 });
 
-test('swmp-bmp-calc: each filename starts with the standard prefix and ends .xlsm', () => {
+test('swmp-bmp-calc: each filename starts with the standard prefix and ends .xlsx', () => {
   for (const o of result.outputs) {
     assert.ok(o.filename.startsWith('SWMP-BMP Calc Spreadsheet - '));
-    assert.ok(o.filename.endsWith('.xlsm'));
+    assert.ok(o.filename.endsWith('.xlsx'));
   }
 });
 
@@ -54,11 +54,11 @@ test('swmp-bmp-calc: BMP-02-A (first Bioretention) file writes to C57–C66', as
   assert.ok(file, 'BMP-02-A output not found');
   const bytes = Buffer.from(await file.blob.arrayBuffer());
   const populated = await openXlsx(bytes);
-  assert.equal(readCell(populated, '3.6 Bioretention', 'C57'), 'Enhanced');
+  assert.equal(readCell(populated, '3.6 Bioretention', 'C57'), 'Standard');
   assert.equal(readCell(populated, '3.6 Bioretention', 'C58'), 210);
   assert.equal(readCell(populated, '3.6 Bioretention', 'C59'), 210);
   // dmedia = d_topsoil + d_media = 0.25 + 2; dgravel = d_choker + d_gravel =
-  // 0.25 + 1 (no underdrain, so dsump C64 = 0). Official Sv C67 =
+  // 0.25 + 1 (Standard: no infiltration sump, so dsump C64 = 0). Official Sv C67 =
   // 210·(2.25·0.25 + 1.25·0.4) + 210·0.5 = 328.125 = template BMP!AO.
   assert.equal(readCell(populated, '3.6 Bioretention', 'C61'), 2.25);
   assert.equal(readCell(populated, '3.6 Bioretention', 'C63'), 1.25);
@@ -89,11 +89,11 @@ test('swmp-bmp-calc: no "filled only first" warnings', () => {
   assert.ok(!bad, `unexpected first-BMP warning: ${JSON.stringify(result.warnings)}`);
 });
 
-test('swmp-bmp-calc: vbaProject.bin is preserved in each output', async () => {
+test('swmp-bmp-calc: no output carries a VBA project', async () => {
   for (const o of result.outputs) {
     const bytes = Buffer.from(await o.blob.arrayBuffer());
     const zip = await globalThis.JSZip.loadAsync(bytes);
-    assert.ok(zip.file('xl/vbaProject.bin'),
-      `${o.filename}: missing xl/vbaProject.bin`);
+    assert.equal(zip.file('xl/vbaProject.bin'), null,
+      `${o.filename}: still has xl/vbaProject.bin`);
   }
 });

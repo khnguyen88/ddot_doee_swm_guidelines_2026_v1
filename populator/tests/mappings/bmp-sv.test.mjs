@@ -138,13 +138,16 @@ test('swmp-bmp-calc: BMP-01-BIO-A writes DOEE dmedia/dgravel/dsump/dponding', as
   const x = await swmpFile('BMP-01-BIO-A');
   const S = '3.6 Bioretention';
   const c = (r) => readCell(x, S, r);
-  assert.equal(c('C57'), 'Enhanced');
+  // Enhanced w/ Underdrain on HSG C: 4-in pipe, 0.25 ft stone above it.
+  const dSump = 1 - 0.25 - 4 / 12;
+  assert.equal(c('C57'), 'Enhanced with Underdrain');
   assert.equal(c('C58'), 150);
   assert.equal(c('C59'), 150);
-  near(c('C61'), 2.25, 1e-9);   // d_topsoil + d_media
-  near(c('C63'), 1.25, 1e-9);   // d_choker + d_gravel (Enhanced, no underdrain: no split)
-  assert.equal(c('C64'), 0);    // d_sump only for Enhanced w/ Underdrain + underdrain Y
+  near(c('C61'), 2.25, 1e-9);           // d_topsoil + d_media
+  near(c('C63'), 1.25 - dSump, 1e-9);   // d_choker + d_gravel − d_sump (stone above the sump)
+  near(c('C64'), dSump, 1e-9);          // d_sump = gravel below the underdrain
   near(c('C66'), 0.5, 1e-9);
+  near(c('C68'), 0.2, 1e-9);            // HSG C default Ksat; C71 = 0.2·3/0.4 = 1.5 ≥ d_sump
   // Official C67: C59*((C61*C62)+((C63+C64)*C65))+C60*C66, C60=(C58+C59)/2, C62=0.25, C65=0.4
   const C60 = (c('C58') + c('C59')) / 2;
   const C67 = c('C59') * ((c('C61') * 0.25) + ((c('C63') + c('C64')) * 0.4)) + C60 * c('C66');

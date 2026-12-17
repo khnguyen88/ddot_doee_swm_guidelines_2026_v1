@@ -103,8 +103,8 @@ test('swdb-prow: BMP-02-A BMP Group = "Bioretention" in J4', () => {
   assert.equal(readCell(populated, 'BMPs', 'J4'), 'Bioretention');
 });
 
-test('swdb-prow: BMP-02-A BMP type = "Traditional bioretention - Enhanced" in K4', () => {
-  assert.equal(readCell(populated, 'BMPs', 'K4'), 'Traditional bioretention - Enhanced');
+test('swdb-prow: BMP-02-A BMP type = "Traditional bioretention - Standard" in K4', () => {
+  assert.equal(readCell(populated, 'BMPs', 'K4'), 'Traditional bioretention - Standard');
 });
 
 test('swdb-prow: BMP-02-A Sv ≈ 328.125 CF in V4', () => {

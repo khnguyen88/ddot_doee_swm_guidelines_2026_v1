@@ -132,3 +132,32 @@ def test_sizing_check_formula_fits_excel_limit(wb):
     f = wb["BMP"].cell(row=6, column=48).value
     assert len(f) < 8192
     assert not re.search(r"(?<![A-Z])IFS\(", f)
+
+
+def _bio_branch(f):
+    # End at the top-level swale branch (`IF(D6="Dry Swale",IF(AU6...`), not
+    # at the `IF(D6="Dry Swale",4,` inside the PARAMS sizing-rule row lookup.
+    return f.split('IF(D6="Bioretention",', 1)[1].split('IF(D6="Dry Swale",IF(AU6', 1)[0]
+
+
+def test_bio_sizing_check_has_official_72_hour_rules(wb):
+    """Official '3.6 Bioretention' C68-C73: Ksat >= 0.1 ft/d; Enhanced:
+    Sv (AC) <= SA_bot*Ksat*3; Enhanced w/ Underdrain: d_sump (Y) <= Ksat*3/0.4."""
+    body = _bio_branch(wb["BMP"].cell(row=6, column=48).value).replace(" ", "")
+    assert 'AB6<0.1),"✗Ksat<0.1ft/d"' in body
+    assert 'AND(E6="Enhanced",AC6>IF(O6="",N6,O6)*AB6*3)' in body
+    assert 'AND(E6="Enhancedw/Underdrain",Y6>AB6*3/0.4)' in body
+
+
+def test_bio_72_hour_rules_follow_gravel_and_precede_freeboard(wb):
+    body = _bio_branch(wb["BMP"].cell(row=6, column=48).value)
+    order = [body.index("✗ d_gravel < min"), body.index(bmp.BIO_KSAT_MSG),
+             body.index(bmp.BIO_72H_SV_MSG), body.index(bmp.BIO_72H_SUMP_MSG),
+             body.index("✗ Freeboard < 3 in")]
+    assert order == sorted(order)
+
+
+def test_72_hour_rules_only_on_the_bio_branch(wb):
+    f = wb["BMP"].cell(row=6, column=48).value
+    for msg in (bmp.BIO_KSAT_MSG, bmp.BIO_72H_SV_MSG, bmp.BIO_72H_SUMP_MSG):
+        assert f.count(msg) == 1
