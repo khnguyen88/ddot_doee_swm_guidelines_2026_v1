@@ -181,6 +181,7 @@ test("D4 is left blank with a warning for a value not on DOEE's list", async () 
     const d4 = w.filter(x => /D4/.test(x));
     assert.equal(d4.length, 1, JSON.stringify(d4));
     assert.match(d4[0], /not on DOEE's list/);
+    assert.ok(d4[0].includes('PROJECT B5 "Sewer System (DOEE MS4 / CSS)"'), d4[0]);
     assert.match(d4[0], /Non-tidal MS4/);
   }
 });

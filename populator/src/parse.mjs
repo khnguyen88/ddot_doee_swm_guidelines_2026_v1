@@ -75,7 +75,9 @@ const _fold = (s) => s.toLowerCase();
 const DROPDOWN_YES_NO       = ['Yes', 'No'];           // PROJECT AWDZ / EISA, SDA In PROW?
 // PROJECT Sewer System = DOEE General Retention '1. Site Drainage Areas' D4.
 // Pre-2026-12 workbooks hold "MS4" / "CSS" / "Non-MS4": kept as typed (they
-// say neither tidal vs non-tidal nor GI vs tunnels).
+// say neither tidal vs non-tidal nor GI vs tunnels). Keep in sync with the
+// PROJECT B5 list (workbook/builders/project.py) and DOEE_MS4
+// (src/mappings/general-retention.mjs).
 const DROPDOWN_MS4          = ['Tidal MS4', 'Non-tidal MS4', 'CSS w/ GI', 'CSS w/ tunnels'];
 const DROPDOWN_TRIGGER      = ['MLD', 'MSI', 'PROW'];  // PROJECT Trigger Type
 const DROPDOWN_Y_N          = ['Y', 'N'];              // BMP Underdrain

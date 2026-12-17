@@ -67,8 +67,10 @@ const _msi = (fn) => (row, p) => (_isMsi(p) ? fn(row, p) : null);
 
 // '1. Site Drainage Areas' D4 dropdown ('Saved Values' I2:I6). DOEE's formulas
 // (AL9, AX9, AZ9, '2. BMP Data' O7, '3. Detention' AD7) test for "Tidal MS4" /
-// "Non-tidal MS4"; any other value behaves as CSS.
+// "Non-tidal MS4"; any other value behaves as CSS. Keep in sync with
+// DROPDOWN_MS4 (src/parse.mjs) and the PROJECT B5 list (workbook/builders/project.py).
 const DOEE_MS4 = ['Tidal MS4', 'Non-tidal MS4', 'CSS w/ GI', 'CSS w/ tunnels'];
+// Case-insensitive match: guards against hand-built or unparsed input (parse.mjs already canonicalises).
 const doeeMs4 = (v) =>
   (typeof v === 'string' ? DOEE_MS4.find(x => x.toLowerCase() === v.toLowerCase()) : undefined) ?? null;
 
@@ -304,7 +306,7 @@ function retentionDepthWarnings(parsed) {
 function ms4Warnings(parsed) {
   const v = parsed.project?.ms4;
   if (doeeMs4(v)) return [];
-  return [`'1. Site Drainage Areas' D4 left blank: PROJECT Sewer System "${v ?? ''}" is not ` +
+  return [`'1. Site Drainage Areas' D4 left blank: PROJECT B5 "Sewer System (DOEE MS4 / CSS)" = "${v ?? ''}" is not ` +
     `on DOEE's list (${DOEE_MS4.join(', ')}) — choose one in the official workbook; DOEE's ` +
     `vehicular access volume, 50% retention and detention checks depend on it`];
 }
