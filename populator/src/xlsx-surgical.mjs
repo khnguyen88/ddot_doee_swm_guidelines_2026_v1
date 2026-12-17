@@ -365,13 +365,23 @@ async function stripMacros(zip) {
 
 // Type the workbook part (stripMacros has already made it the plain type).
 // The same xlsx object may be saved as both formats, so set it explicitly.
+// If an .xlsm is requested but the workbook part's Override can't be found
+// (e.g. an unusual user-supplied override blank), throw rather than write an
+// .xlsx-typed package under an .xlsm name, which Excel refuses to open.
 async function setWorkbookContentType(zip, contentType) {
+  const required = contentType === XLSM_MAIN_CT;
+  const fail = (why) => {
+    if (required) throw new Error(`Cannot save as .xlsm: ${why} for /xl/workbook.xml in [Content_Types].xml`);
+  };
   const ctFile = zip.file('[Content_Types].xml');
-  if (!ctFile) return;
+  if (!ctFile) return fail('no [Content_Types].xml part');
   const ct = await ctFile.async('string');
-  const out = ct.replace(/<Override\b[^>]*PartName="\/xl\/workbook\.xml"[^>]*\/>/,
-    (el) => el.replace(/ContentType="[^"]*"/, `ContentType="${contentType}"`));
-  if (out !== ct) putPart(zip, '[Content_Types].xml', out);
+  // Opening tag only, so both <Override .../> and <Override ...></Override> match.
+  const tag = /<Override\b[^>]*\bPartName="\/xl\/workbook\.xml"[^>]*>/.exec(ct)?.[0];
+  if (!tag) return fail('no Override');
+  if (!/\bContentType="[^"]*"/.test(tag)) return fail('no ContentType on the Override');
+  const newTag = tag.replace(/\bContentType="[^"]*"/, `ContentType="${contentType}"`);
+  if (newTag !== tag) putPart(zip, '[Content_Types].xml', ct.replace(tag, () => newTag));
 }
 
 function buildSstXml(sst) {

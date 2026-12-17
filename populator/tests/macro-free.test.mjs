@@ -191,3 +191,44 @@ test('options.xlsm adds a macro-free .xlsm copy of each SWMP-BMP Calc output onl
 test('only the SWMP-BMP Calc mapping offers an .xlsm copy', () => {
   for (const m of ALL_MAPPINGS) assert.equal(!!m.xlsmCopy, m.id === 'swmp-bmp-calc', m.id);
 });
+
+// Load the SWMP blank and rewrite its workbook Override before saving, to
+// mimic a user-uploaded override blank with an unusual [Content_Types].xml.
+async function blankWithContentTypes(edit) {
+  const xlsx = await openXlsx(await readFile(blankPath('swmp-bmp-calc.xlsm')));
+  const ct = await xlsx.zip.file('[Content_Types].xml').async('string');
+  const out = edit(ct);
+  assert.notEqual(out, ct, 'fixture edit did not change [Content_Types].xml');
+  xlsx.zip.file('[Content_Types].xml', out);
+  return xlsx;
+}
+const WB_OVERRIDE = /<Override[^>]*PartName="\/xl\/workbook\.xml"[^>]*\/>/;
+
+test('saveXlsx({format:"xlsm"}) fails loudly when the workbook part has no Override', async () => {
+  const xlsx = await blankWithContentTypes(ct => ct.replace(WB_OVERRIDE, ''));
+  await assert.rejects(() => saveXlsx(xlsx, { format: 'xlsm' }), /xlsm.*\/xl\/workbook\.xml/i);
+  // The default .xlsx save is unaffected.
+  const out = await saveXlsx(xlsx);
+  assert.equal(out.type, XLSX_MIME);
+});
+
+test('saveXlsx({format:"xlsm"}) handles a non-self-closing workbook Override', async () => {
+  const xlsx = await blankWithContentTypes(ct => ct.replace(WB_OVERRIDE, el => el.replace(/\s*\/>$/, '></Override>')));
+  const out = await saveXlsx(xlsx, { format: 'xlsm' });
+  assert.deepEqual(await xlsmMacroFindings(Buffer.from(await out.arrayBuffer())), []);
+});
+
+test('.xlsm copies do not repeat the fan-out warnings', async () => {
+  const fixture = await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx'));
+  const wb = XLSX.read(new Uint8Array(fixture), { type: 'array', sheetStubs: true });
+  const { outputs } = await populateAll(wb, {
+    mappings: [swmpBmpCalc],
+    blanks: { 'swmp-bmp-calc': await readFile(blankPath('swmp-bmp-calc.xlsm')) },
+    options: { xlsm: true },
+  });
+  const xlsxOuts = outputs.filter(o => o.filename.endsWith('.xlsx'));
+  const xlsmOuts = outputs.filter(o => o.filename.endsWith('.xlsm'));
+  assert.ok(xlsmOuts.length > 0);
+  assert.ok(xlsxOuts.some(o => o.warnings?.length > 0), 'fixture should produce a warning');
+  for (const o of xlsmOuts) assert.deepEqual(o.warnings, [], o.filename);
+});

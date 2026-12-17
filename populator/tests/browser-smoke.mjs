@@ -54,14 +54,19 @@ test('smoke: .xlsm copy of SWMP-BMP Calc is opt-in', async ({ page }) => {
     const zip = await JSZip.loadAsync(await readFile(await (await dl).path()));
     return Object.keys(zip.files);
   };
-  const populate = async () => {
+  const loadTemplate = async () => {
     await page.setInputFiles('#templateInput', fixturePath, { force: true });
     await page.waitForSelector('.file-input-label.loaded');
   };
 
   await page.goto(distUrl);
-  await populate();
+  await loadTemplate();
   await expect(page.locator('#xlsmOpt')).not.toBeChecked();
+  const hintId = await page.getAttribute('#xlsmOpt', 'aria-describedby');
+  expect(hintId).toBeTruthy();
+  await expect(page.locator(`#${hintId}`)).toContainText('macros');
+  // The format checkbox must not leak into the DDOT MEP phase list.
+  await expect(page.locator('.phases #xlsmOpt')).toHaveCount(0);
   await page.click('#populateBtn');
   await page.waitForSelector('.result-row');
   await expect(page.locator('.result-row .label', { hasText: '.xlsm' })).toHaveCount(0);
@@ -69,7 +74,7 @@ test('smoke: .xlsm copy of SWMP-BMP Calc is opt-in', async ({ page }) => {
   expect(offNames.some(n => n.endsWith('.xlsm'))).toBe(false);
 
   await page.click('#resetBtn');
-  await populate();
+  await loadTemplate();
   await page.check('#xlsmOpt');
   await page.click('#populateBtn');
   await page.waitForSelector('.result-row');

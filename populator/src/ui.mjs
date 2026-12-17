@@ -63,10 +63,10 @@ function renderLoad() {
 
       <div class="card">
         <div class="card-title">④ Output Format</div>
-        <div class="phases">
-          <label><input type="checkbox" id="xlsmOpt" ${state.xlsm ? 'checked' : ''}> Also download SWMP-BMP Calc as .xlsm (macro-free)</label>
+        <div class="output-format">
+          <label><input type="checkbox" id="xlsmOpt" aria-describedby="xlsmHint" ${state.xlsm ? 'checked' : ''}> Also download SWMP-BMP Calc as .xlsm (macro-free)</label>
         </div>
-        <div class="format-hint">Every file is .xlsx by default. The .xlsm copy matches the official SWMP-BMP Calc file type; like the .xlsx it contains no macros.</div>
+        <div class="format-hint" id="xlsmHint">Every file is .xlsx by default. The .xlsm copy matches the official SWMP-BMP Calc file type; like the .xlsx it contains no macros.</div>
       </div>
 
       <button class="btn-primary" id="populateBtn" ${canPopulate ? '' : 'disabled'}>Populate</button>
@@ -76,7 +76,7 @@ function renderLoad() {
   document.getElementById('templateInput').addEventListener('change', onTemplateChosen);
   document.getElementById('populateBtn').addEventListener('click', doPopulate);
   document.getElementById('xlsmOpt').addEventListener('change', (e) => { state.xlsm = e.target.checked; });
-  for (const cb of main.querySelectorAll('.phases input:not(#xlsmOpt)')) {
+  for (const cb of main.querySelectorAll('.phases input')) {
     cb.addEventListener('change', (e) => {
       if (e.target.checked) state.phases.push(e.target.value);
       else state.phases = state.phases.filter(p => p !== e.target.value);

@@ -159,7 +159,7 @@ async function saveOutputs(workbook, filename, mapping, options) {
   const out = [{ filename, blob: await saveXlsx(workbook) }];
   if (options.xlsm && mapping.xlsmCopy) {
     out.push({ filename: filename.replace(/\.xlsx$/i, '') + '.xlsm',
-               blob: await saveXlsx(workbook, { format: 'xlsm' }) });
+               blob: await saveXlsx(workbook, { format: 'xlsm' }), copy: true });
   }
   return out;
 }
@@ -188,7 +188,9 @@ export async function populateAll(wbOrParsed, { mappings, blanks, options = {} }
       const result = await applyMapping(mapping, parsed, blankBytes, options);
       if (Array.isArray(result.outputs)) {
         for (const o of result.outputs) {
-          outputs.push({ targetId: result.targetId, filename: o.filename, blob: o.blob, warnings: result.warnings });
+          // An .xlsm copy repeats its .xlsx twin; show the warnings once.
+          const warnings = o.copy ? [] : result.warnings;
+          outputs.push({ targetId: result.targetId, filename: o.filename, blob: o.blob, warnings });
         }
       } else {
         outputs.push(result);
