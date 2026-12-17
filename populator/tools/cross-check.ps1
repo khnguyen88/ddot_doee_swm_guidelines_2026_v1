@@ -7,8 +7,13 @@
 #     P max credit = AR, Q upstream = CE, R max to BMP = CF, U remaining = CG,
 #     T retention summed over the BMP's rows = AS (the official sheet puts each
 #     tree class of a BMP on its own row under the same name)
+#     MS4 checks on the BMP's first row: O min vehicular volume = DOEE_BMP_DATA N,
+#     V additional treatment = P, W retained + treated = Q, Y addressed = R
 #   General Retention '1. Site Drainage Areas' per SDA: AJ SWRv = DOEE_SDA L,
-#     AS retained = DOEE_COMPLIANCE C
+#     AS retained = DOEE_COMPLIANCE C, and the minimum requirements:
+#     AK WQTv = DOEE_SDA O, AL vehicular access volume = DOEE_SDA N,
+#     AT treated = DOEE_COMPLIANCE I, AX = G, AY = H, AZ = J, BA = K, BB = L,
+#     BC = M, BD Minimum Requirements Met = N ("N/A" text compares as text)
 #   SWMP-BMP Calc per BMP: Sv = AO, Rv = AQ - AN (structural). Swale Method =
 #     Actual is a documented deviation (the official sheet computes DOEE Eq.
 #     3.23) and is reported as expected, not as a mismatch. A SWMP-BMP Calc
@@ -57,16 +62,26 @@ try {
           AO = $b[$i,(Get-Col 'AO')]; AQ = $b[$i,(Get-Col 'AQ')]; AR = $b[$i,(Get-Col 'AR')]; AS = $b[$i,(Get-Col 'AS')]
           CE = $b[$i,(Get-Col 'CE')]; CF = $b[$i,(Get-Col 'CF')]; CG = $b[$i,(Get-Col 'CG')] }
       }
-      # DOEE_SDA A4:L23 (A SDA, L SWRv); DOEE_COMPLIANCE A4:C23 (A SDA, C retained).
-      $sda = $twb.Worksheets.Item('DOEE_SDA').Range('A4:L23').Value2
-      $cmp = $twb.Worksheets.Item('DOEE_COMPLIANCE').Range('A4:C23').Value2
+      # DOEE_BMP_DATA A4:R53 (D name; N/P/Q/R = official O/V/W/Y).
+      $bd = $twb.Worksheets.Item('DOEE_BMP_DATA').Range('A4:R53').Value2
+      for ($i = 1; $i -le 50; $i++) {
+        $name = "$($bd[$i,(Get-Col 'D')])"; if ($name -eq '' -or -not $tBmp.ContainsKey($name)) { continue }
+        $tBmp[$name].O = $bd[$i,(Get-Col 'N')]; $tBmp[$name].V = $bd[$i,(Get-Col 'P')]
+        $tBmp[$name].W = $bd[$i,(Get-Col 'Q')]; $tBmp[$name].Y = $bd[$i,(Get-Col 'R')]
+      }
+      # DOEE_SDA A4:O23 (A SDA, L SWRv, N AL, O AK); DOEE_COMPLIANCE A4:N23
+      # (A SDA, C retained, G..N = official AX, AY, AT, AZ, BA, BB, BC, BD).
+      $sda = $twb.Worksheets.Item('DOEE_SDA').Range('A4:O23').Value2
+      $cmp = $twb.Worksheets.Item('DOEE_COMPLIANCE').Range('A4:N23').Value2
       $tSda = @{}
       for ($i = 1; $i -le 20; $i++) {
         $k = Get-SdaKey $sda[$i,(Get-Col 'A')]; if ($null -eq $k) { continue }
-        $tSda[$k] = @{ SWRv = $sda[$i,(Get-Col 'L')] }
+        $tSda[$k] = @{ SWRv = $sda[$i,(Get-Col 'L')]; AL = $sda[$i,(Get-Col 'N')]; AK = $sda[$i,(Get-Col 'O')] }
       }
+      $cmpMap = [ordered]@{ AS = 'C'; AX = 'G'; AY = 'H'; AT = 'I'; AZ = 'J'; BA = 'K'; BB = 'L'; BC = 'M'; BD = 'N' }
       for ($i = 1; $i -le 20; $i++) {
-        $k = Get-SdaKey $cmp[$i,(Get-Col 'A')]; if ($null -ne $k -and $tSda.ContainsKey($k)) { $tSda[$k].Retained = $cmp[$i,(Get-Col 'C')] }
+        $k = Get-SdaKey $cmp[$i,(Get-Col 'A')]; if ($null -eq $k -or -not $tSda.ContainsKey($k)) { continue }
+        foreach ($c in $cmpMap.Keys) { $tSda[$k][$c] = $cmp[$i,(Get-Col $cmpMap[$c])] }
       }
     } finally { $twb.Close($false) }
 
@@ -75,8 +90,9 @@ try {
       if ($it.target -eq 'general-retention') {
         $wb = Open-Calc $path
         try {
-        # '2. BMP Data' A7:U55: E name, P max credit, Q upstream, R max to BMP, T retention, U remaining.
-        $r = $wb.Worksheets.Item('2. BMP Data').Range('A7:U55').Value2
+        # '2. BMP Data' A7:Y55: E name, O min vehicular volume, P max credit, Q upstream,
+        # R max to BMP, T retention, U remaining, V treatment, W retained + treated, Y addressed.
+        $r = $wb.Worksheets.Item('2. BMP Data').Range('A7:Y55').Value2
         # One official row per BMP, plus one row per extra tree class (name + " 2"...):
         # compare P/Q/R/U on the first row, T summed over every row of the name.
         $first = @{}; $tSum = @{}
@@ -97,16 +113,23 @@ try {
           Add-Check "$lbl R(max to BMP)" $r[$i,(Get-Col 'R')] $t.CF
           Add-Check "$lbl T(retention, all rows)" $tSum[$name] (Get-Num $t.AS)
           Add-Check "$lbl U(remaining)" $r[$i,(Get-Col 'U')] $t.CG
+          Add-Check "$lbl O(min vehicular volume)" $r[$i,(Get-Col 'O')] $t.O
+          Add-Check "$lbl V(additional treatment)" $r[$i,(Get-Col 'V')] $t.V
+          Add-Check "$lbl W(retained + treated)" $r[$i,(Get-Col 'W')] $t.W
+          Add-Check "$lbl Y(vehicular addressed)" $r[$i,(Get-Col 'Y')] $t.Y
         }
         if ($matched -ne $tBmp.Count) { [void]$mism.Add("$sample GR: matched $matched of $($tBmp.Count) template BMP rows by name") }
-        # '1. Site Drainage Areas' D9:AS25: D SDA number, AJ SWRv, AS retained.
-        $s = $wb.Worksheets.Item('1. Site Drainage Areas').Range('D9:AS25').Value2
+        # '1. Site Drainage Areas' D9:BD25: D SDA number, AJ SWRv, AK WQTv, AL vehicular
+        # access volume, AS retained, AT treated, AX..BD minimum requirements.
+        $s = $wb.Worksheets.Item('1. Site Drainage Areas').Range('D9:BD25').Value2
         foreach ($k in $tSda.Keys) {
           $row = $null
           for ($i = 1; $i -le 17; $i++) { if ((Get-SdaKey $s[$i,(Get-Col 'D' 'D')]) -eq $k) { $row = $i } }
           if ($null -eq $row) { [void]$mism.Add("$sample GR SDA $k not found"); continue }
           Add-Check "$sample GR SDA $k SWRv(AJ)" $s[$row,(Get-Col 'AJ' 'D')] $tSda[$k].SWRv
-          Add-Check "$sample GR SDA $k retained(AS)" $s[$row,(Get-Col 'AS' 'D')] $tSda[$k].Retained
+          foreach ($c in @('AK', 'AL', 'AS', 'AT', 'AX', 'AY', 'AZ', 'BA', 'BB', 'BC', 'BD')) {
+            Add-Check "$sample GR SDA $k $c" $s[$row,(Get-Col $c 'D')] $tSda[$k][$c]
+          }
         }
         } finally { $wb.Close($false) }
       } elseif ($it.target -eq 'swmp-bmp-calc') {

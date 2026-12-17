@@ -1277,14 +1277,14 @@ export function renderDetentionEduPage(project, summary, p2In, p15In) {
   });
 }
 
-export function renderSiteComplianceEduPage(project, complianceRows) {
+export function renderSiteComplianceEduPage(project, complianceRows, minReq = null) {
   const overview = renderOverview(
     'Site Compliance is the final per-SDA pass/fail check: for each SDA, is Rv Provided ≥ SWRv Required? If every SDA passes, the project is compliant. The site total is informational only — compliance is per SDA.',
   );
   const why = renderWhy(`
     <p>21 DCMR §599 requires the SWRv target be met <b>within each SDA independently</b>. The site-total row is shown for reference — it illustrates aggregate retention — but a project can fail compliance even when the site total exceeds the site requirement, if any single SDA has a deficit.</p>
   `);
-  const { perRow, siteTotal } = swrvComplianceTableRows(complianceRows, false);
+  const { perRow, siteTotal } = swrvComplianceTableRows(complianceRows, false, minReq);
   const headers = ['SDA', 'SWRv Required (cf)', 'Rv Provided (cf)', '% Met', 'Status'];
   const rows = perRow.map(r => [
     r.sdaId, fmtN(r.swrvReqCf, 0), fmtN(r.rvProvidedCf, 0),
@@ -1296,12 +1296,57 @@ export function renderSiteComplianceEduPage(project, complianceRows) {
   ]);
   const body =
     overview + why +
-    renderBlock('PER-SDA COMPLIANCE', renderDataTable(headers, rows));
+    renderBlock('PER-SDA COMPLIANCE', renderDataTable(headers, rows)) +
+    (minReq ? `<div class="cs-note">Status "✗ FAIL — min. req." = the SDA retains its SWRv but DOEE's Minimum Requirements Met is "No" — see the DOEE Minimum Requirements page.</div>` : '');
   return renderSheetShell({
     title: 'Site Compliance Roll-Up',
     sub:   project.name || '',
     body,
     footer: '21 DCMR §599 · DOEE Compliance Calculator Sheet 4',
+  });
+}
+
+// ── DOEE MS4 / AWDZ minimum requirements ─────────────────────────────────────
+// Template DOEE_COMPLIANCE G..N / DOEE_BMP_DATA L..R; official DOEE General
+// Retention Compliance Calculator '1. Site Drainage Areas' AK–BD and
+// '2. BMP Data' O, T, V, W, Y. Numbers from doeeMinimumRequirements.
+export function renderDoeeMinimumRequirementsEduPage(project, minReq) {
+  const cf = (v) => (typeof v === 'number' ? fmtN(v, 0) : v);
+  const applies = minReq.ms4 || minReq.awdz;
+  const overview = renderOverview(
+    'Besides the SWRv target, DOEE\'s General Retention Compliance Calculator checks "Minimum Requirements" per SDA. In an MS4 sewershed (Tidal or Non-tidal), at least half of each SDA\'s SWRv must be retained on site, and runoff from vehicular access areas outside the public right-of-way must be retained or treated. In an Anacostia Waterfront Development Zone (AWDZ) site, retention plus treatment must also cover the Water Quality Treatment Volume (WQTv).',
+  );
+  const why = renderWhy(`
+    <p>The MS4 permit makes on-site retention the first line of treatment: an SDA that retains less than 50% of its SWRv fails DOEE's minimum requirement even if off-site retention (SRCs or in-lieu fee) would cover the rest. Runoff from roads, driveways and parking (vehicular access areas) carries the most pollutant load, so DOEE asks that each BMP treat at least half of the 0.95·P runoff from the vehicular area in its CDA, and that the BMPs' CDAs together cover all of the SDA's vehicular area. PROW SDAs are exempt from the vehicular check but not from the 50% check.</p>
+    <p>Only "Tidal MS4" and "Non-tidal MS4" trigger these checks; CSS w/ GI and CSS w/ tunnels do not. Tidal MS4 also waives the 2-yr detention check ('3. Detention' AD7). The official DOEE calculator is the authoritative compliance source; this page mirrors its formulas.</p>
+  `);
+  const formula = renderFormula(`
+    <div class="cs-formula-line">Per BMP: O = ½ · 0.95 · P/12 · A_veh,CDA   <i>(MS4, SDA not in PROW; else N/A)</i></div>
+    <div class="cs-formula-line">T = MIN(Rv, R);  V = T &lt; Sv ? MAX(MIN(R, Sv) − T, 0) : 0;  W = T + V;  Y = W ≥ O</div>
+    <div class="cs-formula-line">Per SDA: AL = 0.95 · P/12 · A_veh  <i>(MS4, not PROW)</i>;  AX = Retained ≥ 0.5 · SWRv</div>
+    <div class="cs-formula-line">AY = Σ A_veh,CDA ≥ A_veh,SDA AND no BMP with Y = No  <i>(when AL &gt; 0)</i></div>
+    <div class="cs-formula-line">AZ = NOT AX;  BA = MAX(0.5 · SWRv − Treated − Retained, 0);  BB (AWDZ) = Retained + Treated ≥ SWRv + WQTv</div>
+    <div class="cs-formula-line">Minimum Requirements Met = AX ≠ No AND AY ≠ No AND AZ ≠ Yes AND BB ≠ No</div>
+  `);
+  const sdaHeaders = ['SDA', '≥50% Retained?', 'Veh. Vol (cf)', 'Veh. Addressed?', 'Treated (cf)',
+    'Treat for 50%?', 'Vol. to Treat 50% (cf)', 'WQTv Met?', 'Min. Req. Met?'];
+  const sdaRows = minReq.sdas.map(s => [s.sdaId, s.halfRetained, cf(s.vehVolCf), s.vehAddressed,
+    cf(s.treatedCf), s.treatmentRequired, cf(s.treat50Cf), s.wqtvMet, s.met]);
+  const bmpHeaders = ['BMP', 'SDA', 'Veh. Area (sf)', 'Min Veh. Vol O (cf)', 'Retained T (cf)',
+    'Treatment V (cf)', 'W (cf)', 'Addressed Y'];
+  const bmpRows = minReq.bmps.map(b => [b.name, b.sdaId, fmtN(b.vehAreaSf, 0), cf(b.minVehVolCf),
+    cf(b.retainedCf), cf(b.treatmentCf), cf(b.totalCf), b.vehAddressed]);
+  const worked = renderWorked(
+    `<p>Sewer system: <b>${esc(project.ms4 || '(not set)')}</b>; AWDZ: <b>${esc(project.awdz || '(not set)')}</b>.` +
+    (applies ? '' : ' The MS4 and AWDZ checks do not apply, so every SDA meets the minimum requirements.') + '</p>' +
+    renderBlock('PER SDA', renderDataTable(sdaHeaders, sdaRows)) +
+    (minReq.bmps.length ? renderBlock('PER BMP', renderDataTable(bmpHeaders, bmpRows)) : ''),
+  );
+  return renderSheetShell({
+    title: 'DOEE Minimum Requirements (MS4 / AWDZ)',
+    sub:   project.name || '',
+    body:  overview + why + formula + worked,
+    footer: "DOEE General Retention Compliance Calculator · '1. Site Drainage Areas' AK–BD · '2. BMP Data' O–Y",
   });
 }
 
@@ -1644,7 +1689,7 @@ export function renderDoeeDetentionBmpEduPage(project, detentionBmp) {
   );
   const why = renderWhy(`
     <p>Before 2020, every BMP's Sv was spent on the SWRv retention credit and was <b>not re-usable</b> for detention — a project meeting its SWRv target could still trigger a separate detention facility because the CN comparison ignored BMP storage. The DOEE 2020 methodology changed that: the same Sv now directly offsets the post-development runoff depth, lowering Q_adj and therefore CN_adj. A design that meets SWRv usually no longer triggers a stand-alone detention facility.</p>
-    <p>The comparison is per-CDA (the drainage area the BMP sees) and per-storm. DOEE's rule-of-thumb trigger is: 2-yr required when <code>CN_adj &gt; 70</code>; 15-yr required when <code>CN_adj &gt; CN_pre</code>; 100-yr is informational only.</p>
+    <p>The comparison is per-CDA (the drainage area the BMP sees) and per-storm. DOEE's rule-of-thumb trigger is: 2-yr required when <code>CN_adj &gt; 70</code>; 15-yr required when <code>CN_adj &gt; CN_pre</code>; 100-yr is informational only. A <b>Tidal MS4</b> site needs no 2-yr detention (official '3. Detention' AD7); the 15-yr check still applies.</p>
   `);
   const formula = renderFormula(`
     <div class="cs-formula-line">Q_post = (P − 0.2·S_post)² / (P + 0.8·S_post)   <i>where S_post = 1000/CN_post − 10</i></div>

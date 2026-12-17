@@ -72,10 +72,11 @@ test('fillCompSheet: a BMP with no CDA leaves the detention inputs blank and its
   const out = await bytesOf(await fillCompSheet(blanks.bio, m));
   const names = await readDefinedNames(await JSZip.loadAsync(out));
   const ws = sheetOf(out);
-  for (const k of ['cnPre', 'cnPost', 'daDet', 'svCda']) {
+  for (const k of ['cnPre', 'cnPost', 'daDet', 'svCda', 'ms4']) {
     assert.ok(ws[names[`in_${k}`].ref]?.v == null || ws[names[`in_${k}`].ref].v === '', `in_${k} blank`);
   }
   // "—" > 70 is TRUE in Excel: each verdict must test ISNUMBER before comparing.
-  assert.match(ws[names.cs_det2.ref].f, /^IFERROR\(IF\(ISNUMBER\(cs_cn2Adj\),IF\(cs_cn2Adj>70,"Yes","No"\),"—"\)/);
+  // (in_ms4 is blank too, so the Tidal MS4 waiver does not turn "—" into "No".)
+  assert.match(ws[names.cs_det2.ref].f, /^IFERROR\(IF\(in_ms4="Tidal MS4","No",IF\(ISNUMBER\(cs_cn2Adj\),IF\(cs_cn2Adj>70,"Yes","No"\),"—"\)\)/);
   assert.match(ws[names.cs_det15.ref].f, /^IFERROR\(IF\(AND\(ISNUMBER\(cs_cn15Adj\),ISNUMBER\(in_cnPre\)\)/);
 });

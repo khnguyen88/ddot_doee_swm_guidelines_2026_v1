@@ -363,10 +363,13 @@ def _storm(n, p):
           f'-SQRT(cs_q{n}Adj*(4*cs_q{n}Adj+5*{"in_" + p})))+10)),"—")', ""),
         # ISNUMBER first: a BMP with no CDA leaves the inputs blank, AdjCN is
         # "—", and Excel ranks text above numbers ("—" > 70 is TRUE).
+        # 2-yr: a Tidal MS4 site needs no 2-yr detention (official General
+        # Retention '3. Detention' AD7); the 15-yr check has no exemption.
         C(f"det{n}", f"{n}-yr detention required",
-          'IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—")' if n == "2" else
+          'IF(in_ms4="Tidal MS4","No",IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—"))'
+          if n == "2" else
           'IF(AND(ISNUMBER(cs_cn15Adj),ISNUMBER(in_cnPre)),IF(cs_cn15Adj>in_cnPre,"Yes","No"),"—")', "",
-          "Yes if AdjCN > 70" if n == "2" else "Yes if AdjCN > CN_pre"),
+          "Yes if AdjCN > 70; No for a Tidal MS4 site" if n == "2" else "Yes if AdjCN > CN_pre"),
     ]
 
 
@@ -375,6 +378,7 @@ DETENTION = [
     I("cnPost", "Curve number, proposed  CN_post"),
     I("daDet", "CDA area, proposed  DA", "sf"),
     I("svCda", "BMP storage in the CDA  Sv_CDA", "cf", note="Σ Sv of every BMP on the CDA"),
+    I("ms4", "Sewer system (DOEE)", "", note="PROJECT Sewer System; Tidal MS4 waives the 2-yr check"),
     C("sPre", "S_pre = 1000 / CN_pre − 10", 'IF(in_cnPre>0,1000/in_cnPre-10,"")', "in"),
     C("sPost", "S_post = 1000 / CN_post − 10", 'IF(in_cnPost>0,1000/in_cnPost-10,"")', "in"),
 ] + _storm("2", "p2") + _storm("15", "p15")

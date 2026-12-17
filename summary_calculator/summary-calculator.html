@@ -171,15 +171,13 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 
 // Matches the template's PARAMS_Rv. BMP surface counts as impervious cover
 // (DOEE SWMG Ch. 2: "The surface area of a BMP shall be calculated as part of
-// the impervious cover"), so its Rv is 0.95.
-const RV = {
+// the impervious cover"), so its Rv is 0.95.const RV = {
   'Impervious Vehicular':     0.95,
   'Impervious Non-Vehicular': 0.95,
   'Compacted (Open Space)':   0.25,
   'Natural (Woods)':          0.00,
   'BMP':                      0.95,
-};
-const CN = {
+};const CN = {
   'Impervious Vehicular':     { A: 98, B: 98, C: 98, D: 98 },
   'Impervious Non-Vehicular': { A: 98, B: 98, C: 98, D: 98 },
   'BMP':                      { A: 98, B: 98, C: 98, D: 98 },
@@ -208,8 +206,7 @@ const fmt = (n, places = 2) => {
 
 // ─── SWRv ────────────────────────────────────────────────────────────────────
 // rvTable: the workbook's PARAMS_Rv (parsed params.rv); missing entries fall
-// back to RV.
-function swrvVolume(areas, rainfallIn, rvTable = RV) {
+// back to RV.function swrvVolume(areas, rainfallIn, rvTable = RV) {
   const rv = (lu) => (typeof rvTable?.[lu] === 'number' ? rvTable[lu] : RV[lu]);
   const terms = [
     { name: 'Imp Veh',     area: areas.impVeh    || 0, rv: rv('Impervious Vehicular') },
@@ -236,18 +233,15 @@ function swrvVolume(areas, rainfallIn, rvTable = RV) {
   };
 }
 
-// ─── TR-55 runoff ────────────────────────────────────────────────────────────
-function tr55RunoffDepth(P, cn) {
+// ─── TR-55 runoff ────────────────────────────────────────────────────────────function tr55RunoffDepth(P, cn) {
   if (cn <= 0) return 0;
   const S = 1000 / cn - 10;
   const Ia = 0.2 * S;
   if (P <= Ia) return 0;
   return (P - Ia) ** 2 / (P - Ia + S);
-}
-function tr55RunoffVolumeCf(areaSf, P, cn) {
+}function tr55RunoffVolumeCf(areaSf, P, cn) {
   return areaSf * tr55RunoffDepth(P, cn) / 12;
-}
-function tr55TotalVolumeCf(rows, P) {
+}function tr55TotalVolumeCf(rows, P) {
   let total = 0;
   for (const [area, landUse, hsg] of rows) {
     const row = CN[landUse];
@@ -259,15 +253,11 @@ function tr55TotalVolumeCf(rows, P) {
   return total;
 }
 
-// ─── Horton infiltration (closed form) ───────────────────────────────────────
-function hortonInfilLoss(fMax, fMin, k, T = 24) {
+// ─── Horton infiltration (closed form) ───────────────────────────────────────function hortonInfilLoss(fMax, fMin, k, T = 24) {
   return fMin * T + (fMax - fMin) / k * (1 - Math.exp(-k * T));
-}
-const HORTON_INFIL_LOSS_B = hortonInfilLoss(HORTON.B.fMax, HORTON.B.fMin, HORTON.B.k, 24);
-const HORTON_INFIL_LOSS_C = hortonInfilLoss(HORTON.C.fMax, HORTON.C.fMin, HORTON.C.k, 24);
+}const HORTON_INFIL_LOSS_B = hortonInfilLoss(HORTON.B.fMax, HORTON.B.fMin, HORTON.B.k, 24);const HORTON_INFIL_LOSS_C = hortonInfilLoss(HORTON.C.fMax, HORTON.C.fMin, HORTON.C.k, 24);
 
-// ─── EISA Direct Determination ───────────────────────────────────────────────
-function eisaDirectRunoffDepth(landUse, hsg, P) {
+// ─── EISA Direct Determination ───────────────────────────────────────────────function eisaDirectRunoffDepth(landUse, hsg, P) {
   if (IMPERVIOUS_LAND_USES.has(landUse)) {
     return Math.max(0, P - DEPRESSION_IMPERVIOUS);
   }
@@ -276,8 +266,7 @@ function eisaDirectRunoffDepth(landUse, hsg, P) {
   if (hsg === 'C') return Math.max(0, P - DEPRESSION_PERVIOUS - HORTON_INFIL_LOSS_C);
   if (hsg === 'D') return Math.max(0, P - DEPRESSION_PERVIOUS);
   throw new Error(`Unknown HSG: ${hsg}`);
-}
-function eisaDirectTotalVolumeCf(rows, P) {
+}function eisaDirectTotalVolumeCf(rows, P) {
   let total = 0;
   for (const [area, landUse, hsg] of rows) {
     total += area * eisaDirectRunoffDepth(landUse, hsg, P) / 12;
@@ -290,13 +279,11 @@ function eisaDirectTotalVolumeCf(rows, P) {
 // turn follows the official DOEE SWMP-BMP Calc spreadsheet. The DOEE
 // spreadsheet remains the authoritative compliance source.
 
-// DOEE PP storage term: infiltration during the design storm, tf = 0.083 d.
-const PP_TF_DAYS = 0.083;
+// DOEE PP storage term: infiltration during the design storm, tf = 0.083 d.const PP_TF_DAYS = 0.083;
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
-// PP Sv (template col K; DOEE Eq 3.4): Ap·(dp·ηr + Ksat·tf).
-function ppSizingSv({ sa, dReservoir, nReservoir, ksat = 0 }) {
+// PP Sv (template col K; DOEE Eq 3.4): Ap·(dp·ηr + Ksat·tf).function ppSizingSv({ sa, dReservoir, nReservoir, ksat = 0 }) {
   const Ap = _num(sa), dp = _num(dReservoir), nr = _num(nReservoir), k = _num(ksat);
   const value = Ap * (dp * nr + k * PP_TF_DAYS);
   return {
@@ -315,8 +302,7 @@ function ppSizingSv({ sa, dReservoir, nReservoir, ksat = 0 }) {
 // Ksat = 0. d = d_sump for Underdrained Enhanced (official
 // '3.5 Permeable Pavement'!C63 uses C59), else the reservoir depth dp.
 // Standard: official C63 reads "Not Applicable" and template col L is blank,
-// so value is null and applies is false.
-function ppDrawdownDays({ subType, dReservoir, dSump, nReservoir, ksat }) {
+// so value is null and applies is false.function ppDrawdownDays({ subType, dReservoir, dSump, nReservoir, ksat }) {
   const k = _num(ksat);
   const ud = subType === 'Underdrained Enhanced';
   const d = ud ? _num(dSump) : _num(dReservoir);
@@ -345,8 +331,7 @@ function ppDrawdownDays({ subType, dReservoir, dSump, nReservoir, ksat }) {
 
 // PP Rv (template col AQ, structural part). Standard uses the official
 // '3.5 Permeable Pavement'!C67 credit 5·Ap/100; Underdrained Enhanced the DOEE
-// form Ap·(dsump·ηr + Ksat·tf) + 5·Ap/100; other sub-types Sv × multiplier.
-function ppRetentionValue({ subType, sa, dSump = 0, nReservoir, ksat = 0, sv, retMultiplier }) {
+// form Ap·(dsump·ηr + Ksat·tf) + 5·Ap/100; other sub-types Sv × multiplier.function ppRetentionValue({ subType, sa, dSump = 0, nReservoir, ksat = 0, sv, retMultiplier }) {
   if (subType === 'Standard') {
     const Ap = _num(sa);
     const value = 5 * Ap / 100;
@@ -380,8 +365,7 @@ function ppRetentionValue({ subType, sa, dSump = 0, nReservoir, ksat = 0, sv, re
 
 // Bio Sv (template col AC; DOEE Eq 3.5):
 //   SAbot·((d_topsoil + d_media)·ηmedia + (d_choker + d_gravel)·ηgravel) + SAavg·d_pond
-//   SAavg = (SAtop + SAbot)/2. A blank SAbot means SAbot = SAtop.
-function bioSizingSv({ saTop, saBot, dTopsoil = 0, dMedia, nMedia, dChoker = 0, dGravel, nGravel, dPond }) {
+//   SAavg = (SAtop + SAbot)/2. A blank SAbot means SAbot = SAtop.function bioSizingSv({ saTop, saBot, dTopsoil = 0, dMedia, nMedia, dChoker = 0, dGravel, nGravel, dPond }) {
   const top = _num(saTop);
   const bot = saBot == null ? top : _num(saBot);
   const saAvg = (top + bot) / 2;
@@ -407,8 +391,7 @@ function bioSizingSv({ saTop, saBot, dTopsoil = 0, dMedia, nMedia, dChoker = 0, 
 // triangle fits (H²/(2S)); otherwise the next dam truncates it to a
 // trapezoid with area X·(H − S·X/2). Volume = N_cd · w · area.
 // value = null when any input is missing or S ≤ 0 — Invert DS ≥ US has no
-// wedge (template CC returns "").
-function checkDamWedgeSv({ nDams, bottomWidth, checkDamHeight, checkDamSpacing, slope }) {
+// wedge (template CC returns "").function checkDamWedgeSv({ nDams, bottomWidth, checkDamHeight, checkDamSpacing, slope }) {
   const ok = [nDams, bottomWidth, checkDamHeight, checkDamSpacing, slope]
     .every(v => typeof v === 'number' && Number.isFinite(v)) && slope > 0;
   if (!ok) {
@@ -440,8 +423,7 @@ function checkDamWedgeSv({ nDams, bottomWidth, checkDamHeight, checkDamSpacing, 
 // Dry swale Sv (template cols AC, CB, CC, AO).
 //   DOEE (default, Eq 3.23): media/gravel + SAavg·d_pond.
 //   Actual: media/gravel + check-dam wedge (user-approved deviation; the
-//   template adds CC − CB to AO). Incomplete wedge geometry → DOEE value.
-function drySwaleSizingSv({
+//   template adds CC − CB to AO). Incomplete wedge geometry → DOEE value.function drySwaleSizingSv({
   saTop, saBot, dTopsoil = 0, dMedia, nMedia, dChoker = 0, dGravel, nGravel, dPond,
   method = 'DOEE', length, bottomWidth, invUs, invDs, checkDamHeight, checkDamSpacing,
 }) {
@@ -498,8 +480,7 @@ function drySwaleSizingSv({
 //   MIN(sidewalk, curb-cut) − (surface elev + d_pond + 15-yr head)
 // Blank head = 0. Returns null when the surface elevation is blank or no
 // containment elevation is given (the template yields a 9E9 sentinel there).
-// overflowElev only exists on old-schema workbooks; it joins the MIN when set.
-function bioFreeboardFt({ topElev, dPond, head15, overflowElev, sidewalkElev, curbCutElev }) {
+// overflowElev only exists on old-schema workbooks; it joins the MIN when set.function bioFreeboardFt({ topElev, dPond, head15, overflowElev, sidewalkElev, curbCutElev }) {
   if (topElev == null) return null;
   const containments = [overflowElev, sidewalkElev, curbCutElev].filter(e => e != null);
   if (!containments.length) return null;
@@ -511,8 +492,7 @@ function bioFreeboardFt({ topElev, dPond, head15, overflowElev, sidewalkElev, cu
 //   DS: likewise with the DS tops and inv_DS.
 // Blank H_cd → null (BZ returns ""). Blank tops are ignored; an end with no
 // tops or a blank invert is ignored; both ends ignored → null. A blank
-// 15-yr head counts as 0, as in the Excel formula.
-function drySwaleFreeboardFt({
+// 15-yr head counts as 0, as in the Excel formula.function drySwaleFreeboardFt({
   invUs, invDs, checkDamHeight, head15,
   topBankUs, topBankDs, topUs, topDs, curbCutUs, curbCutDs, sidewalkUs, sidewalkDs,
 }) {
@@ -537,13 +517,7 @@ function drySwaleFreeboardFt({
 //       d_sump ≤ d_sump,max → "Drains within 72 hours", else
 //       "Exceeds 72 hours"; Standard → N/A.
 // d_sump is template col Y (gravel below the underdrain). A blank SA_bot
-// means SA_bot = SA_top.
-const BIO_TD_DAYS = 3;
-const BIO_SUMP_NR = 0.4;
-const BIO_MIN_KSAT = 0.1;
-const BIO_DRAINS = 'Drains within 72 hours';
-const BIO_EXCEEDS = 'Exceeds 72 hours';
-function bioInfiltrationCheck({ subType, saTop, saBot, ksat, sv, dSump }) {
+// means SA_bot = SA_top.const BIO_TD_DAYS = 3;const BIO_SUMP_NR = 0.4;const BIO_MIN_KSAT = 0.1;const BIO_DRAINS = 'Drains within 72 hours';const BIO_EXCEEDS = 'Exceeds 72 hours';function bioInfiltrationCheck({ subType, saTop, saBot, ksat, sv, dSump }) {
   const k = _num(ksat);
   const bot = saBot == null ? _num(saTop) : _num(saBot);
   const svInfiltrate = bot * k * BIO_TD_DAYS;
@@ -571,8 +545,7 @@ function bioInfiltrationCheck({ subType, saTop, saBot, ksat, sv, dSump }) {
 const KSAT_SUBTYPES = {
   'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
-};
-function defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable }) {
+};function defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable }) {
   if (!(KSAT_SUBTYPES[bmpType] || []).includes(subType)) return 0;
   const areaByHsg = { A: 0, B: 0, C: 0, D: 0 };
   for (const r of cdaRows || []) {
@@ -583,8 +556,7 @@ function defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable }) {
   const hsg = ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0);
   if (!hsg) return 0;
   return _num(ksatTable?.[hsg]);
-}
-function rvFromSv(sv, retMultiplier) {
+}function rvFromSv(sv, retMultiplier) {
   const value = sv * retMultiplier;
   return {
     value,
@@ -601,20 +573,17 @@ function rvFromSv(sv, retMultiplier) {
 // Official General Retention Compliance Calculator, '2. BMP Data' col P:
 //   P = 1.7/12 × (0·J + 0.25·K + 0.95·SUM(L:M))
 // J/K/L/M = natural / compacted / impervious / BMP cover of the BMP's CDA.
-// Same coefficients as PARAMS_Rv; Area_Summary col E sums them per land use.
-const MAX_CREDIT_LAND_USES = [
+// Same coefficients as PARAMS_Rv; Area_Summary col E sums them per land use.const MAX_CREDIT_LAND_USES = [
   'Natural (Woods)', 'Compacted (Open Space)',
   'Impervious Vehicular', 'Impervious Non-Vehicular', 'BMP',
-];
-const DOEE_MAX_CREDIT_RV = {
+];const DOEE_MAX_CREDIT_RV = {
   'Natural (Woods)': 0, 'Compacted (Open Space)': 0.25,
   'Impervious Vehicular': 0.95, 'Impervious Non-Vehicular': 0.95, 'BMP': 0.95,
 };
 
 // areaByLandUse: { [landUse]: sf } for one CDA (Within LOD, proposed).
 // rvByLandUse: PARAMS_Rv table; a missing / non-numeric entry falls back
-// to the DOEE coefficient. Other land uses add nothing (template SUMIFS).
-function maxBmpCredit(areaByLandUse = {}, rvByLandUse = DOEE_MAX_CREDIT_RV, maxCreditInches = 1.7) {
+// to the DOEE coefficient. Other land uses add nothing (template SUMIFS).function maxBmpCredit(areaByLandUse = {}, rvByLandUse = DOEE_MAX_CREDIT_RV, maxCreditInches = 1.7) {
   const rvOf = (lu) => {
     const v = rvByLandUse?.[lu];
     return typeof v === 'number' && Number.isFinite(v) ? v : DOEE_MAX_CREDIT_RV[lu];
@@ -644,8 +613,7 @@ const TREE_COUNT_KEY = {
   preservedLarge:   'T-2 Large',
   preservedSpecial: 'T-2 Special',
   preservedHeritage:'T-2 Heritage',
-};
-function treeRetentionCredit(counts, treeCredits) {
+};function treeRetentionCredit(counts, treeCredits) {
   const lines = [];
   let value = 0;
   for (const [countKey, creditKey] of Object.entries(TREE_COUNT_KEY)) {
@@ -667,8 +635,7 @@ function treeRetentionCredit(counts, treeCredits) {
   };
 }
 
-// ─── Composite CN + detention ────────────────────────────────────────────────
-function compositeCn(areas, cnByLandUse) {
+// ─── Composite CN + detention ────────────────────────────────────────────────function compositeCn(areas, cnByLandUse) {
   const keys = Object.keys(areas);
   const totalArea = keys.reduce((s, k) => s + (areas[k] || 0), 0);
   if (totalArea === 0) return { value: 0, units: '', steps: [] };
@@ -688,9 +655,7 @@ function compositeCn(areas, cnByLandUse) {
         result: value },
     ],
   };
-}
-const scsRunoffDepth = tr55RunoffDepth;
-const LAND_USE_TO_DETENTION_KEY = {
+}const scsRunoffDepth = tr55RunoffDepth;const LAND_USE_TO_DETENTION_KEY = {
   'Natural (Woods)':          'Natural',
   'Compacted (Open Space)':   'Compacted',
   'Impervious Vehicular':     'Impervious',
@@ -708,7 +673,8 @@ function _sdaAreasFromRows(sdaRows, which) {
   }
   return out;
 }
-function detentionSummary(sdas, p2In, p15In, detentionCn) {
+
+// `ms4` = PROJECT Sewer System: "Tidal MS4" waives the 2-yr check (DOEE AD7).function detentionSummary(sdas, p2In, p15In, detentionCn, ms4 = null) {
   // sdas can either be: (a) list of per-SDA {sdaId, pre, post} objects (pre-aggregated), or
   // (b) list of SDA data rows with landUse + preIn + postIn. We detect by checking for
   //     'pre' / 'post' keys on the first element.
@@ -741,7 +707,7 @@ function detentionSummary(sdas, p2In, p15In, detentionCn) {
     return {
       sdaId: sda.sdaId,
       preCn, postCn,
-      p2PreQ, p2PostQ, p2Required: p2PostQ > p2PreQ,
+      p2PreQ, p2PostQ, p2Required: ms4 !== 'Tidal MS4' && p2PostQ > p2PreQ,
       p15PreQ, p15PostQ, p15Required: p15PostQ > p15PreQ,
     };
   });
@@ -757,8 +723,7 @@ const LAND_USE_TO_SITE_KEY = {
   'Impervious Vehicular':     'impervious',
   'Impervious Non-Vehicular': 'impervious',
   'BMP':                      'bmp',
-};
-function siteAggregateLandCover(sdas) {
+};function siteAggregateLandCover(sdas) {
   const empty = () => ({ natural: 0, compacted: 0, impervious: 0, bmp: 0 });
   const pre = empty();
   const post = empty();
@@ -776,8 +741,7 @@ function siteAggregateLandCover(sdas) {
     impPctPre:  total(pre)  ? pre.impervious  / total(pre)  * 100 : 0,
     impPctPost: total(post) ? post.impervious / total(post) * 100 : 0,
   };
-}
-function siteSwrv(sdas, rainfallIn, params) {
+}function siteSwrv(sdas, rainfallIn, params) {
   const terms = sdas.map(r => ({
     landUse: r.landUse,
     area:    r.postIn || 0,
@@ -803,8 +767,7 @@ function siteSwrv(sdas, rainfallIn, params) {
 // (easier to destructure in .map and makes perRow output self-describing).
 // The scalar siblings eisaDirectTotalVolumeCf and tr55TotalVolumeCf take
 // `[area, landUse, hsg]` tuples. If you call both from one call site, build
-// two row arrays.
-function eisaDirectVolumeTraceCf(rows, P) {
+// two row arrays.function eisaDirectVolumeTraceCf(rows, P) {
   const perRow = rows.map(r => {
     if (!['A', 'B', 'C', 'D'].includes(r.hsg)) {
       throw new Error(`No EISA Direct entry for ('${r.landUse}', '${r.hsg}')`);
@@ -836,29 +799,24 @@ function eisaDirectVolumeTraceCf(rows, P) {
 
 // Shallow-concentrated flow velocity coefficients (TR-55 Fig 3-1).
 // Template dropdown offers only "paved" / "unpaved"; the workbook formula
-// treats anything other than "paved" as unpaved.
-const SHALLOW_FLOW_K = {
+// treats anything other than "paved" as unpaved.const SHALLOW_FLOW_K = {
   paved:   20.3282,
   unpaved: 16.1345,
-};
-function tcSheetFlow({ length, slope, n, P2 }) {
+};function tcSheetFlow({ length, slope, n, P2 }) {
   if (!(length > 0 && slope > 0 && n > 0 && P2 > 0)) return null;
   const Tt_hr = 0.007 * Math.pow(n * length, 0.8)
               / (Math.pow(P2, 0.5) * Math.pow(slope, 0.4));
   return Tt_hr * 60;
-}
-function tcShallowFlow({ length, slope, surface }) {
+}function tcShallowFlow({ length, slope, surface }) {
   if (!(length > 0 && slope > 0)) return null;
   const key = String(surface ?? '').trim().toLowerCase();
   const k = SHALLOW_FLOW_K[key] ?? SHALLOW_FLOW_K.unpaved;
   const V = k * Math.sqrt(slope);
   return length / (V * 60);
-}
-function tcChannelFlow({ length, velocity }) {
+}function tcChannelFlow({ length, velocity }) {
   if (!(length > 0 && velocity > 0)) return null;
   return length / (velocity * 60);
-}
-function timeOfConcentration(segments) {
+}function timeOfConcentration(segments) {
   const perSegment = segments.map(s => {
     if (s.type === 'sheet')   return tcSheetFlow(s);
     if (s.type === 'shallow') return tcShallowFlow(s);
@@ -871,13 +829,11 @@ function timeOfConcentration(segments) {
 }
 
 // Final Tc in minutes: a direct entry overrides the computed sum, and the
-// TR-55 / DOEE 6-minute floor applies to both paths.
-function tcFinalMin(tcDirectMin, segments) {
+// TR-55 / DOEE 6-minute floor applies to both paths.function tcFinalMin(tcDirectMin, segments) {
   if (tcDirectMin != null) return Math.max(tcDirectMin, 6);
   if (!segments || segments.length === 0) return null;
   return timeOfConcentration(segments);
-}
-function tr55VolumeTraceCf(rows, P) {
+}function tr55VolumeTraceCf(rows, P) {
   const perRow = rows.map(r => {
     const cnRow = CN[r.landUse];
     if (!cnRow || cnRow[r.hsg] == null) {
@@ -908,10 +864,7 @@ function tr55VolumeTraceCf(rows, P) {
   };
 }
 
-// ─── TR-55 Graphical Peak Discharge (Appendix F) ────────────────────────────
-const SQFT_PER_ACRE = 43560;
-const SQFT_PER_SQMI = 27878400;
-const DEFAULT_TC_HR = 0.1;
+// ─── TR-55 Graphical Peak Discharge (Appendix F) ────────────────────────────const SQFT_PER_ACRE = 43560;const SQFT_PER_SQMI = 27878400;const DEFAULT_TC_HR = 0.1;
 
 // NRCS TR-55 unit peak discharge (Appendix F log-polynomial).
 // paramsTr55 shape: [[IaP, C0, C1, C2], ...] sorted ascending by IaP.
@@ -923,8 +876,7 @@ const DEFAULT_TC_HR = 0.1;
 // which returns #N/A for Ia/P below 0.10, so its IFERROR sets qu = 0. This
 // engine instead clamps to the 0.10 curve because that is the physically
 // correct TR-55 Exhibit 4-II behavior. The DOEE spreadsheet remains the
-// authoritative compliance source; this is a cross-check.
-function tr55UnitPeakDischarge(tcHr, iaOverP, paramsTr55) {
+// authoritative compliance source; this is a cross-check.function tr55UnitPeakDischarge(tcHr, iaOverP, paramsTr55) {
   if (!(tcHr > 0) || !paramsTr55 || paramsTr55.length < 2) return null;
   const N = paramsTr55.length;
   const iaFirst = paramsTr55[0][0], iaLast = paramsTr55[N - 1][0];
@@ -945,8 +897,7 @@ function tr55UnitPeakDischarge(tcHr, iaOverP, paramsTr55) {
   return Math.pow(10, C0 + C1 * lt + C2 * lt * lt);
 }
 
-// TR-55 Eq 4-1: Qp = qu * Am * Q * Fp; Fp = 1.0.
-function tr55PeakDischargeCfs(qu, areaMi2, runoffIn) {
+// TR-55 Eq 4-1: Qp = qu * Am * Q * Fp; Fp = 1.0.function tr55PeakDischargeCfs(qu, areaMi2, runoffIn) {
   if (qu == null || !(areaMi2 > 0)) return null;
   return qu * areaMi2 * (runoffIn || 0);
 }
@@ -955,8 +906,7 @@ function tr55PeakDischargeCfs(qu, areaMi2, runoffIn) {
 
 // Adj Q = max(0, PostQ − BMP_Sv·12 / DA_SF). BMP storage subtracts from the
 // post-development runoff depth as an equivalent uniform withdrawal. When
-// DA_SF <= 0 the builder's IFERROR falls back to PostQ unchanged.
-function detentionBmpAdjustedQ(qPostIn, bmpSvCf, daSf) {
+// DA_SF <= 0 the builder's IFERROR falls back to PostQ unchanged.function detentionBmpAdjustedQ(qPostIn, bmpSvCf, daSf) {
   if (!(daSf > 0)) return qPostIn;
   const reductionIn = (bmpSvCf || 0) * 12 / daSf;
   return Math.max(0, (qPostIn || 0) - reductionIn);
@@ -965,8 +915,7 @@ function detentionBmpAdjustedQ(qPostIn, bmpSvCf, daSf) {
 // Closed-form inverse of the SCS runoff equation, solving for S given Q and P:
 //   S_adj = 5·(P + 2Q − sqrt(Q·(4Q + 5P)))
 //   CN    = 1000/(S_adj + 10)
-// Returns 0 when Q <= 0 (sufficient storage → no runoff → no CN needed).
-function detentionBmpAdjustedCn(adjQIn, pIn) {
+// Returns 0 when Q <= 0 (sufficient storage → no runoff → no CN needed).function detentionBmpAdjustedCn(adjQIn, pIn) {
   if (!(adjQIn > 0) || !(pIn > 0)) return 0;
   const sAdj = 5 * (pIn + 2 * adjQIn - Math.sqrt(adjQIn * (4 * adjQIn + 5 * pIn)));
   return 1000 / (sAdj + 10);
@@ -976,8 +925,10 @@ function detentionBmpAdjustedCn(adjQIn, pIn) {
 //   2-yr  → Adj CN > 70
 //   15-yr → Adj CN > Pre CN
 //   100-yr → no trigger
-function detentionBmpRequired(adjCn, cnPre, stormLabel) {
-  if (stormLabel === '2-yr')  return adjCn > 70    ? 'Yes' : 'No';
+// A Tidal MS4 site needs no 2-yr detention (official General Retention
+// '3. Detention' AD7: IF(D4="Tidal MS4","No",…)); the 15-yr check (AI7)
+// has no such exemption.function detentionBmpRequired(adjCn, cnPre, stormLabel, ms4 = null) {
+  if (stormLabel === '2-yr')  return ms4 === 'Tidal MS4' ? 'No' : adjCn > 70 ? 'Yes' : 'No';
   if (stormLabel === '15-yr') return adjCn > cnPre ? 'Yes' : 'No';
   return '—';
 }
@@ -1012,16 +963,14 @@ const _TR55_TYPE_II_6MIN_STR = `
 0.943,0.944,0.946,0.947,0.948,0.950,0.951,0.952,0.953,0.955,
 0.956,0.957,0.958,0.959,0.961,0.962,0.963,0.964,0.965,0.967,
 0.968,0.969,0.970,0.971,0.972,0.974,0.975,0.976,0.977,0.978,
-0.979,0.980,0.982,0.983,0.984,0.985,0.986,0.987,0.988,1.000`;
-const SCS_TYPE_II_CURVE = _TR55_TYPE_II_6MIN_STR
+0.979,0.980,0.982,0.983,0.984,0.985,0.986,0.987,0.988,1.000`;const SCS_TYPE_II_CURVE = _TR55_TYPE_II_6MIN_STR
   .replace(/\s+/g, '')
   .split(',')
   .map(Number);
 
 // Scale the dimensionless curve to a total depth; 240 timesteps of
 // { tMin, pInRate (in/hr average over the 6-min step), pCumIn }.
-const HYETO_STEP_MIN = 6;
-function scsType2Hyetograph(totalDepthIn) {
+const HYETO_STEP_MIN = 6;function scsType2Hyetograph(totalDepthIn) {
   if (!(totalDepthIn > 0)) return [];
   const steps = [];
   let prevCum = 0;
@@ -1035,8 +984,7 @@ function scsType2Hyetograph(totalDepthIn) {
   return steps;
 }
 
-// Horton infiltration rate at time t (hours): f(t) = fMin + (fMax - fMin)e^(-k t).
-function hortonInfilRate(fMax, fMin, k, tHours) {
+// Horton infiltration rate at time t (hours): f(t) = fMin + (fMax - fMin)e^(-k t).function hortonInfilRate(fMax, fMin, k, tHours) {
   if (fMax == null || fMin == null || k == null) return null;
   return fMin + (fMax - fMin) * Math.exp(-k * tHours);
 }
@@ -1055,8 +1003,7 @@ function hortonInfilRate(fMax, fMin, k, tHours) {
 // shared volume budget. Each step withdraws up to the step's post-runoff
 // volume from the remaining budget, so storage is fully usable.
 //
-// Educational cross-check only — the DOEE spreadsheet is authoritative.
-function eisaTimestepTrace({ sdas, bmps, params, P = 1.7, lossModel = 'horton' }) {
+// Educational cross-check only — the DOEE spreadsheet is authoritative.function eisaTimestepTrace({ sdas, bmps, params, P = 1.7, lossModel = 'horton' }) {
   const hyeto = scsType2Hyetograph(P);
   const totalBmpSv = (bmps || []).reduce((a, b) => a + (b.rvApplied ?? b.rvCf ?? 0), 0);
 
@@ -1986,7 +1933,6 @@ function parseWorkbook(wb) {
 // src/aggregate.mjs — reusable per-SDA retention aggregator.
 // Pure function; no DOM, no SheetJS. Shared by MEP, Compliance, Executive Summary pages
 // so Rv-applied is computed in exactly one place.
-
 // Sorts by the first run of digits, so SDA-2 precedes SDA-10; non-numeric ids compare as 0.
 const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 
@@ -1995,14 +1941,12 @@ const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swal
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
 // exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
-// returns "" for ηr / η_media / η_gravel / multiplier, so Sv and Rv are 0.
-function bmpDesignFor(bmp, params) {
+// returns "" for ηr / η_media / η_gravel / multiplier, so Sv and Rv are 0.function bmpDesignFor(bmp, params) {
   if (!PARAM_BMP_TYPES.has(bmp.type)) return null;
   return (params.bmpDesign || {})[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
 }
 
-// Warning for a PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
-function bmpParamWarning(bmp, params) {
+// Warning for a PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.function bmpParamWarning(bmp, params) {
   if (!PARAM_BMP_TYPES.has(bmp.type) || bmpDesignFor(bmp, params)) return null;
   return `${bmp.name}: Type/Sub-Type '${bmp.type} / ${bmp.subType ?? ''}' not in PARAMS — no credit`;
 }
@@ -2059,8 +2003,7 @@ function _svForBmp(bmp, params, cdaRows = []) {
 
 // CDA post land cover (CDA_Proposed col E, Within LOD) summed by land use:
 // every CDA row with this id. null when the BMP has no CDA or the CDA has
-// no rows (template BMP col AR = "" → no cap).
-function cdaCoverByLandUse(cdas, cdaId) {
+// no rows (template BMP col AR = "" → no cap).function cdaCoverByLandUse(cdas, cdaId) {
   if (!cdaId) return null;
   const rows = (cdas || []).filter(c => c.cdaId === cdaId);
   if (!rows.length) return null;
@@ -2108,8 +2051,7 @@ function _bmpBase(bmp, cdas, params) {
 //   U = MAX(R − T, 0) (col CG)              X = Downstream BMP (col CD)
 // Only rows whose Train Check (col CH) is ✓ route volume. Self-routed rows
 // and loop members receive nothing. A BMP with no CDA gets R = Q when a ✓
-// row routes to it, else no cap. Names match case-insensitively (Excel).
-const TRAIN = {
+// row routes to it, else no cap. Names match case-insensitively (Excel).const TRAIN = {
   OK:          '✓',
   SELF:        '⚠ Downstream BMP is itself',
   NOT_FOUND:   '⚠ Downstream BMP not found',
@@ -2123,8 +2065,7 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 
 // Template col CH for every row (same order). '' = no Downstream BMP.
 // The template detects loops of 2..4 BMPs (a longer loop is an Excel
-// circular reference); here any loop length is flagged.
-function trainChecks(bmps) {
+// circular reference); here any loop length is flagged.function trainChecks(bmps) {
   const list = bmps || [];
   const firstIdx = new Map();
   const count = new Map();
@@ -2168,8 +2109,7 @@ function trainChecks(bmps) {
 //     maxToBmp (R, null = no cap), remaining (U, null when R is null),
 //     rvApplied (T + trees), warning }
 // Computed upstream-first (memoised DFS over the ✓ edges, which are acyclic
-// because every loop member is flagged).
-function trainOutputs(bmps, cdas, params) {
+// because every loop member is flagged).function trainOutputs(bmps, cdas, params) {
   const list = bmps || [];
   const base = list.map(b => _bmpBase(b, cdas, params));
   const checks = trainChecks(list);
@@ -2209,18 +2149,15 @@ function trainOutputs(bmps, cdas, params) {
 }
 
 // One CDA per structural BMP: structural rows (type set, not a tree type)
-// whose CDA_ID (case-insensitive) is used by another structural row.
-function sharedCdaBmps(bmps) {
+// whose CDA_ID (case-insensitive) is used by another structural row.function sharedCdaBmps(bmps) {
   const structural = (bmps || []).filter(b => b.type && !TRAIN_TREE_TYPES.has(b.type) && b.cdaId);
   const n = new Map();
   for (const b of structural) n.set(_trainKey(b.cdaId), (n.get(_trainKey(b.cdaId)) || 0) + 1);
   return structural.filter(b => n.get(_trainKey(b.cdaId)) > 1);
-}
-const SHARED_CDA_WARNING = '⚠ CDA shared with another BMP';
+}const SHARED_CDA_WARNING = '⚠ CDA shared with another BMP';
 
 // Plain-text warnings for the one-CDA rule and treatment-train problems,
-// one per affected BMP row (template col AV / col CH).
-function bmpWarnings(bmps, _cdas, _params) {
+// one per affected BMP row (template col AV / col CH).function bmpWarnings(bmps, _cdas, _params) {
   const list = bmps || [];
   const shared = new Set(sharedCdaBmps(list));
   const checks = trainChecks(list);
@@ -2236,12 +2173,10 @@ function bmpWarnings(bmps, _cdas, _params) {
 
 // Template cols AO..AS (+ CD..CH) for one BMP row. Pass the full BMP list
 // as `bmps` so treatment-train volume routed into this row is counted;
-// without it the row is treated on its own (no routing).
-function bmpOutputs(bmp, cdas, params, bmps = null) {
+// without it the row is treated on its own (no routing).function bmpOutputs(bmp, cdas, params, bmps = null) {
   const list = bmps && bmps.includes(bmp) ? bmps : [bmp];
   return trainOutputs(list, cdas, params)[list.indexOf(bmp)];
-}
-function rvProvidedPerSda(bmps, cdas, params) {
+}function rvProvidedPerSda(bmps, cdas, params) {
   const out = {};
   const outs = trainOutputs(bmps, cdas, params);
   bmps.forEach((bmp, i) => {
@@ -2250,8 +2185,7 @@ function rvProvidedPerSda(bmps, cdas, params) {
     out[bmp.sdaId] = (out[bmp.sdaId] || 0) + rv;
   });
   return out;
-}
-function rvProvidedPerBmp(bmps, cdas, params) {
+}function rvProvidedPerBmp(bmps, cdas, params) {
   const outs = trainOutputs(bmps, cdas, params);
   return bmps.map((bmp, i) => {
     const o = outs[i];
@@ -2275,8 +2209,7 @@ function rvProvidedPerBmp(bmps, cdas, params) {
 }
 
 // Ksat the template uses for a BMP (PP col I / Bio col AB): the typed value,
-// else the HSG default. Dry Swale / Wet Swale have no Ksat → null.
-function bmpKsat(bmp, cdas, params) {
+// else the HSG default. Dry Swale / Wet Swale have no Ksat → null.function bmpKsat(bmp, cdas, params) {
   const sub = bmp.type === 'Permeable Pavement' ? bmp.pp
     : bmp.type === 'Bioretention' ? bmp.bio : null;
   if (!sub) return null;
@@ -2285,8 +2218,7 @@ function bmpKsat(bmp, cdas, params) {
 
 // EISA 438 credit per BMP — template 'EISA_Direct' / 'EISA_TR55' "Volume
 // Infiltrated in BMPs": SUMPRODUCT((V="Y")*AT + (V<>"Y")*AS).
-// AT (Rv Reservoir) = Y·Z·SA_bot = d_sump · n_gravel · SA_bot, AS = Rv applied.
-function eisaBmpCredits(bmps, cdas, params) {
+// AT (Rv Reservoir) = Y·Z·SA_bot = d_sump · n_gravel · SA_bot, AS = Rv applied.function eisaBmpCredits(bmps, cdas, params) {
   const train = trainOutputs(bmps, cdas, params);
   return bmps.map((bmp, i) => {
     const geo = bmp.bio || bmp.swale || null;
@@ -2304,8 +2236,7 @@ function eisaBmpCredits(bmps, cdas, params) {
 // the timestep budget): one row per BMP with a positive credit, rvCf = the
 // template EISA credit (AT for underdrained rows, AS otherwise), so
 // Σ rvCf = template "Volume Infiltrated in BMPs". Not Rv applied: EISA 438
-// counts infiltration only, so piped underdrain flow earns nothing.
-function eisaBmpStorage(bmps, cdas, params) {
+// counts infiltration only, so piped underdrain flow earns nothing.function eisaBmpStorage(bmps, cdas, params) {
   return eisaBmpCredits(bmps, cdas, params)
     .map((e, i) => ({
       name: e.name, type: e.type, sdaId: bmps[i].sdaId, cdaId: bmps[i].cdaId,
@@ -2317,8 +2248,7 @@ function eisaBmpStorage(bmps, cdas, params) {
 
 // Per-SDA compliance rows: SWRv required = P/12 · Σ(post within-LOD area · Rv)
 // with Rv from PARAMS_Rv, and Rv provided from the SDA's BMPs. Feed the result
-// to swrvComplianceTableRows for the SITE TOTAL row.
-function swrvComplianceRows(sdas, bmps, cdas, params, rainfallIn) {
+// to swrvComplianceTableRows for the SITE TOTAL row.function swrvComplianceRows(sdas, bmps, cdas, params, rainfallIn) {
   const KEY = {
     'Impervious Vehicular': 'impVeh', 'Impervious Non-Vehicular': 'impNonVeh',
     'Compacted (Open Space)': 'comp', 'Natural (Woods)': 'natural', 'BMP': 'bmp',
@@ -2340,30 +2270,147 @@ function swrvComplianceRows(sdas, bmps, cdas, params, rainfallIn) {
 // Build SWRv-compliance table rows (SDA + totals) from compliance rows.
 // Used by both the detailed Compliance page and the compact Executive Summary.
 // `shortStatus = true` returns bare ✓/✗ (compact), false returns ✓ PASS / ✗ FAIL (verbose).
-function swrvComplianceTableRows(rows, shortStatus = false) {
+// `minReq` (doeeMinimumRequirements) adds DOEE's "Minimum Requirements Met"
+// as template DOEE_COMPLIANCE col E does: SWRv retained but minimum
+// requirements "No" → "✗ FAIL — min. req." (compact "✗ min. req.").function swrvComplianceTableRows(rows, shortStatus = false, minReq = null) {
+  const metBy = new Map((minReq?.sdas ?? []).map(s => [s.sdaId, s.met]));
+  const status = (swrvPass, req, met) => {
+    if (req === 0) return shortStatus ? '—' : '—';
+    if (!swrvPass) return shortStatus ? '✗' : '✗ FAIL';
+    if (met === 'No') return shortStatus ? '✗ min. req.' : '✗ FAIL — min. req.';
+    return shortStatus ? '✓' : '✓ PASS';
+  };
   const perRow = rows.map(r => {
     const pct = r.swrvReqCf > 0 ? (r.rvProvidedCf / r.swrvReqCf * 100) : 0;
-    const pass = r.rvProvidedCf >= r.swrvReqCf || r.swrvReqCf === 0;
-    const status = shortStatus
-      ? (pass ? '✓' : '✗')
-      : (pass ? '✓ PASS' : '✗ FAIL');
+    const swrvPass = r.rvProvidedCf >= r.swrvReqCf || r.swrvReqCf === 0;
+    const minReqMet = metBy.get(r.sdaId) ?? null;
+    const pass = swrvPass && minReqMet !== 'No';
     return { sdaId: r.sdaId, swrvReqCf: r.swrvReqCf, rvProvidedCf: r.rvProvidedCf,
-             pct, pass, status };
+             pct, pass, swrvPass, minReqMet,
+             status: minReq ? status(swrvPass, r.swrvReqCf, minReqMet)
+               : shortStatus ? (swrvPass ? '✓' : '✗') : (swrvPass ? '✓ PASS' : '✗ FAIL') };
   });
   const totalReq      = rows.reduce((s, r) => s + r.swrvReqCf, 0);
   const totalProvided = rows.reduce((s, r) => s + r.rvProvidedCf, 0);
-  const sitePass = totalProvided >= totalReq;
+  const siteSwrvPass = totalProvided >= totalReq;
+  const siteMet = minReq ? minReq.siteMet : null;
+  const sitePass = siteSwrvPass && siteMet !== 'No';
   const siteTotal = {
     sdaId: 'SITE TOTAL',
     swrvReqCf: totalReq,
     rvProvidedCf: totalProvided,
     pct: totalReq > 0 ? totalProvided / totalReq * 100 : 0,
     pass: sitePass,
-    status: sitePass ? '✓ PASS' : '✗ FAIL',
+    swrvPass: siteSwrvPass,
+    minReqMet: siteMet,
+    status: !siteSwrvPass ? '✗ FAIL' : siteMet === 'No' ? '✗ FAIL — min. req.' : '✓ PASS',
   };
   return { perRow, siteTotal };
 }
-function areaSummaryRollup(sdaExisting, sdaProposed, cdaExisting, cdaProposed, swrvBySda = {}, rvByLandUse) {
+
+// ─── DOEE MS4 minimum requirements ──────────────────────────────────────────
+// Mirrors template DOEE_BMP_DATA L..R and DOEE_COMPLIANCE G..N, which mirror
+// the official DOEE General Retention Compliance Calculator. MS4 := PROJECT
+// Sewer System "Tidal MS4" or "Non-tidal MS4" ('1. Site Drainage Areas' D4).
+//   '2. BMP Data' (one row per template BMP; DOEE's extra tree-class rows
+//   carry no CDA land cover or Sv, so they add retention only):
+//     O  min vehicular volume = MS4 & SDA In PROW "No" ? N19/12·0.95·N·0.5 : N/A
+//        (N19 = the MLD/PROW depth: PROJECT Retention Target, 0 for MSI)
+//     T  retained on the BMP's own row: tree type → first tree class
+//        (count × credit); else the structural MIN(Rv, R)
+//     V  additional treatment = T < S ? MAX(MIN(R, S) − T, 0) : 0 (no R → 0)
+//     W  = T + V;  Y = O N/A → N/A; O > 0 ? (W ≥ O ? Yes : No) : N/A
+//   '1. Site Drainage Areas' per SDA:
+//     AL vehicular access volume = MS4 ? (In PROW "Yes" ? 0 : P/12·veh·0.95) : 0
+//     AK WQTv = AWDZ ? 1.7/12·Σ(A·Rv) − SWRv : N/A;  AT = Σ V;  AS = Σ Rv applied
+//     AX = MS4 ? (AS ≥ 0.5·SWRv ? Yes : No) : N/A
+//     AY = AL > 0 ? (Σ BMP N ≥ veh AND no BMP Y = No ? Yes : No) : N/A
+//     AZ = MS4 ? (AX = Yes ? No : Yes) : No;  BA = AZ = Yes ? MAX(SWRv/2 − AT − AS, 0) : 0
+//     BB = AWDZ ? (AS + AT ≥ SWRv + WQTv ? Yes : No) : N/A
+//     BC = BB = No ? SWRv + WQTv − AS − AT : N/A
+//     BD = AX ≠ No AND AY ≠ No AND AZ ≠ Yes AND BB ≠ No ? Yes : No
+// The official DOEE calculator remains the authoritative compliance source.
+const DOEE_TREE_ORDER = [
+  ['plantedSmall', 'T-1 Small'], ['plantedLarge', 'T-1 Large'],
+  ['preservedSmall', 'T-2 Small'], ['preservedLarge', 'T-2 Large'],
+  ['preservedSpecial', 'T-2 Special'], ['preservedHeritage', 'T-2 Heritage'],
+];
+const _lc = (v) => (v == null ? '' : String(v).toLowerCase());function doeeMinimumRequirements(project, sdas, bmps, cdas, params) {
+  const p = project || {};
+  const ms4 = p.ms4 === 'Tidal MS4' || p.ms4 === 'Non-tidal MS4';
+  const awdz = _lc(p.awdz) === 'yes';
+  const rain = Number(p.rainfallRetention ?? p.rainfallIn) || 0;
+  const n19 = p.trigger === 'MSI' ? 0 : rain;
+  const list = bmps || [];
+  const train = trainOutputs(list, cdas, params);
+
+  // SDA In PROW? = the first SDA row's value (template DOEE_SDA col B).
+  const inProwBy = new Map();
+  for (const r of sdas || []) if (r.sdaId != null && !inProwBy.has(r.sdaId)) inProwBy.set(r.sdaId, r.inProw ?? '');
+  const vehOf = (rows, idKey, id) => (rows || [])
+    .filter(r => r[idKey] === id && r.landUse === 'Impervious Vehicular')
+    .reduce((n, r) => n + ((r.postIn ?? r.areaIn) || 0), 0);
+
+  const bmpRows = list.map((bmp, i) => {
+    const o = train[i];
+    const sdaInProw = inProwBy.get(bmp.sdaId) ?? '';
+    const vehAreaSf = bmp.cdaId ? vehOf(cdas, 'cdaId', bmp.cdaId) : 0;
+    const minVehVolCf = ms4 && sdaInProw === 'No' ? n19 / 12 * 0.95 * vehAreaSf * 0.5 : 'N/A';
+    let retainedCf;
+    if (TRAIN_TREE_TYPES.has(bmp.type)) {
+      const t = bmp.trees || {};
+      const first = DOEE_TREE_ORDER.find(([k]) => (t[k] || 0) > 0);
+      retainedCf = first ? t[first[0]] * ((params?.treeCredits || {})[first[1]] || 0) : 0;
+    } else {
+      retainedCf = o.rvApplied - o.treeRv;
+    }
+    const S = o.sv || 0;
+    const R = o.maxToBmp;
+    const treatmentCf = R == null ? 0
+      : retainedCf < S ? Math.max(Math.min(R, S) - retainedCf, 0) : 0;
+    const totalCf = retainedCf + treatmentCf;
+    const vehAddressed = minVehVolCf === 'N/A' ? 'N/A'
+      : minVehVolCf > 0 ? (totalCf >= minVehVolCf ? 'Yes' : 'No') : 'N/A';
+    return { name: bmp.name, sdaId: bmp.sdaId, sdaInProw, vehAreaSf, minVehVolCf,
+             retainedCf, treatmentCf, totalCf, vehAddressed };
+  });
+
+  const compliance = swrvComplianceRows(sdas || [], list, cdas, params, rain);
+  const sdaRows = compliance.map(c => {
+    const id = c.sdaId;
+    const inProw = inProwBy.get(id) ?? '';
+    const vehSf = vehOf(sdas, 'sdaId', id);
+    const swrvCf = c.swrvReqCf;
+    const retainedCf = c.rvProvidedCf;
+    const own = bmpRows.filter(b => b.sdaId === id);
+    const treatedCf = own.reduce((n, b) => n + b.treatmentCf, 0);
+    const vehVolCf = ms4 ? (_lc(inProw) === 'yes' ? 0 : rain / 12 * vehSf * 0.95) : 0;
+    let wqtvCf = 'N/A';
+    if (awdz) {
+      const cover = { impVeh: 0, impNonVeh: 0, comp: 0, natural: 0, bmp: 0 };
+      const KEY = { 'Impervious Vehicular': 'impVeh', 'Impervious Non-Vehicular': 'impNonVeh',
+        'Compacted (Open Space)': 'comp', 'Natural (Woods)': 'natural', 'BMP': 'bmp' };
+      for (const r of sdas) if (r.sdaId === id && KEY[r.landUse]) cover[KEY[r.landUse]] += r.postIn || 0;
+      wqtvCf = swrvVolume(cover, 1.7, params?.rv).value - swrvCf;
+    }
+    const halfRetained = ms4 ? (retainedCf >= 0.5 * swrvCf ? 'Yes' : 'No') : 'N/A';
+    const vehAddressed = vehVolCf > 0
+      ? (own.reduce((n, b) => n + b.vehAreaSf, 0) >= vehSf
+         && !own.some(b => b.vehAddressed === 'No') ? 'Yes' : 'No')
+      : 'N/A';
+    const treatmentRequired = ms4 ? (halfRetained === 'Yes' ? 'No' : 'Yes') : 'No';
+    const treat50Cf = treatmentRequired === 'Yes' ? Math.max(swrvCf * 0.5 - treatedCf - retainedCf, 0) : 0;
+    const wqtvMet = awdz ? (retainedCf + treatedCf >= swrvCf + wqtvCf ? 'Yes' : 'No') : 'N/A';
+    const wqtvRemainingCf = wqtvMet === 'No' ? swrvCf + wqtvCf - retainedCf - treatedCf : 'N/A';
+    const met = halfRetained !== 'No' && vehAddressed !== 'No'
+      && treatmentRequired !== 'Yes' && wqtvMet !== 'No' ? 'Yes' : 'No';
+    return { sdaId: id, inProw, vehSf, swrvCf, wqtvCf, vehVolCf, retainedCf, treatedCf,
+             halfRetained, vehAddressed, treatmentRequired, treat50Cf,
+             wqtvMet, wqtvRemainingCf, met };
+  });
+  return { ms4, awdz, bmps: bmpRows, sdas: sdaRows,
+           siteMet: sdaRows.some(s => s.met === 'No') ? 'No' : 'Yes' };
+}function areaSummaryRollup(sdaExisting, sdaProposed, cdaExisting, cdaProposed, swrvBySda = {}, rvByLandUse) {
   const _sumBy = (rows, sdaId, landUse) =>
     rows.filter(r => r.sdaId === sdaId && r.landUse === landUse)
         .reduce((a, r) => a + (r.areaIn || 0), 0);
@@ -2430,8 +2477,7 @@ function areaSummaryRollup(sdaExisting, sdaProposed, cdaExisting, cdaProposed, s
 // ─── TR-55 Graphical Peak Discharge roll-up ────────────────────────────────
 // Mirrors workbook/builders/peak_discharge.py. Computes Qp per drainage area
 // for the 2-yr and 15-yr storms from the raw rows, PARAMS tables, and TC_PATH.
-// `idKey` selects the grouping column: 'sdaId' for SDA rollups, 'cdaId' for CDA.
-function peakDischargeRollup(existingRows, proposedRows, tcPaths, params, idKey = 'sdaId') {
+// `idKey` selects the grouping column: 'sdaId' for SDA rollups, 'cdaId' for CDA.function peakDischargeRollup(existingRows, proposedRows, tcPaths, params, idKey = 'sdaId') {
   const p2In = params?.detention?.p2In;
   const p15In = params?.detention?.p15In;
   if (!(p2In > 0) || !(p15In > 0)) return [];
@@ -2517,7 +2563,7 @@ function peakDischargeRollup(existingRows, proposedRows, tcPaths, params, idKey 
 // the ACTUAL CDA ids present in the data instead of the builder's fixed
 // CDA-1..CDA-10 labels. Everything is computed from raw rows; the derived
 // workbook cells are never read.
-function detentionBmpRollup(cdaExisting, cdaProposed, bmps, params) {
+// `ms4` = PROJECT Sewer System ("Tidal MS4" waives the 2-yr check).function detentionBmpRollup(cdaExisting, cdaProposed, bmps, params, ms4 = null) {
   const det = params.detention || {};
   const storms = [
     { label: '2-yr',   rainIn: det.p2In   },
@@ -2568,7 +2614,7 @@ function detentionBmpRollup(cdaExisting, cdaProposed, bmps, params) {
       const qPostIn = scsRunoffDepth(P, cnPost);
       const adjQIn  = detentionBmpAdjustedQ(qPostIn, bmpSvCf, daSf);
       const adjCn   = detentionBmpAdjustedCn(adjQIn, P);
-      const detRequired = detentionBmpRequired(adjCn, cnPre, s.label);
+      const detRequired = detentionBmpRequired(adjCn, cnPre, s.label, ms4);
       // Preserve a missing rainfall as null so the deck renders '—' rather
       // than a misleading 0.00; P=0 still drives the (zero-runoff) math.
       return { label: s.label, rainIn: s.rainIn ?? null, qPreIn, qPostIn, adjQIn, adjCn, detRequired };
@@ -2593,14 +2639,12 @@ function detentionBmpRollup(cdaExisting, cdaProposed, bmps, params) {
 const esc = (s) => String(s)
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;');
-const fmtN = (n, places = 0) => {
+  .replace(/>/g, '&gt;');const fmtN = (n, places = 0) => {
   if (n == null || Number.isNaN(n)) return '—';
   let rounded = Number(n).toFixed(places);
   if (rounded === '-0' || /^-0\.0+$/.test(rounded)) rounded = rounded.slice(1); // strip "-" from signed zero
   return rounded.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-};
-function renderSheetShell({ title, sub, body, footer, landscape = false }) {
+};function renderSheetShell({ title, sub, body, footer, landscape = false }) {
   const cls = landscape ? 'calc-sheet landscape' : 'calc-sheet';
   return `
     <section class="${cls}">
@@ -2611,21 +2655,18 @@ function renderSheetShell({ title, sub, body, footer, landscape = false }) {
       ${body}
       ${footer ? `<div class="cs-footer">${esc(footer)}</div>` : ''}
     </section>`;
-}
-function renderBlock(title, inner) {
+}function renderBlock(title, inner) {
   return `
     <div class="cs-block">
       <div class="cs-block-title">${esc(title)}</div>
       ${inner}
     </div>`;
-}
-function renderKvTable(rows) {
+}function renderKvTable(rows) {
   const trs = rows.map(([k, v]) =>
     `<tr><td class="cs-k">${esc(k)}</td><td class="cs-v">${esc(v)}</td></tr>`,
   ).join('');
   return `<table class="cs-kv">${trs}</table>`;
-}
-function renderTrace(trace) {
+}function renderTrace(trace) {
   const steps = trace.steps.map(s => {
     const lines = [];
     lines.push(`<div class="cs-formula-line">${esc(s.expr)}</div>`);
@@ -2635,21 +2676,16 @@ function renderTrace(trace) {
     return lines.join('');
   }).join('');
   return `<div class="cs-formula-block">${steps}</div>`;
-}
-function renderResult(label, value, units, pass) {
+}function renderResult(label, value, units, pass) {
   const cls = pass === false ? 'cs-result cs-result-fail' : 'cs-result';
   return `<div class="${cls}">${esc(label)}: <b>${fmtN(value, 0)} ${units}</b></div>`;
-}
-function renderNote(text)  { return `<div class="cs-note">${esc(text)}</div>`; }
-function renderWarn(text)  { return `<div class="cs-warn">${esc(text)}</div>`; }
-function renderDataTable(headers, rows) {
+}function renderNote(text)  { return `<div class="cs-note">${esc(text)}</div>`; }function renderWarn(text)  { return `<div class="cs-warn">${esc(text)}</div>`; }function renderDataTable(headers, rows) {
   const ths = headers.map(h => `<th>${esc(h)}</th>`).join('');
   const trs = rows.map(r =>
     `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`,
   ).join('');
   return `<table class="data"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
-}
-function renderCoverSheet(project, tocLabels) {
+}function renderCoverSheet(project, tocLabels) {
   const kv = renderKvTable([
     ['Project',       project.name || '—'],
     ['Project No.',   project.number || '—'],
@@ -2674,8 +2710,7 @@ function renderCoverSheet(project, tocLabels) {
     body,
     footer: '21 DCMR §599 · DOEE Guidebook Jan 2020 · DDOT GI Standards 2014 · EISA §438',
   });
-}
-function renderSiteDaSheet(project, agg) {
+}function renderSiteDaSheet(project, agg) {
   const headers = ['Land Cover', 'Pre (sf)', 'Post (sf)', 'Δ (sf)'];
   const rows = [
     ['Natural (Woods)',    fmtN(agg.pre.natural),    fmtN(agg.post.natural),    fmtN(agg.post.natural    - agg.pre.natural)],
@@ -2696,8 +2731,7 @@ function renderSiteDaSheet(project, agg) {
     body,
     footer: 'Aggregated across all SDAs. Compliance is calculated per SDA — see Site Compliance roll-up.',
   });
-}
-function renderSiteSwrvSheet(project, trace) {
+}function renderSiteSwrvSheet(project, trace) {
   const body =
     renderBlock('SITE SWRv (post-condition, within LOD)', renderTrace(trace)) +
     renderNote('Informational — 21 DCMR §599 requires SWRv be met per SDA, not site-wide. Per-SDA compliance is on the Site Compliance roll-up page.');
@@ -2723,8 +2757,7 @@ function _chunkPages(rows, title, sub, headers, mapRow, pageTitle, footer) {
     pages.push(renderSheetShell({ title: pageTitle, sub, body, footer }));
   }
   return pages;
-}
-function renderSdaPreSheet(project, sdas) {
+}function renderSdaPreSheet(project, sdas) {
   return _chunkPages(
     sdas,
     'SDA LAND COVER — PRE-DEVELOPMENT',
@@ -2734,8 +2767,7 @@ function renderSdaPreSheet(project, sdas) {
     'SDA — Pre-development',
     '21 DCMR §599 · SWRv is calculated per SDA.',
   );
-}
-function renderSdaPostSheet(project, sdas) {
+}function renderSdaPostSheet(project, sdas) {
   return _chunkPages(
     sdas,
     'SDA LAND COVER — POST-DEVELOPMENT',
@@ -2745,8 +2777,7 @@ function renderSdaPostSheet(project, sdas) {
     'SDA — Post-development',
     '21 DCMR §599 · SWRv is calculated per SDA.',
   );
-}
-function renderCdaPreSheet(project, cdas) {
+}function renderCdaPreSheet(project, cdas) {
   return _chunkPages(
     cdas,
     'CDA — CONTRIBUTING DRAINAGE AREAS — PRE-DEVELOPMENT',
@@ -2756,8 +2787,7 @@ function renderCdaPreSheet(project, cdas) {
     'CDA — Pre-development',
     'Max BMP credit (from Post land cover) = 1.7″ / 12 × (0 × natural + 0.25 × compacted + 0.95 × (impervious + BMP))',
   );
-}
-function renderCdaPostSheet(project, cdas) {
+}function renderCdaPostSheet(project, cdas) {
   return _chunkPages(
     cdas,
     'CDA — CONTRIBUTING DRAINAGE AREAS — POST-DEVELOPMENT',
@@ -3221,8 +3251,7 @@ function _renderNoParams(project, bmp, cdas, params, link = null) {
 }
 
 // `allBmps`: the full BMP list, so treatment-train volume routed between
-// BMPs is counted even when only some pages are rendered.
-function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
+// BMPs is counted even when only some pages are rendered.function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
   const pages = [];
   const outs = trainOutputs(allBmps, cdas, params);
   const shared = new Set(sharedCdaBmps(allBmps));
@@ -3284,8 +3313,7 @@ function _imperviousInLodByProwSda(sdas) {
     out[r.sdaId] = (out[r.sdaId] || 0) + (r.postIn || 0);
   }
   return out;
-}
-function renderMepSheet(project, sdas, bmps, cdas, params) {
+}function renderMepSheet(project, sdas, bmps, cdas, params) {
   const stepsHtml = MEP_STEPS.map(([n, desc]) =>
     `<div class="cs-formula-line"><b>${esc(n)}</b> — ${esc(desc)}</div>`
   ).join('');
@@ -3327,8 +3355,7 @@ function renderMepSheet(project, sdas, bmps, cdas, params) {
     body,
     footer: 'DOEE Guidebook Appendix B · DDOT GI Standards 2014',
   });
-}
-function renderDetentionSheet(project, summary, p2In, p15In) {
+}function renderDetentionSheet(project, summary, p2In, p15In) {
   if (!summary.anyRequired) {
     const body = renderNote(
       `No detention required — Post ≤ Pre for all SDAs at both the 2-yr (${p2In}″) and 15-yr (${p15In}″) storms.`
@@ -3368,8 +3395,30 @@ function renderDetentionSheet(project, summary, p2In, p15In) {
     landscape: true,
   });
 }
-function renderCompliancePage(project, rows) {
-  const { perRow, siteTotal } = swrvComplianceTableRows(rows, false /* verbose */);
+
+// DOEE MS4 minimum requirements (template DOEE_COMPLIANCE G..N; official
+// General Retention '1. Site Drainage Areas' AX..BD) as a table.
+function _minReqBlock(project, minReq) {
+  const cf = (v) => (typeof v === 'number' ? fmtN(v, 0) : v);
+  const headers = ['SDA', '≥50% SWRv Retained?', 'Veh. Access Vol (cf)', 'Veh. Access Addressed?',
+    'Treated (cf)', 'Treatment for 50%?', 'Vol. to Treat 50% (cf)', 'WQTv Met?',
+    'Vol. to Treat WQTv (cf)', 'Min. Req. Met?'];
+  const rows = minReq.sdas.map(s => [
+    s.sdaId, s.halfRetained, cf(s.vehVolCf), s.vehAddressed, cf(s.treatedCf),
+    s.treatmentRequired, cf(s.treat50Cf), s.wqtvMet, cf(s.wqtvRemainingCf), s.met,
+  ]);
+  rows.push(['SITE', '', '', '', '', '', '', '', '', minReq.siteMet]);
+  const sys = project.ms4 || '(not set)';
+  return renderBlock('DOEE MINIMUM REQUIREMENTS (MS4 / AWDZ)', renderDataTable(headers, rows)) +
+    renderNote(`Sewer system: ${sys}; AWDZ: ${project.awdz || '(not set)'}. ` +
+      "DOEE General Retention Compliance Calculator, '1. Site Drainage Areas' AX–BD: in Tidal / " +
+      "Non-tidal MS4, at least 50% of each SDA's SWRv must be retained (otherwise treatment is " +
+      'required and the SDA fails), and outside the PROW the runoff from vehicular access areas ' +
+      'must be retained or treated by BMPs whose CDAs cover that area (per BMP: retained + ' +
+      'additional treatment ≥ 1/2 of 0.95·P·vehicular area). In an AWDZ, retained + treated must ' +
+      'also cover SWRv + WQTv (1.7″). The official DOEE calculator is the authoritative compliance source.');
+}function renderCompliancePage(project, rows, minReq = null) {
+  const { perRow, siteTotal } = swrvComplianceTableRows(rows, false /* verbose */, minReq);
   const dataRows = perRow.map(r => [
     r.sdaId, fmtN(r.swrvReqCf, 0), fmtN(r.rvProvidedCf, 0),
     fmtN(r.pct, 0) + '%', r.status,
@@ -3381,7 +3430,9 @@ function renderCompliancePage(project, rows) {
   const headers = ['SDA', 'SWRv Required (cf)', 'Rv Provided (cf)', '% Met', 'Status'];
   const body =
     renderBlock('SITE COMPLIANCE ROLL-UP', renderDataTable(headers, [...dataRows, totalRow])) +
-    renderNote('Compliance is evaluated per SDA (21 DCMR §599). The site-total row shows aggregate retention but does not alone demonstrate compliance.');
+    renderNote('Compliance is evaluated per SDA (21 DCMR §599). The site-total row shows aggregate retention but does not alone demonstrate compliance.' +
+      (minReq ? ` Status "✗ FAIL — min. req." = SWRv retained but DOEE's Minimum Requirements Met is "No" (below).` : '')) +
+    (minReq ? _minReqBlock(project, minReq) : '');
   return renderSheetShell({
     title: 'Site Compliance Roll-up',
     sub:   project.name || '',
@@ -3400,8 +3451,7 @@ function _eisaTr55TableRows(trace) {
   return trace.perRow.map(r => [
     r.landUse, r.hsg, fmtN(r.area), r.cn, r.depthIn.toFixed(3), fmtN(r.volumeCf, 0),
   ]);
-}
-function renderEisaDirectSheet(project, pre, post) {
+}function renderEisaDirectSheet(project, pre, post) {
   const headers = ['Land Use', 'HSG', 'Area (sf)', 'Depth @ 1.7″ (in)', 'Volume (cf)'];
   const delta = post.value - pre.value;
   const pass  = delta <= 0;
@@ -3419,8 +3469,7 @@ function renderEisaDirectSheet(project, pre, post) {
     body,
     footer: 'EISA §438 TG (EPA, Dec 2009)',
   });
-}
-function renderEisaTr55Sheet(project, pre, post) {
+}function renderEisaTr55Sheet(project, pre, post) {
   const headers = ['Land Use', 'HSG', 'Area (sf)', 'CN', 'Depth @ 1.7″ (in)', 'Volume (cf)'];
   const delta = post.value - pre.value;
   const pass  = delta <= 0;
@@ -3443,8 +3492,7 @@ function renderEisaTr55Sheet(project, pre, post) {
     body,
     footer: 'EISA §438 TG (EPA, Dec 2009) · TR-55 1986',
   });
-}
-function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55, electedMethod, bmpWarnings = []) {
+}function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55, electedMethod, bmpWarnings = [], minReq = null) {
   // Block A — Site DA roll-up.
   const daHeaders = ['Land Cover', 'Pre (sf)', 'Post (sf)', 'Δ (sf)'];
   const daRows = [
@@ -3461,7 +3509,7 @@ function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55,
 
   // Block B — Per-SDA SWRv.
   const swrvHeaders = ['SDA', 'SWRv Required (cf)', 'Rv Provided (cf)', '% Met', 'Status'];
-  const { perRow, siteTotal } = swrvComplianceTableRows(complianceRows, true /* compact */);
+  const { perRow, siteTotal } = swrvComplianceTableRows(complianceRows, true /* compact */, minReq);
   const swrvRows = perRow.map(r => [
     r.sdaId, fmtN(r.swrvReqCf, 0), fmtN(r.rvProvidedCf, 0),
     fmtN(r.pct, 0) + '%', r.status,
@@ -3504,13 +3552,11 @@ function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55,
     body,
     footer: '21 DCMR §599 · EISA §438 · DOEE Guidebook Jan 2020',
   });
-}
-const EISA_BMP_CREDIT_NOTE =
+}const EISA_BMP_CREDIT_NOTE =
   "EISA 438 credits infiltration only (template EISA_DIRECT / EISA_TR55 \"Volume Infiltrated in BMPs\"): a BMP with an underdrain earns only the storage below the underdrain (d_sump × η_gravel × SA_bot, BMP col AT); every other BMP earns its Rv applied (col AS).";
 
 // electedMethod is the value of PROJECT!B11 — a Yes/No field indicating whether
-// EISA §438 applies to this project, NOT a method selector.
-function renderEisaComplianceSheet(project, direct, tr55, bmpStorage, electedMethod) {
+// EISA §438 applies to this project, NOT a method selector.function renderEisaComplianceSheet(project, direct, tr55, bmpStorage, electedMethod) {
   const bmpHeaders = ['BMP', 'Type', 'SDA', 'EISA credit (cf)'];
   const bmpRows = bmpStorage.map(b => [b.name, b.type, b.sdaId, fmtN(b.rvCf, 0)]);
   const bmpTotal = bmpStorage.reduce((s, b) => s + (b.rvCf || 0), 0);
@@ -3551,8 +3597,7 @@ function renderEisaComplianceSheet(project, direct, tr55, bmpStorage, electedMet
 // EISA §438 Direct Determination timestep view. Two portrait pages
 // (summary + hourly roll-up, one row per elapsed hour) because each
 // .calc-sheet is a single printed page with overflow:hidden.
-// renderDataTable HTML-escapes every cell, so pass plain values only.
-function renderEisaTimestepSheet(project, trace) {
+// renderDataTable HTML-escapes every cell, so pass plain values only.function renderEisaTimestepSheet(project, trace) {
   if (!trace || !trace.timeSteps || trace.timeSteps.length === 0) return [];
   const steps = trace.timeSteps;
   const stormIn = steps.reduce((s, t) => s + (t.rainIn || 0), 0);
@@ -3620,8 +3665,7 @@ function renderEisaTimestepSheet(project, trace) {
   });
 
   return [summaryPage, detailPage];
-}
-function renderAreaSummarySheet(project, areaSummary) {
+}function renderAreaSummarySheet(project, areaSummary) {
   if ((!areaSummary.sdaRows || areaSummary.sdaRows.length === 0) &&
       (!areaSummary.cdaRows || areaSummary.cdaRows.length === 0)) {
     return renderSheetShell({
@@ -3676,8 +3720,7 @@ function _asBadge(status) {
   if (status === 'OK')       return '✓ OK';
   if (status === 'MISMATCH') return '⚠ MISMATCH';
   return '—';
-}
-function renderTcPathSheet(project, tcPaths) {
+}function renderTcPathSheet(project, tcPaths) {
   if (!tcPaths || tcPaths.length === 0) return '';
   const headers = ['Path ID', 'Name', 'Method', 'Segments', 'Tc direct (min)', 'Tc total (min)'];
   const rows = tcPaths.map(p => {
@@ -3733,14 +3776,12 @@ function _renderPeakDischarge(project, rows, { title, idHeader, showSdaId, foote
     body,
     footer,
   });
-}
-function renderPeakDischargeSdaSheet(project, rows) {
+}function renderPeakDischargeSdaSheet(project, rows) {
   return _renderPeakDischarge(project, rows, {
     title: 'Peak Discharge — SDA', idHeader: 'SDA_ID', showSdaId: false,
     footer: 'TR-55 Graphical (SCS Type II, NOAA Atlas 14); Qp = qu · Am · Q',
   });
-}
-function renderPeakDischargeCdaSheet(project, rows) {
+}function renderPeakDischargeCdaSheet(project, rows) {
   return _renderPeakDischarge(project, rows, {
     title: 'Peak Discharge — CDA', idHeader: 'CDA_ID', showSdaId: true,
     footer: 'TR-55 Graphical (SCS Type II); SDA_ID joined from CDA rows',
@@ -3748,8 +3789,7 @@ function renderPeakDischargeCdaSheet(project, rows) {
 }
 
 // DOEE_DETENTION_BMP page (2020 CDA-level methodology). Portrait; plain-text
-// triggers only — renderDataTable HTML-escapes every cell, so no badges.
-function renderDoeeDetentionBmpSheet(project, rows) {
+// triggers only — renderDataTable HTML-escapes every cell, so no badges.function renderDoeeDetentionBmpSheet(project, rows) {
   if (!rows || rows.length === 0) return '';
   // The BMP column shows the first BMP assigned to the CDA (mirroring the
   // official sheet's first MATCH), while BMP Sv (CF) sums every BMP on that CDA.
@@ -3771,7 +3811,7 @@ function renderDoeeDetentionBmpSheet(project, rows) {
     title: 'Detention Summary — 2020 CDA (BMP-Adjusted)',
     sub:   `${project.name || ''} · ${project.number || ''}`,
     body,
-    footer: '2-yr trigger when Adj CN > 70; 15-yr trigger when Adj CN > Pre CN; 100-yr no trigger',
+    footer: "2-yr trigger when Adj CN > 70 (none for a Tidal MS4 site, DOEE '3. Detention' AD7); 15-yr trigger when Adj CN > Pre CN; 100-yr no trigger",
   });
 }
 
@@ -3779,10 +3819,6 @@ function renderDoeeDetentionBmpSheet(project, rows) {
 // ─ src/ui.mjs ─
 
 // src/ui.mjs — browser-only wiring. SheetJS is loaded as a classic script → window.XLSX.
-
-
-
-
 const main = document.getElementById('main');
 const sidebar = document.getElementById('sidebar');
 const printArea = document.getElementById('printArea');
@@ -3832,14 +3868,16 @@ function buildDeck(parsed) {
   const tr55WithNet   = { ...tr55,   netCf: tr55.deltaCf   - bmpTotalCf,
                           pass: (tr55.deltaCf   - bmpTotalCf) <= 0 };
   const detention = detentionSummary(
-    sdas, params.detention.p2In, params.detention.p15In, params.detentionCn,
+    sdas, params.detention.p2In, params.detention.p15In, params.detentionCn, project.ms4,
   );
   const detentionBmp = detentionBmpRollup(
-    parsed.cdaExisting, parsed.cdaProposed, bmps, params,
+    parsed.cdaExisting, parsed.cdaProposed, bmps, params, project.ms4,
   );
 
   // Per-SDA SWRv required (PARAMS_Rv) vs Rv provided.
   const complianceRows = swrvComplianceRows(sdas, bmps, cdas, params, project.rainfallIn);
+  // DOEE MS4 / AWDZ minimum requirements (template DOEE_COMPLIANCE G..N).
+  const minReq = doeeMinimumRequirements(project, sdas, bmps, cdas, params);
 
   // Assemble deck in TOC order.
   const sdaPrePages  = renderSdaPreSheet(project, sdas);
@@ -3872,7 +3910,7 @@ function buildDeck(parsed) {
 
   push('Executive Summary', renderExecutiveSummarySheet(
     project, agg, complianceRows, directWithNet, tr55WithNet, project.eisa,
-    bmpWarnings(bmps, cdas, params),
+    bmpWarnings(bmps, cdas, params), minReq,
   ));
   push('Site DA — Land Cover', renderSiteDaSheet(project, agg));
   push('Site SWRv Required',    renderSiteSwrvSheet(project, swrvTrace));
@@ -3917,7 +3955,7 @@ function buildDeck(parsed) {
   // Site Compliance (portrait) before Detention (landscape) so the deck
   // ends on the landscape sheet — Chromium inserts a blank "transition"
   // page when portrait follows landscape in print output.
-  push('Site Compliance',   renderCompliancePage(project, complianceRows));
+  push('Site Compliance',   renderCompliancePage(project, complianceRows, minReq));
   push('Detention Summary', renderDetentionSheet(project, detention, params.detention.p2In, params.detention.p15In));
 
   const tocLabels = deck.map(p => p.label);

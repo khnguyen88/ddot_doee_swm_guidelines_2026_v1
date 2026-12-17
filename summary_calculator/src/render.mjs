@@ -804,8 +804,31 @@ export function renderDetentionSheet(project, summary, p2In, p15In) {
   });
 }
 
-export function renderCompliancePage(project, rows) {
-  const { perRow, siteTotal } = swrvComplianceTableRows(rows, false /* verbose */);
+// DOEE MS4 minimum requirements (template DOEE_COMPLIANCE G..N; official
+// General Retention '1. Site Drainage Areas' AX..BD) as a table.
+function _minReqBlock(project, minReq) {
+  const cf = (v) => (typeof v === 'number' ? fmtN(v, 0) : v);
+  const headers = ['SDA', '≥50% SWRv Retained?', 'Veh. Access Vol (cf)', 'Veh. Access Addressed?',
+    'Treated (cf)', 'Treatment for 50%?', 'Vol. to Treat 50% (cf)', 'WQTv Met?',
+    'Vol. to Treat WQTv (cf)', 'Min. Req. Met?'];
+  const rows = minReq.sdas.map(s => [
+    s.sdaId, s.halfRetained, cf(s.vehVolCf), s.vehAddressed, cf(s.treatedCf),
+    s.treatmentRequired, cf(s.treat50Cf), s.wqtvMet, cf(s.wqtvRemainingCf), s.met,
+  ]);
+  rows.push(['SITE', '', '', '', '', '', '', '', '', minReq.siteMet]);
+  const sys = project.ms4 || '(not set)';
+  return renderBlock('DOEE MINIMUM REQUIREMENTS (MS4 / AWDZ)', renderDataTable(headers, rows)) +
+    renderNote(`Sewer system: ${sys}; AWDZ: ${project.awdz || '(not set)'}. ` +
+      "DOEE General Retention Compliance Calculator, '1. Site Drainage Areas' AX–BD: in Tidal / " +
+      "Non-tidal MS4, at least 50% of each SDA's SWRv must be retained (otherwise treatment is " +
+      'required and the SDA fails), and outside the PROW the runoff from vehicular access areas ' +
+      'must be retained or treated by BMPs whose CDAs cover that area (per BMP: retained + ' +
+      'additional treatment ≥ 1/2 of 0.95·P·vehicular area). In an AWDZ, retained + treated must ' +
+      'also cover SWRv + WQTv (1.7″). The official DOEE calculator is the authoritative compliance source.');
+}
+
+export function renderCompliancePage(project, rows, minReq = null) {
+  const { perRow, siteTotal } = swrvComplianceTableRows(rows, false /* verbose */, minReq);
   const dataRows = perRow.map(r => [
     r.sdaId, fmtN(r.swrvReqCf, 0), fmtN(r.rvProvidedCf, 0),
     fmtN(r.pct, 0) + '%', r.status,
@@ -817,7 +840,9 @@ export function renderCompliancePage(project, rows) {
   const headers = ['SDA', 'SWRv Required (cf)', 'Rv Provided (cf)', '% Met', 'Status'];
   const body =
     renderBlock('SITE COMPLIANCE ROLL-UP', renderDataTable(headers, [...dataRows, totalRow])) +
-    renderNote('Compliance is evaluated per SDA (21 DCMR §599). The site-total row shows aggregate retention but does not alone demonstrate compliance.');
+    renderNote('Compliance is evaluated per SDA (21 DCMR §599). The site-total row shows aggregate retention but does not alone demonstrate compliance.' +
+      (minReq ? ` Status "✗ FAIL — min. req." = SWRv retained but DOEE's Minimum Requirements Met is "No" (below).` : '')) +
+    (minReq ? _minReqBlock(project, minReq) : '');
   return renderSheetShell({
     title: 'Site Compliance Roll-up',
     sub:   project.name || '',
@@ -883,7 +908,7 @@ export function renderEisaTr55Sheet(project, pre, post) {
   });
 }
 
-export function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55, electedMethod, bmpWarnings = []) {
+export function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55, electedMethod, bmpWarnings = [], minReq = null) {
   // Block A — Site DA roll-up.
   const daHeaders = ['Land Cover', 'Pre (sf)', 'Post (sf)', 'Δ (sf)'];
   const daRows = [
@@ -900,7 +925,7 @@ export function renderExecutiveSummarySheet(project, agg, complianceRows, direct
 
   // Block B — Per-SDA SWRv.
   const swrvHeaders = ['SDA', 'SWRv Required (cf)', 'Rv Provided (cf)', '% Met', 'Status'];
-  const { perRow, siteTotal } = swrvComplianceTableRows(complianceRows, true /* compact */);
+  const { perRow, siteTotal } = swrvComplianceTableRows(complianceRows, true /* compact */, minReq);
   const swrvRows = perRow.map(r => [
     r.sdaId, fmtN(r.swrvReqCf, 0), fmtN(r.rvProvidedCf, 0),
     fmtN(r.pct, 0) + '%', r.status,
@@ -1215,6 +1240,6 @@ export function renderDoeeDetentionBmpSheet(project, rows) {
     title: 'Detention Summary — 2020 CDA (BMP-Adjusted)',
     sub:   `${project.name || ''} · ${project.number || ''}`,
     body,
-    footer: '2-yr trigger when Adj CN > 70; 15-yr trigger when Adj CN > Pre CN; 100-yr no trigger',
+    footer: "2-yr trigger when Adj CN > 70 (none for a Tidal MS4 site, DOEE '3. Detention' AD7); 15-yr trigger when Adj CN > Pre CN; 100-yr no trigger",
   });
 }

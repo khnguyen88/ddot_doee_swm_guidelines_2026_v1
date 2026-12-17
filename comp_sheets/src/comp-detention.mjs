@@ -28,6 +28,9 @@ export function buildDetention(ctx, bmp) {
   add(cdL({ key: 'daDet', cell: 'in', label: 'CDA area, proposed', symbol: 'DA', value: row.daSf, units: 'sf' }));
   add(cdL({ key: 'svCda', cell: 'in', label: 'BMP storage in the CDA', symbol: 'Sv_CDA', value: row.bmpSvCf, units: 'cf',
     note: `Σ Sv (BMP col AO) of ${onCda.join(', ')}` }));
+  const ms4 = ctx.project?.ms4 ?? null;
+  add(cdL({ key: 'ms4', cell: 'in', label: 'Sewer system (DOEE)', symbol: '', value: ms4, units: '',
+    note: "PROJECT Sewer System; Tidal MS4 waives the 2-yr check (official General Retention '3. Detention' AD7)" }));
   const sPre = cdS(row.cnPre);
   const sPost = cdS(row.cnPost);
   add(cdL({ key: 'sPre', cell: 'cs', label: 'Potential retention, existing', symbol: 'S_pre',
@@ -52,8 +55,10 @@ export function buildDetention(ctx, bmp) {
       equation: 'AdjCN = 1000 / (5·(P + 2·AdjQ − √(AdjQ·(4·AdjQ + 5·P))) + 10); 0 when AdjQ ≤ 0',
       substituted: s.adjQIn > 0 ? `P = ${cdN(P, 2)}, AdjQ = ${cdN(s.adjQIn)}` : 'AdjQ ≤ 0', value: s.adjCn, units: '' }));
     add(cdL({ key: `det${n}`, cell: 'cs', label: `${label} detention required`, symbol: '',
-      equation: n === '2' ? 'Yes if AdjCN > 70' : 'Yes if AdjCN > CN_pre',
-      substituted: n === '2' ? `${cdN(s.adjCn)} > 70` : `${cdN(s.adjCn)} > ${cdN(row.cnPre)}`,
+      equation: n === '2' ? 'Yes if AdjCN > 70; No for a Tidal MS4 site' : 'Yes if AdjCN > CN_pre',
+      substituted: n === '2'
+        ? (ms4 === 'Tidal MS4' ? 'Tidal MS4: 2-yr detention waived' : `${cdN(s.adjCn)} > 70`)
+        : `${cdN(s.adjCn)} > ${cdN(row.cnPre)}`,
       value: s.detRequired, units: '',
       note: s.detRequired === 'Yes' ? 'BMP storage alone does not meet this storm: detention design required' : 'BMP storage meets this storm' }));
   }

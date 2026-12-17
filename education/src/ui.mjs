@@ -8,7 +8,7 @@ import {
 } from './calc.mjs';
 import {
   eisaBmpStorage, areaSummaryRollup,
-  peakDischargeRollup, detentionBmpRollup, swrvComplianceRows,
+  peakDischargeRollup, detentionBmpRollup, swrvComplianceRows, doeeMinimumRequirements,
 } from './aggregate.mjs';
 import { tr16LookupQ } from './tr16-exhibit.mjs';
 import {
@@ -23,7 +23,7 @@ import {
   renderTcPathEduPage,
   renderPeakDischargeSdaEduPage, renderPeakDischargeCdaEduPage,
   renderDoeeDetentionBmpEduPage,
-  renderDetentionEduPage, renderSiteComplianceEduPage,
+  renderDetentionEduPage, renderSiteComplianceEduPage, renderDoeeMinimumRequirementsEduPage,
   renderTr16AppendixPages, renderGlossaryPage,
 } from './render-edu.mjs';
 
@@ -181,7 +181,7 @@ function buildAndRender() {
 
   // Core aggregates (reused across pages).
   const agg = siteAggregateLandCover(sdas);
-  const detention = detentionSummary(sdas, params.detention.p2In, params.detention.p15In, params.detentionCn);
+  const detention = detentionSummary(sdas, params.detention.p2In, params.detention.p15In, params.detentionCn, project.ms4);
 
   // Area_Summary rollup (used by the Area Summary pedagogy page).
   const areaSummary = areaSummaryRollup(
@@ -208,11 +208,13 @@ function buildAndRender() {
 
   // DOEE 2020 detention-BMP rollup (per-CDA adjusted-CN methodology).
   const detentionBmp = detentionBmpRollup(
-    cdaExisting || [], cdaProposed || [], bmps, params,
+    cdaExisting || [], cdaProposed || [], bmps, params, project.ms4,
   );
 
   // Per-SDA SWRv required (PARAMS_Rv) vs Rv provided.
   const complianceRows = swrvComplianceRows(sdas, bmps, cdas, params, project.rainfallIn);
+  // DOEE MS4 / AWDZ minimum requirements (template DOEE_COMPLIANCE G..N).
+  const minReq = doeeMinimumRequirements(project, sdas, bmps, cdas, params);
 
   // EISA all 3 methods (pre/post). Aggregate by (land use, HSG) first so the
   // per-row tables on each EISA page stay compact (~5 rows instead of ~28).
@@ -318,7 +320,8 @@ function buildAndRender() {
   push('Peak Discharge — SDA',           renderPeakDischargeSdaEduPage(project, peakSda));
   push('Peak Discharge — CDA',           renderPeakDischargeCdaEduPage(project, peakCda));
   push('Detention Summary — 2020 CDA',   renderDoeeDetentionBmpEduPage(project, detentionBmp));
-  push('Site Compliance',                renderSiteComplianceEduPage(project, complianceRows));
+  push('Site Compliance',                renderSiteComplianceEduPage(project, complianceRows, minReq));
+  push('DOEE Minimum Requirements',      renderDoeeMinimumRequirementsEduPage(project, minReq));
   push('Detention 2-yr/15-yr',           renderDetentionEduPage(project, detention, params.detention.p2In, params.detention.p15In));
   renderTr16AppendixPages().forEach((html, i) => push(`Appendix A — TR-16 (${i+1})`, html));
   push('Appendix B — Glossary',          renderGlossaryPage());

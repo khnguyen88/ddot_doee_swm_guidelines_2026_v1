@@ -133,13 +133,23 @@ def test_detention_verdicts_need_numeric_inputs(kind):
     check ISNUMBER first and show "—", never "Yes"."""
     wb = cs.build_blank(kind)
     assert _formula(wb, "cs_det2") == (
-        '=IFERROR(IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—"),"—")')
+        '=IFERROR(IF(in_ms4="Tidal MS4","No",'
+        'IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—")),"—")')
     assert _formula(wb, "cs_det15") == (
         '=IFERROR(IF(AND(ISNUMBER(cs_cn15Adj),ISNUMBER(in_cnPre)),'
         'IF(cs_cn15Adj>in_cnPre,"Yes","No"),"—"),"—")')
     # No other formula compares a possibly-text cell with ">" unguarded.
     for key in ("cs_q2Adj", "cs_cn2Adj", "cs_q15Adj", "cs_cn15Adj"):
         assert "ISNUMBER" in _formula(wb, key), key
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_detention_2yr_waived_for_tidal_ms4(kind):
+    """Official General Retention '3. Detention' AD7: a Tidal MS4 site needs
+    no 2-yr detention; the sewer system is an input of the detention block."""
+    wb = cs.build_blank(kind)
+    assert "in_ms4" in _names(wb)
+    assert "MS4" not in _formula(wb, "cs_det15")
 
 
 def test_swale_has_the_official_ponding_range_warning():

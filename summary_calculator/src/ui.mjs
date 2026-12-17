@@ -5,7 +5,7 @@ import {
   siteAggregateLandCover, siteSwrv, detentionSummary,
   eisaDirectVolumeTraceCf, tr55VolumeTraceCf, tcFinalMin, eisaTimestepTrace,
 } from './calc.mjs';
-import { eisaBmpStorage, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, swrvComplianceRows, bmpWarnings } from './aggregate.mjs';
+import { eisaBmpStorage, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, swrvComplianceRows, bmpWarnings, doeeMinimumRequirements } from './aggregate.mjs';
 import {
   renderCoverSheet, renderSiteDaSheet, renderSiteSwrvSheet,
   renderSdaPreSheet, renderSdaPostSheet, renderCdaPreSheet, renderCdaPostSheet,
@@ -67,14 +67,16 @@ function buildDeck(parsed) {
   const tr55WithNet   = { ...tr55,   netCf: tr55.deltaCf   - bmpTotalCf,
                           pass: (tr55.deltaCf   - bmpTotalCf) <= 0 };
   const detention = detentionSummary(
-    sdas, params.detention.p2In, params.detention.p15In, params.detentionCn,
+    sdas, params.detention.p2In, params.detention.p15In, params.detentionCn, project.ms4,
   );
   const detentionBmp = detentionBmpRollup(
-    parsed.cdaExisting, parsed.cdaProposed, bmps, params,
+    parsed.cdaExisting, parsed.cdaProposed, bmps, params, project.ms4,
   );
 
   // Per-SDA SWRv required (PARAMS_Rv) vs Rv provided.
   const complianceRows = swrvComplianceRows(sdas, bmps, cdas, params, project.rainfallIn);
+  // DOEE MS4 / AWDZ minimum requirements (template DOEE_COMPLIANCE G..N).
+  const minReq = doeeMinimumRequirements(project, sdas, bmps, cdas, params);
 
   // Assemble deck in TOC order.
   const sdaPrePages  = renderSdaPreSheet(project, sdas);
@@ -107,7 +109,7 @@ function buildDeck(parsed) {
 
   push('Executive Summary', renderExecutiveSummarySheet(
     project, agg, complianceRows, directWithNet, tr55WithNet, project.eisa,
-    bmpWarnings(bmps, cdas, params),
+    bmpWarnings(bmps, cdas, params), minReq,
   ));
   push('Site DA — Land Cover', renderSiteDaSheet(project, agg));
   push('Site SWRv Required',    renderSiteSwrvSheet(project, swrvTrace));
@@ -152,7 +154,7 @@ function buildDeck(parsed) {
   // Site Compliance (portrait) before Detention (landscape) so the deck
   // ends on the landscape sheet — Chromium inserts a blank "transition"
   // page when portrait follows landscape in print output.
-  push('Site Compliance',   renderCompliancePage(project, complianceRows));
+  push('Site Compliance',   renderCompliancePage(project, complianceRows, minReq));
   push('Detention Summary', renderDetentionSheet(project, detention, params.detention.p2In, params.detention.p15In));
 
   const tocLabels = deck.map(p => p.label);

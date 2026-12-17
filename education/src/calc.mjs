@@ -552,7 +552,8 @@ function _sdaAreasFromRows(sdaRows, which) {
   return out;
 }
 
-export function detentionSummary(sdas, p2In, p15In, detentionCn) {
+// `ms4` = PROJECT Sewer System: "Tidal MS4" waives the 2-yr check (DOEE AD7).
+export function detentionSummary(sdas, p2In, p15In, detentionCn, ms4 = null) {
   // sdas can either be: (a) list of per-SDA {sdaId, pre, post} objects (pre-aggregated), or
   // (b) list of SDA data rows with landUse + preIn + postIn. We detect by checking for
   //     'pre' / 'post' keys on the first element.
@@ -585,7 +586,7 @@ export function detentionSummary(sdas, p2In, p15In, detentionCn) {
     return {
       sdaId: sda.sdaId,
       preCn, postCn,
-      p2PreQ, p2PostQ, p2Required: p2PostQ > p2PreQ,
+      p2PreQ, p2PostQ, p2Required: ms4 !== 'Tidal MS4' && p2PostQ > p2PreQ,
       p15PreQ, p15PostQ, p15Required: p15PostQ > p15PreQ,
     };
   });
@@ -829,8 +830,11 @@ export function detentionBmpAdjustedCn(adjQIn, pIn) {
 //   2-yr  → Adj CN > 70
 //   15-yr → Adj CN > Pre CN
 //   100-yr → no trigger
-export function detentionBmpRequired(adjCn, cnPre, stormLabel) {
-  if (stormLabel === '2-yr')  return adjCn > 70    ? 'Yes' : 'No';
+// A Tidal MS4 site needs no 2-yr detention (official General Retention
+// '3. Detention' AD7: IF(D4="Tidal MS4","No",…)); the 15-yr check (AI7)
+// has no such exemption.
+export function detentionBmpRequired(adjCn, cnPre, stormLabel, ms4 = null) {
+  if (stormLabel === '2-yr')  return ms4 === 'Tidal MS4' ? 'No' : adjCn > 70 ? 'Yes' : 'No';
   if (stormLabel === '15-yr') return adjCn > cnPre ? 'Yes' : 'No';
   return '—';
 }
