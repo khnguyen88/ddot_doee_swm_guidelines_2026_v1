@@ -206,7 +206,7 @@ export function buildRetention(ctx, bmp, i, kind) {
   }
   const capApplies = o.maxToBmp == null ? 'N' : 'Y';
   add(crL({ key: 'capApplies', cell: 'in', label: 'Cap applies', symbol: 'cap', value: capApplies, units: 'Y/N',
-    note: capApplies === 'Y' ? 'BMP has a CDA or receives routed volume' : 'No CDA and nothing routed in: no cap (template col AR blank)' }));
+    note: capApplies === 'Y' ? 'BMP has a CDA or receives routed volume' : 'No CDA and nothing routed in: R = 0, no structural credit (template col AR blank)' }));
   const P = o.hasCap ? o.maxCredit : 0;
   add(crL({ key: 'P', cell: 'cs', label: 'Max BMP credit from own CDA', symbol: 'P',
     equation: 'P = 1.7 / 12 × (Rv_N·A_N + Rv_C·A_C + Rv_IV·A_IV + Rv_INV·A_INV + Rv_BMP·A_BMP)',
@@ -222,10 +222,10 @@ export function buildRetention(ctx, bmp, i, kind) {
     equation: 'R = P + Q', substituted: `${crN(P, 2)} + ${crN(o.upstreamIn, 2)}`,
     value: o.maxToBmp, units: 'cf', note: 'Template col CF' }));
   add(crL({ key: 'rvApplied', cell: 'cs', label: 'Retention credit applied', symbol: 'Rv_applied',
-    equation: capApplies === 'Y' ? 'Rv_applied = MIN(Rv, R) + Rv_trees' : 'Rv_applied = Rv + Rv_trees',
+    equation: capApplies === 'Y' ? 'Rv_applied = MIN(Rv, R) + Rv_trees' : 'Rv_applied = 0 + Rv_trees (no CDA: R = 0)',
     substituted: capApplies === 'Y'
       ? `MIN(${crN(o.structuralRv, 2)}, ${crN(o.maxToBmp, 2)}) + ${crN(o.treeRv, 2)}`
-      : `${crN(o.structuralRv, 2)} + ${crN(o.treeRv, 2)}`,
+      : `0 + ${crN(o.treeRv, 2)}`,
     value: o.rvApplied, units: 'cf', note: 'Template col AS' }));
   add(crL({ key: 'remaining', cell: 'cs', label: 'Volume passed downstream', symbol: 'U',
     equation: 'U = MAX(R − Rv, 0)',

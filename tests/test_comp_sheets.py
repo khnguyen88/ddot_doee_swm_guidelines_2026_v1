@@ -117,8 +117,12 @@ def test_template_details_reproduced():
     assert 'IF(in_saBot="",in_saTop,in_saBot)' in f(bio, "cs_rvReservoir")
     assert cs.SUBTYPES["pp"] == "Standard,Enhanced,Underdrained Enhanced"
     pp = cs.build_blank("pp")
-    assert f(bio, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
-    assert f(pp, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
+    assert f(bio, "cs_av").startswith(
+        '=IFERROR(IF(in_capApplies="N","⚠ No CDA: no retention credit",'
+        'IF(in_subType="","Select Sub-type",')
+    assert f(pp, "cs_av").startswith(
+        '=IFERROR(IF(in_capApplies="N","⚠ No CDA: no retention credit",'
+        'IF(in_subType="","Select Sub-type",')
     assert "N/A" in f(bio, "ck_av")
 
 
@@ -174,3 +178,14 @@ def test_pp_standard_follows_the_official_sheet():
     assert _formula(pp, "cs_td").startswith('=IFERROR(IF(OR(in_ksat=0,in_subType="Standard"),"",')
     assert 'IF(AND(ISNUMBER(cs_td),cs_td>in_maxTd),"✗ Drawdown > 2 d"' in _formula(pp, "cs_av")
     assert 'IF(in_dp<in_minGravel,"✗ d_gravel < 1 ft"' in _formula(pp, "cs_av")
+
+
+def test_no_cda_bmp_earns_no_structural_credit():
+    """Template BMP col AS: CF = "" (no CDA, nothing routed in) → trees only;
+    the Sizing Check (col AV) reports it before any other rule."""
+    for kind in KINDS:
+        wb = cs.build_blank(kind)
+        assert _formula(wb, "cs_rvApplied") == (
+            '=IFERROR(IF(in_capApplies="N",0,MIN(cs_rvStruct,cs_R))+in_treeRv,"—")'), kind
+        assert _formula(wb, "cs_av").startswith(
+            '=IFERROR(IF(in_capApplies="N","⚠ No CDA: no retention credit",'), kind

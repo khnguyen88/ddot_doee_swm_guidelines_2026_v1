@@ -76,11 +76,14 @@ test('CDA-less BMP receiving upstream volume: R = upstream only', () => {
   approx(out[1].rvApplied, P(1200) - 100);
 });
 
-test('CDA-less BMP with nothing routed in: no cap (as before)', () => {
+test('CDA-less BMP with nothing routed in: DOEE R = 0 → no structural credit', () => {
   const out = trainOutputs([ws('B', null, 1000)], [], params);
   assert.equal(out[0].maxToBmp, null);
   assert.equal(out[0].remaining, null);
-  approx(out[0].rvApplied, 1000);
+  approx(out[0].rvApplied, 0);
+  // Trees keep their credit (DOEE tree rows are uncapped).
+  const t = { ...ws('B', null, 1000), trees: { plantedLarge: 2 } };
+  approx(trainOutputs([t], [], { ...params, treeCredits: { 'T-1 Large': 10 } })[0].rvApplied, 20);
 });
 
 test('trees stay outside the cap and do not consume R', () => {

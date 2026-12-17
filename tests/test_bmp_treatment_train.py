@@ -72,7 +72,7 @@ def test_max_volume_to_bmp_is_p_plus_q(wb):
     f = _ns(_f(wb, CF))
     assert "AR6+CE6" in f
     # No CDA (AR blank): R = upstream only when a valid upstream BMP routes
-    # here, otherwise no cap ("").
+    # here, otherwise "" (DOEE R = 0: AS gives no structural credit).
     assert 'IF(AR6="",IF(COUNTIFS($CD$6:$CD$55,A6,$CH$6:$CH$55,"✓")>0,CE6,"")' in f
 
 
@@ -84,7 +84,8 @@ def test_volume_remaining_is_official_u(wb):
 
 def test_rv_applied_caps_at_r_not_ar(wb):
     f = _ns(_f(wb, 45))
-    assert 'IF(CF6="",AQ6,MIN(AQ6-N(AN6),CF6)+N(AN6))' in f
+    # CF = "" (no CDA, nothing routed in): DOEE R = 0, so trees only.
+    assert 'IF(CF6="",N(AN6),MIN(AQ6-N(AN6),CF6)+N(AN6))' in f
     assert "AR6" not in f
 
 

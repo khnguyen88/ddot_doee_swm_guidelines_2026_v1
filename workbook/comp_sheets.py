@@ -176,8 +176,8 @@ TRAIN = [
     I("qUpstream", "Volume routed in from upstream  Q", "cf", 0, "Σ U of the upstream BMPs"),
     I("upstreamBmps", "Upstream BMPs", "", "—"),
     C("R", "Max volume to this BMP  R = P + Q", 'IF(in_capApplies="N","",cs_P+in_qUpstream)', "cf"),
-    C("rvApplied", "Retention credit applied", 'IF(in_capApplies="N",cs_rvStruct,MIN(cs_rvStruct,cs_R))+in_treeRv', "cf",
-      "MIN(Rv, R) + trees (template col AS)"),
+    C("rvApplied", "Retention credit applied", 'IF(in_capApplies="N",0,MIN(cs_rvStruct,cs_R))+in_treeRv', "cf",
+      "MIN(Rv, R) + trees (template col AS); no CDA and nothing routed in: R = 0"),
     C("remaining", "Volume passed downstream  U", 'IF(in_capApplies="N","",MAX(cs_R-cs_rvStruct,0))', "cf"),
     I("downstream", "Downstream BMP", "", "—", "Template col CD"),
     I("trainCheck", "Train Check", "", "—", "Template col CH"),
@@ -221,6 +221,14 @@ def _cascade(rules, last="✓"):
     for cond, msg in reversed(rules):
         out = f'IF({cond},"{msg}",{out})'
     return out
+
+
+NO_CDA_MSG = "⚠ No CDA: no retention credit"
+
+
+def _no_cda(cascade):
+    """Template AV checks a structural BMP with no CDA (CF = "") first."""
+    return f'IF(in_capApplies="N","{NO_CDA_MSG}",{cascade})'
 
 
 def _needs_subtype(cascade):
@@ -308,7 +316,7 @@ CHECKS = {
           '-(in_topElev+in_dPond+in_head15))', "ft", "Template col BD",
           'IF(cs_freeboard="","WARN",IF(cs_freeboard>=in_minFb,"OK","NG"))'),
     ] + FOOTPRINT + [
-        C("av", "Template Sizing Check (BMP col AV)", _needs_subtype(BIO_AV), "",
+        C("av", "Template Sizing Check (BMP col AV)", _no_cda(_needs_subtype(BIO_AV)), "",
           "First failing rule; ✓ when none fails", AV_VERDICT),
     ],
     "swale": _stack_checks(0.03, 0.10, 1.5, 1.0) + [
@@ -327,7 +335,7 @@ CHECKS = {
         C("chkSlope", "Longitudinal slope ≤ maximum", "cs_slope", "ft/ft",
           "Blank slope: the template reports ⚠ Slope > max",
           'IF(AND(ISNUMBER(cs_slope),cs_slope<=in_maxSlope),"OK","WARN")'),
-        C("av", "Template Sizing Check (BMP col AV)", SWALE_AV, "", "First failing rule; ✓ when none fails", AV_VERDICT),
+        C("av", "Template Sizing Check (BMP col AV)", _no_cda(SWALE_AV), "", "First failing rule; ✓ when none fails", AV_VERDICT),
     ],
     "pp": [
         C("td", "Drawdown time  t_d = d × η_r / Ksat",
@@ -341,7 +349,7 @@ CHECKS = {
         C("chkReservoir", "Reservoir depth ≥ minimum", "in_dp", "ft", check=_verdict("in_dp>=in_minGravel")),
         IC("sharedCda", "CDA shared with another BMP", "Y/N", "N", "One CDA per structural BMP",
            'IF(in_sharedCda="Y","WARN","OK")'),
-        C("av", "Template Sizing Check (BMP col AV)", _needs_subtype(PP_AV), "",
+        C("av", "Template Sizing Check (BMP col AV)", _no_cda(_needs_subtype(PP_AV)), "",
           "First failing rule; ✓ when none fails", AV_VERDICT),
     ],
 }

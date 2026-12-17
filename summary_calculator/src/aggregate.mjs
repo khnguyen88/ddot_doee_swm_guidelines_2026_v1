@@ -83,7 +83,7 @@ function _svForBmp(bmp, params, cdaRows = []) {
 
 // CDA post land cover (CDA_Proposed col E, Within LOD) summed by land use:
 // every CDA row with this id. null when the BMP has no CDA or the CDA has
-// no rows (template BMP col AR = "" → no cap).
+// no rows (template BMP col AR = "").
 export function cdaCoverByLandUse(cdas, cdaId) {
   if (!cdaId) return null;
   const rows = (cdas || []).filter(c => c.cdaId === cdaId);
@@ -132,7 +132,8 @@ function _bmpBase(bmp, cdas, params) {
 //   U = MAX(R − T, 0) (col CG)              X = Downstream BMP (col CD)
 // Only rows whose Train Check (col CH) is ✓ route volume. Self-routed rows
 // and loop members receive nothing. A BMP with no CDA gets R = Q when a ✓
-// row routes to it, else no cap. Names match case-insensitively (Excel).
+// row routes to it, else R = 0: no structural credit (DOEE T = MIN(Rv, R)).
+// Names match case-insensitively (Excel).
 export const TRAIN = {
   OK:          '✓',
   SELF:        '⚠ Downstream BMP is itself',
@@ -189,7 +190,7 @@ export function trainChecks(bmps) {
 // Template cols AO..AS + CD..CH for every BMP row (same order as `bmps`):
 //   { sv, structuralRv, treeRv, rvUncapped, maxCredit (P), hasCap,
 //     downstream, trainCheck, upstreamIn (Q), upstreamFrom: [names],
-//     maxToBmp (R, null = no cap), remaining (U, null when R is null),
+//     maxToBmp (R, null = no CDA and nothing routed in: no structural credit), remaining (U, null when R is null),
 //     rvApplied (T + trees), warning }
 // Computed upstream-first (memoised DFS over the ✓ edges, which are acyclic
 // because every loop member is flagged).
@@ -213,7 +214,9 @@ export function trainOutputs(bmps, cdas, params) {
     for (const j of from) upstreamIn += solve(j).remaining ?? 0;
     const maxToBmp = b.hasCap ? b.maxCredit + upstreamIn
                    : (from.length ? upstreamIn : null);
-    const capped = maxToBmp == null ? b.structuralRv : Math.min(b.structuralRv, maxToBmp);
+    // No CDA and nothing routed in: DOEE R = P + Q = 0, so T = MIN(Rv, 0) = 0
+    // (template col AS: CF = "" → tree credit only).
+    const capped = maxToBmp == null ? 0 : Math.min(b.structuralRv, maxToBmp);
     const remaining = maxToBmp == null ? null : Math.max(maxToBmp - b.structuralRv, 0);
     out[i] = {
       ...b,

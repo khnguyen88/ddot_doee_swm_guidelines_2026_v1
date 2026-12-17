@@ -44,7 +44,7 @@ test('retention: every Excel input line has its key in model.inputs', () => {
   assert.ok(ret(m).lines.every(l => l.key && l.cell));
 });
 
-test('retention: no CDA and nothing routed in → no cap (capApplies N, R and U blank)', () => {
+test('retention: no CDA and nothing routed in → no structural credit (capApplies N, R and U blank)', () => {
   const p = structuredClone(two);
   const b = p.bmps.find(x => x.name === 'BMP-01-BIO-A');
   b.cdaId = null;
@@ -53,7 +53,8 @@ test('retention: no CDA and nothing routed in → no cap (capApplies N, R and U 
   assert.equal(val(m, 'capApplies'), 'N');
   assert.equal(val(m, 'R'), null);
   assert.equal(val(m, 'remaining'), null);
-  approx(val(m, 'rvApplied'), 234.375, 1e-9);
+  approx(val(m, 'rvApplied'), 0, 1e-9);
+  assert.equal(m.avResult, '⚠ No CDA: no retention credit');
 });
 const trail = loadParsed(SAMPLES.trail);
 

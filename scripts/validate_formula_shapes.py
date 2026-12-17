@@ -184,8 +184,10 @@ CANONICAL_FORMULAS = [
                 'file': 'workbook/builders/bmp.py',
                 'symbol': r'# .. AS: Rv Applied',
                 'end_pattern': r'^\s*# .. AT',
+                # CF = "" (no CDA, nothing routed in) is DOEE's R = P + Q = 0:
+                # T = MIN(Rv, 0) = 0, so only the (uncapped) tree credit AN remains.
                 'expected_tokens_in_order': [
-                    'IF(CF{r}=""', 'AQ{r}', 'MIN(AQ{r}-N(AN{r}),CF{r})+N(AN{r})',
+                    'IF(CF{r}=""', 'N(AN{r})', 'MIN(AQ{r}-N(AN{r}),CF{r})+N(AN{r})',
                 ],
             },
             {

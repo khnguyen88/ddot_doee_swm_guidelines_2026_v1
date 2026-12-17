@@ -50,6 +50,7 @@ export const AV = {
   NO_BMP_COVER: '⚠ No BMP land cover in CDA', FOOTPRINT: '⚠ CDA BMP area ≠ SA top',
   FB_NOT: '⚠ Freeboard not checked', CLEANOUT: '⚠ No cleanout/obs well',
   NO_WEDGE: '⚠ Invert DS ≥ US (no wedge)', SLOPE: '⚠ Slope > max',
+  NO_CDA: '⚠ No CDA: no retention credit',
 };
 
 export function avVerdict(text) {
@@ -339,6 +340,9 @@ const CC_KIND = { bio: ccChecksBio, swale: ccChecksSwale, pp: ccChecksPp };
 
 export function buildChecks(ctx, bmp, i, kind, model) {
   const out = CC_KIND[kind](ctx, bmp, model);
+  // Template AV: a BMP with no CDA and nothing routed in (CF = "") earns no
+  // retention, and that is reported before any other rule.
+  if (ctx.train[i]?.maxToBmp == null) out.avResult = AV.NO_CDA;
   out.lines.push(ccL({ key: 'av', cell: 'cs', label: 'Template Sizing Check (BMP col AV)', symbol: '',
     equation: 'First failing rule above, in the template order; ✓ when none fails',
     value: ctx.legacy ? null : out.avResult, units: '',
