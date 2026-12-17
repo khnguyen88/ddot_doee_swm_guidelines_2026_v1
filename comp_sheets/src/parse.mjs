@@ -545,7 +545,8 @@ function parseParams(sheet) {
   // PARAMS layout (from workbook/builders/params.py):
   //   Rv table: rows 7-11 cols A-B
   //   CN table: rows 15-18 cols A-E (A=land use label, B-E = HSG A-D)
-  //   BMP design: rows 36-42 cols A-G (A=type, B=subtype, F=ret multiplier)
+  //   BMP design: rows 36-43 cols A-G (A=type, B=subtype, F=ret multiplier).
+  //     Row 43 (Permeable Pavement / Standard) is blank in older workbooks.
   //   Tree credits: rows 46-51 cols A-C (A=code, C=credit CF)
   //   Detention storm depths: rows 55-57 cols A-B (A=label, B=inches)
   //   Detention CN defaults: rows 61-64 cols A-B (A=label, B=cn)
@@ -577,7 +578,7 @@ function parseParams(sheet) {
   }
 
   const bmpDesign = {};
-  for (let r = 36; r <= 42; r++) {
+  for (let r = 36; r <= 43; r++) {
     const type = cell(sheet, r, 1);
     const subType = cell(sheet, r, 2);
     if (!type) continue;

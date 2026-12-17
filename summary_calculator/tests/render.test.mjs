@@ -824,6 +824,21 @@ test('PP page: Underdrained Enhanced drawdown uses d_sump (DOEE Eq 3.3)', () => 
   assert.ok(html.includes('= 0.5 × 0.4 / 0.5 = 0.40 d'), '0.5 × 0.4 / 0.5 = 0.40 d, not dp 1.20 d');
 });
 
+test('PP page: Standard credits Rv = 5·A_p/100 and shows drawdown not applicable', () => {
+  const bmps = [{
+    name: 'P-S', sdaId: 'SDA-1', cdaId: null, type: 'Permeable Pavement', subType: 'Standard',
+    pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat: 0.5 },
+  }];
+  const params = { bmpDesign: { 'Permeable Pavement / Standard': { nReservoir: 0.4, retMultiplier: '—', maxDrawdownDays: '—' } },
+    treeCredits: {}, ksatByHsg: {} };
+  const html = renderBmpSheets(sampleProject, bmps, [], params)[0];
+  assert.ok(!html.includes('not in PARAMS'), 'no no-credit page');
+  assert.ok(html.includes('5 × Ap / 100'), 'Rv formula 5·Ap/100');
+  assert.ok(/Standard: DOEE credits Rv = 5·A_p\/100/.test(html), 'Standard note');
+  assert.ok(/[Dd]rawdown[^<]*[Nn]ot applicable/.test(html), 'drawdown N/A');
+  assert.ok(!html.includes('= 1 × 0.4 / 0.5'), 'no drawdown number');
+});
+
 test('Dry Swale page: freeboard not checked when H_cd blank; blank-invert end shows a dash', () => {
   const base = { saTop: 400, saBot: 400, dMedia: 2, dGravel: 0.5, dPond: 1,
     length: 100, bottomWidth: 4, invUs: 100, invDs: null, checkDamSpacing: 50,

@@ -151,13 +151,23 @@ export function ppSizingSv({ sa, dReservoir, nReservoir, ksat = 0 }) {
 // PP drawdown (template col L; DOEE Eq 3.3): td = d·ηr / Ksat; null when
 // Ksat = 0. d = d_sump for Underdrained Enhanced (official
 // '3.5 Permeable Pavement'!C63 uses C59), else the reservoir depth dp.
+// Standard: official C63 reads "Not Applicable" and template col L is blank,
+// so value is null and applies is false.
 export function ppDrawdownDays({ subType, dReservoir, dSump, nReservoir, ksat }) {
   const k = _num(ksat);
   const ud = subType === 'Underdrained Enhanced';
   const d = ud ? _num(dSump) : _num(dReservoir);
+  if (subType === 'Standard') {
+    return {
+      value: null, applies: false, depth: d, depthLabel: 'dp', units: 'd',
+      steps: [{ expr: 'td: not applicable to Standard (official 3.5 Permeable Pavement C63)',
+                sub: '—', eval: 'Not Applicable', result: null }],
+    };
+  }
   const value = k > 0 ? d * _num(nReservoir) / k : null;
   return {
     value,
+    applies: true,
     depth: d,
     depthLabel: ud ? 'd_sump' : 'dp',
     units: 'd',
@@ -170,9 +180,24 @@ export function ppDrawdownDays({ subType, dReservoir, dSump, nReservoir, ksat })
   };
 }
 
-// PP Rv (template col AQ, structural part). Underdrained Enhanced uses the
-// DOEE form Ap·(dsump·ηr + Ksat·tf) + 5·Ap/100; other sub-types Sv × multiplier.
+// PP Rv (template col AQ, structural part). Standard uses the official
+// '3.5 Permeable Pavement'!C67 credit 5·Ap/100; Underdrained Enhanced the DOEE
+// form Ap·(dsump·ηr + Ksat·tf) + 5·Ap/100; other sub-types Sv × multiplier.
 export function ppRetentionValue({ subType, sa, dSump = 0, nReservoir, ksat = 0, sv, retMultiplier }) {
+  if (subType === 'Standard') {
+    const Ap = _num(sa);
+    const value = 5 * Ap / 100;
+    return {
+      value,
+      units: 'cf',
+      steps: [
+        { expr:   'Rv = 5 × Ap / 100   (Standard; official 3.5 Permeable Pavement C67)',
+          sub:    `5 × ${Ap} / 100`,
+          eval:   fmt(value),
+          result: value },
+      ],
+    };
+  }
   if (subType === 'Underdrained Enhanced') {
     const Ap = _num(sa), ds = _num(dSump), nr = _num(nReservoir), k = _num(ksat);
     const value = Ap * (ds * nr + k * PP_TF_DAYS) + 5 * Ap / 100;

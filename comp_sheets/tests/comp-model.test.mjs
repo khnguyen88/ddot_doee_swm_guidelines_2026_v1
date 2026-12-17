@@ -25,8 +25,10 @@ test('listCompSheetBmps: TwoMethods 4, Trail 6', () => {
     ['SW-PA-A', 'SW-PA-B', 'SW-PA-C', 'SW-BR-B', 'SW-BR-C', 'SW-BS-B']);
 });
 
-test('listCompSheetBmps: a sub-type with no PARAMS row (PP Standard) is unsupported', () => {
+test('listCompSheetBmps: a sub-type with no PARAMS row (PP Standard in an old workbook) is unsupported', () => {
   const p = structuredClone(two);
+  // Workbooks built before PARAMS row 43 have no Permeable Pavement / Standard row.
+  delete p.params.bmpDesign['Permeable Pavement / Standard'];
   p.bmps.push({ name: 'PP-STD', type: 'Permeable Pavement', subType: 'Standard', cdaId: null, sdaId: 'SDA-1',
                 downstream: null, blankLabels: [], pp: { sa: 100, dReservoir: 1, dSump: 0, ksat: null } });
   const { unsupported } = listCompSheetBmps(p);
