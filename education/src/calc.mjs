@@ -552,8 +552,7 @@ function _sdaAreasFromRows(sdaRows, which) {
   return out;
 }
 
-// `ms4` = PROJECT Sewer System: "Tidal MS4" waives the 2-yr check (DOEE AD7).
-export function detentionSummary(sdas, p2In, p15In, detentionCn, ms4 = null) {
+export function detentionSummary(sdas, p2In, p15In, detentionCn) {
   // sdas can either be: (a) list of per-SDA {sdaId, pre, post} objects (pre-aggregated), or
   // (b) list of SDA data rows with landUse + preIn + postIn. We detect by checking for
   //     'pre' / 'post' keys on the first element.
@@ -586,7 +585,7 @@ export function detentionSummary(sdas, p2In, p15In, detentionCn, ms4 = null) {
     return {
       sdaId: sda.sdaId,
       preCn, postCn,
-      p2PreQ, p2PostQ, p2Required: ms4 !== 'Tidal MS4' && p2PostQ > p2PreQ,
+      p2PreQ, p2PostQ, p2Required: p2PostQ > p2PreQ,
       p15PreQ, p15PostQ, p15Required: p15PostQ > p15PreQ,
     };
   });

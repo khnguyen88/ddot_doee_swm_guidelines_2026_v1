@@ -181,7 +181,7 @@ function buildAndRender() {
 
   // Core aggregates (reused across pages).
   const agg = siteAggregateLandCover(sdas);
-  const detention = detentionSummary(sdas, params.detention.p2In, params.detention.p15In, params.detentionCn, project.ms4);
+  const detention = detentionSummary(sdas, params.detention.p2In, params.detention.p15In, params.detentionCn);
 
   // Area_Summary rollup (used by the Area Summary pedagogy page).
   const areaSummary = areaSummaryRollup(

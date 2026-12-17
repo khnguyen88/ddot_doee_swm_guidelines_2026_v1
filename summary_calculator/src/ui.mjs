@@ -67,7 +67,7 @@ function buildDeck(parsed) {
   const tr55WithNet   = { ...tr55,   netCf: tr55.deltaCf   - bmpTotalCf,
                           pass: (tr55.deltaCf   - bmpTotalCf) <= 0 };
   const detention = detentionSummary(
-    sdas, params.detention.p2In, params.detention.p15In, params.detentionCn, project.ms4,
+    sdas, params.detention.p2In, params.detention.p15In, params.detentionCn,
   );
   const detentionBmp = detentionBmpRollup(
     parsed.cdaExisting, parsed.cdaProposed, bmps, params, project.ms4,
