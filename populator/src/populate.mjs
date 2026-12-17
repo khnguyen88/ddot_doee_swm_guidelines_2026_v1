@@ -109,8 +109,14 @@ export async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}
     return { targetId: mapping.id, outputs, warnings };
   }
 
-  // Single-output path (unchanged).
+  // Single-output path.
   const bySheet = {};
+  // clearCells: blank out example inputs the official blank ships with
+  // (value cells only; formulas are preserved). Queued first so any value the
+  // mapping writes to the same cell below wins.
+  for (const c of (effective.clearCells ?? [])) {
+    for (const ref of c.refs) (bySheet[c.sheet] ??= []).push({ ref, value: null });
+  }
   for (const cell of (effective.staticCells ?? [])) {
     let value;
     if ('value' in cell) {
