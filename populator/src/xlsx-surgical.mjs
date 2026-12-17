@@ -280,17 +280,24 @@ export function readCell(xlsx, sheetName, ref) {
   return raw;  // inline string / other
 }
 
+// Rewrite a part but keep its original zip timestamp, so the same input and
+// edits always produce the same bytes (stable committed builds).
+function putPart(zip, path, content) {
+  const prev = zip.file(path);
+  zip.file(path, content, { createFolders: false, ...(prev ? { date: prev.date } : {}) });
+}
+
 export async function saveXlsx(xlsx) {
   // Write back any mutated sheet XMLs.
   for (const sheetName of xlsx.sheetDirty) {
     const xml = xlsx.sheetXml[sheetName];
     const path = xlsx.sheetMap[sheetName];
-    xlsx.zip.file(path, xml);
+    putPart(xlsx.zip, path, xml);
   }
   // Only rewrite shared-strings if we actually added/changed entries.
   if (xlsx.sstDirty || (xlsx.sstPresent && xlsx.sheetDirty.size > 0 && false)) {
     const sstXml = buildSstXml(xlsx.sst);
-    xlsx.zip.file('xl/sharedStrings.xml', sstXml);
+    putPart(xlsx.zip, 'xl/sharedStrings.xml', sstXml);
   }
 
   await stripMacros(xlsx.zip);
@@ -323,7 +330,7 @@ async function stripMacros(zip) {
     ct = ct.replace(/<Default\b[^>]*ContentType="application\/vnd\.ms-office\.vbaProject"[^>]*\/>/gi, '');
     ct = ct.replace('application/vnd.ms-excel.sheet.macroEnabled.main+xml',
                     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml');
-    if (ct !== ct0) zip.file('[Content_Types].xml', ct);
+    if (ct !== ct0) putPart(zip, '[Content_Types].xml', ct);
   }
 
   for (const relsPath of ['xl/_rels/workbook.xml.rels', '_rels/.rels']) {
@@ -332,7 +339,7 @@ async function stripMacros(zip) {
     const rels = await f.async('string');
     const out = rels.replace(/<Relationship\b[^>]*Type="[^"]*\/(?:vbaProject|ui\/extensibility|2007\/relationships\/ui\/extensibility)"[^>]*\/>/gi, '')
                     .replace(/<Relationship\b[^>]*Target="[^"]*customUI[^"]*"[^>]*\/>/gi, '');
-    if (out !== rels) zip.file(relsPath, out);
+    if (out !== rels) putPart(zip, relsPath, out);
   }
 
   // Buttons bound to (now absent) macros become inert shapes; otherwise
@@ -341,7 +348,7 @@ async function stripMacros(zip) {
     const xml = await zip.file(n).async('string');
     const out = xml.replace(/\bmacro="[^"]+"/g, 'macro=""')
                    .replace(/<x:FmlaMacro>[\s\S]*?<\/x:FmlaMacro>/gi, '');
-    if (out !== xml) zip.file(n, out);
+    if (out !== xml) putPart(zip, n, out);
   }
 }
 

@@ -103,3 +103,15 @@ test('setCell on a formula cell logs warning and skips', async () => {
   // The key assertion is that we don't throw.
   assert.ok(after !== 9999 || after === originalFormulaValue, 'formula cell should not be overwritten');
 });
+
+test('saveXlsx output is byte-stable for the same input and edits', async () => {
+  const bytes = await readFile(blankPath('swmp-bmp-calc.xlsm'));
+  const once = async () => {
+    const xlsx = await openXlsx(bytes);
+    setCell(xlsx, '3.6 Bioretention', 'C8', 100);
+    return sha256(Buffer.from(await (await saveXlsx(xlsx)).arrayBuffer()));
+  };
+  const a = await once();
+  await new Promise(r => setTimeout(r, 2100));  // zip timestamps have 2 s resolution
+  assert.equal(await once(), a);
+});
