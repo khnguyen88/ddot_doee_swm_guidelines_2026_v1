@@ -16,18 +16,28 @@
 
 ## Verification (2026-12-17)
 
-- **Test suites:** Python 382 passed, 15 skipped; Summary 248 unit + 4 smoke; Populator 139 + 2; Education 119 + 5; Comp Sheets 63 + 4. The formula-shape and DOEE-parity validators pass.
+- **Test suites:** see the latest CI run; at the 2026-12-17 backlog merge all Python, node and Playwright suites passed. The formula-shape and DOEE-parity validators pass.
+- **Official calculators:** `node populator/tools/export-official.mjs <dir>` then `powershell -File populator/tools/cross-check.ps1 -Dir <dir>` — DOEE's own formulas, recalculated in Excel, match the template on 190 values (0 mismatches).
 - **Real Excel:** 19 filled comp sheets recalculated in desktop Excel matched the JS model on all 796 named cells and all 19 template Sizing Check (BMP col AV) texts. Reproduce with `node comp_sheets/tools/export-filled.mjs <dir>`.
 - **Enterprise-safe files:** the template, samples, comp blanks and every populator output contain no VBA, XLM, ActiveX, external links or data connections (`tests/test_no_macros.py`, `populator/tests/macro-free.test.mjs`, `populator/tests/dist-macro-free.test.mjs`). There has been no Defender scan yet: the dev machine runs another antivirus.
 
+## Closed on 2026-12-17
+
+- **Summary deck EISA credit for underdrain rows** — already fixed (`deecf16`): the deck and education use `eisaBmpStorage` (col AT for underdrain rows, AS otherwise).
+- **Wet Swale** — the populator fills the official '3.9 O-3 Wet Swale' sheet (C20 pool, D20 extended detention).
+- **SDA compliance summary test** — now checks the `DOEE_COMPLIANCE` sheet, where the summary lives.
+- **Permeable Pavement "Standard"** — credited as the official '3.5 Permeable Pavement' sheet does (Sv = Ap·(dp·0.4 + Ksat·0.083), Rv = 5·Ap/100, drawdown not applicable) in the template, all apps and the comp sheets.
+- **Cross-validation against the official calculators** — `populator/tools/export-official.mjs` + `cross-check.ps1` recalculate the populator's filled DOEE workbooks in Excel and compare DOEE's results with the template. It found and closed three General Retention bugs: vehicular impervious left out of DOEE's SWRv, DOEE's example MSI area (10,000 sf on SDA 1) never cleared, and MSI projects written to the MLD columns. Now 190 values, 0 mismatches (plus MSI variants of every sample).
+
 ## Open items (v1 backlog)
 
-1. **Summary deck EISA pages** credit BMP col AS. For underdrain rows the template's EISA sheets credit col AT (d_sump·η_gravel·SA_bot). The comp sheets follow the template; the deck does not.
-2. **Populator / SWMP-BMP Calc:** the Green Roof, Rainwater Harvesting, Impervious Disconnection, Infiltration, Grass Channel and Wet Swale sheets are not filled.
-3. **Comp sheets** cover only Bioretention, Dry Swale and Permeable Pavement. Permeable Pavement "Standard" has no template PARAMS row, so it gets no credit.
-4. **Skipped test** `tests/test_bmp.py::test_sda_compliance_summary_block`: the SDA compliance summary block rebuild was deferred.
-5. **The SWMP-BMP Calc output is `.xlsx`; the official file is `.xlsm`.** Its VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block it. Confirm DOEE accepts `.xlsx` submissions.
-6. **Cross-validation (future work):** fill the official DOEE calculators from the `docs/temp/` workbooks and compare their results with the engine.
+1. **Template types the official SWMP-BMP Calc has but the template doesn't:** Green Roof, Rainwater Harvesting, Impervious Disconnection, Infiltration, Grass Channel. Needs new template BMP types and inputs before the populator can fill them.
+2. **Comp sheets** cover Bioretention, Dry Swale and Permeable Pavement (incl. Standard); not Wet Swale (no geometry to compute — Sv = pool + ED as entered).
+3. **PP Standard defaults:** the sizing check applies the template's 1.0 ft minimum reservoir depth (no DOEE rule either way), and Ksat has no HSG default (user-typed). Revisit if DOEE guidance says otherwise.
+4. **General Retention MS4 classification (D4):** DOEE's dropdown is Tidal MS4 / Non-tidal MS4 / CSS w/ GI / CSS w/ tunnels; the template only has MS4/CSS. The populator writes the template value and warns; DOEE treats anything else as CSS for its vehicular-access, 50%-retained and detention checks.
+5. **Mixed MLD + MSI sites:** the template's Trigger Type is project-wide, so a site with both can't be represented per SDA.
+6. **DOEE detention vs template mirror:** DOEE's '3. Detention' reads only MLD/PROW areas and zeroes PROW SDAs; the template's DOEE_DETENTION mirror computes every SDA. Project-specific detention CNs are not written (DOEE's CN cells are formulas).
+7. **The SWMP-BMP Calc output is `.xlsx`; the official file is `.xlsm`.** Its VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block it. Confirm DOEE accepts `.xlsx` submissions; spot-check a download with Microsoft Defender.
 
 ## Lessons learned (keep for any rewrite)
 
