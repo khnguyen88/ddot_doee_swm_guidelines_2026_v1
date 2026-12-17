@@ -28,16 +28,16 @@
 - **SDA compliance summary test** — now checks the `DOEE_COMPLIANCE` sheet, where the summary lives.
 - **Permeable Pavement "Standard"** — credited as the official '3.5 Permeable Pavement' sheet does (Sv = Ap·(dp·0.4 + Ksat·0.083), Rv = 5·Ap/100, drawdown not applicable) in the template, all apps and the comp sheets.
 - **Cross-validation against the official calculators** — `populator/tools/export-official.mjs` + `cross-check.ps1` recalculate the populator's filled DOEE workbooks in Excel and compare DOEE's results with the template. It found and closed three General Retention bugs: vehicular impervious left out of DOEE's SWRv, DOEE's example MSI area (10,000 sf on SDA 1) never cleared, and MSI projects written to the MLD columns. Now 380 values, 0 mismatches, including an MSI copy of every sample.
+- **General Retention MS4 classification (D4)** — PROJECT B5 (`PROJECT_MS4`, now "Sewer System (DOEE MS4 / CSS)") offers DOEE's four values: Tidal MS4, Non-tidal MS4, CSS w/ GI, CSS w/ tunnels. The populator writes D4 only for one of those (older "MS4" / "CSS" / "Non-MS4" workbooks still parse; D4 is left blank with a warning). Samples: MinnesotaAve Tidal MS4, TwoMethods Non-tidal MS4, Trail CSS w/ GI. With DOEE's MS4 checks now active, MinnesotaAve's SDAs 1, 2, 6, 7, 9 and 10 retain under 50% of SWRv and TwoMethods' SDA 1 fails 'Runoff from Vehicular Access Areas' (BMP vehicular area 8,400 sf < SDA 15,100 sf), so DOEE reports those SDAs' minimum requirements as not met.
 
 ## Open items (v1 backlog)
 
 1. **Template types the official SWMP-BMP Calc has but the template doesn't:** Green Roof, Rainwater Harvesting, Impervious Disconnection, Infiltration, Grass Channel. Needs new template BMP types and inputs before the populator can fill them.
 2. **Comp sheets** cover Bioretention, Dry Swale and Permeable Pavement (incl. Standard); not Wet Swale (no geometry to compute — Sv = pool + ED as entered).
 3. **PP Standard defaults:** the sizing check applies the template's 1.0 ft minimum reservoir depth (no DOEE rule either way), and Ksat has no HSG default (user-typed). Revisit if DOEE guidance says otherwise.
-4. **General Retention MS4 classification (D4):** DOEE's dropdown is Tidal MS4 / Non-tidal MS4 / CSS w/ GI / CSS w/ tunnels; the template only has MS4/CSS. The populator writes the template value and warns; DOEE treats anything else as CSS for its vehicular-access, 50%-retained and detention checks.
-5. **Mixed MLD + MSI sites:** the template's Trigger Type is project-wide, so a site with both can't be represented per SDA.
-6. **DOEE detention vs template mirror:** DOEE's '3. Detention' reads only MLD/PROW areas and zeroes PROW SDAs; the template's DOEE_DETENTION mirror computes every SDA. Project-specific detention CNs are not written (DOEE's CN cells are formulas).
-7. **The SWMP-BMP Calc output is `.xlsx`; the official file is `.xlsm`.** Its VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block it. Confirm DOEE accepts `.xlsx` submissions; spot-check a download with Microsoft Defender.
+4. **Mixed MLD + MSI sites:** the template's Trigger Type is project-wide, so a site with both can't be represented per SDA.
+5. **DOEE detention vs template mirror:** DOEE's '3. Detention' reads only MLD/PROW areas and zeroes PROW SDAs; the template's DOEE_DETENTION mirror computes every SDA. Project-specific detention CNs are not written (DOEE's CN cells are formulas).
+6. **The SWMP-BMP Calc output is `.xlsx`; the official file is `.xlsm`.** Its VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block it. Confirm DOEE accepts `.xlsx` submissions; spot-check a download with Microsoft Defender.
 
 ## Lessons learned (keep for any rewrite)
 
