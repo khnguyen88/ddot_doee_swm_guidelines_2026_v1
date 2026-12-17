@@ -145,6 +145,7 @@ _SHEET_RULES = {
         "cols": [
             (_r(3,11),  INT_FMT),   # C-K  land cover SF
             (12,        INT_FMT),   # L  SWRv Required CF
+            (_r(14,15), INT_FMT),   # N-O  Veh. access volume, WQTv CF
         ],
     },
     "DOEE_BMP_DATA": {
@@ -153,6 +154,7 @@ _SHEET_RULES = {
             (3,         "0"),       # C  BMP # (count)
             (_r(6, 9),  INT_FMT),   # F-I  CDA land cover SF
             (_r(10,11), INT_FMT),   # J-K  Sv, Rv applied CF
+            (_r(13,17), INT_FMT),   # M-Q  veh. area SF, MS4 volumes CF
         ],
     },
     "DOEE_DETENTION": {
@@ -167,6 +169,9 @@ _SHEET_RULES = {
         "row_first": 4,
         "cols": [
             (_r(2, 3),  INT_FMT),   # B-C  SWRv / Rv CF
+            (9,         INT_FMT),   # I  Volume treated CF
+            (11,        INT_FMT),   # K  Vol. to treat 50% CF
+            (13,        INT_FMT),   # M  Vol. to treat WQTv CF
             # D (%) already set to 0% elsewhere — don't override
         ],
     },

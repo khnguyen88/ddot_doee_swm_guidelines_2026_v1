@@ -85,6 +85,26 @@ CDA_SUMMARY_FIRST = AREA_CDA_FIRST   # row of CDA-1 on Area_Summary
 # One DOEE_DETENTION_BMP row per Area_Summary CDA slot (20).
 N_CDA_SLOTS = AREA_CDA_LAST - AREA_CDA_FIRST + 1
 
+# DOEE General Retention Compliance Calculator MS4 test: '1. Site Drainage
+# Areas'!D4 = "Tidal MS4" or "Non-tidal MS4" (template PROJECT_MS4). Every
+# other value (CSS w/ GI, CSS w/ tunnels, blank) behaves as CSS.
+MS4_TEST = 'OR(PROJECT_MS4="Tidal MS4",PROJECT_MS4="Non-tidal MS4")'
+# DOEE '1. Site Drainage Areas' AK: AWDZ WQTv depth, hard-coded 1.7" by DOEE.
+AWDZ_WQTV_DEPTH_IN = 1.7
+# DOEE_BMP_DATA data rows 4..BMP_DATA_LAST (one per BMP sheet row).
+BMP_DATA_LAST = 4 + BMP_LAST - BMP_FIRST
+
+
+def _blank_safe_cols(ws, first_row: int, last_row: int, cols) -> None:
+    """_blank_safe for the listed columns only."""
+    for r in range(first_row, last_row + 1):
+        for c in cols:
+            cell = ws.cell(row=r, column=c)
+            v = cell.value
+            if isinstance(v, str) and v.startswith("="):
+                cell.value = f'=IF($A{r}="","",{v[1:]})'
+
+
 DETENTION_USER_NOTE = (
     "Note: Pre/Post CN composites and runoff depths use land cover "
     "Within LOD per DOEE compliance convention. Physical catchment runoff "
@@ -121,16 +141,18 @@ def build_doee_sda(wb: Workbook) -> None:
       K  Post Vehicular (SF) — subset of Impervious
       L  SWRv Required (CF)  — pulled from SDA summary col J
       M  WQTv Required?      — "Yes" if Post Vehicular > 0
+      N  Veh. Access Vol (CF) — DOEE '1. Site Drainage Areas' AL (MS4 only)
+      O  WQTv (CF)            — DOEE AK (AWDZ only)
     """
     ws = wb.create_sheet("DOEE_SDA")
     ws.sheet_view.showGridLines = False
 
-    widths = [12, 10, 12, 12, 12, 12, 12, 12, 12, 12, 12, 15, 10]
+    widths = [12, 10, 12, 12, 12, 12, 12, 12, 12, 12, 12, 15, 10, 14, 12]
     for i, w in enumerate(widths, 1):
         styles.cw(ws, i, w)
 
     styles.hdr(ws, 1, 1, "DOEE_SDA — Compliance Calc Sheet 1 mirror",
-               styles.BH, span=13)
+               styles.BH, span=15)
     ws.row_dimensions[1].height = 24
 
     headers = [
@@ -138,6 +160,7 @@ def build_doee_sda(wb: Workbook) -> None:
         "Pre Nat (SF)", "Pre Comp (SF)", "Pre Imp (SF)", "Pre BMP (SF)",
         "Post Nat (SF)", "Post Comp (SF)", "Post Imp (SF)", "Post BMP (SF)",
         "Post Veh (SF)", "SWRv Required (CF)", "WQTv Req'd?",
+        "Veh. Access Vol (CF)", "WQTv (CF)",
     ]
     for i, h in enumerate(headers, 1):
         styles.hdr(ws, 3, i, h, styles.BS)
@@ -189,6 +212,26 @@ def build_doee_sda(wb: Workbook) -> None:
         # Col M: WQTv flag
         styles.calc_c(ws, r, 13, f'=IF(K{r}>0,"Yes","No")')
 
+        # Col N: Vehicular Access Volume — DOEE AL =
+        #   IF(MS4, IF(E="yes", 0, N19/12*S*0.95 + U19/12*AC*0.95), 0).
+        # S / AC hold the SDA's vehicular area in the MLD/PROW or MSI columns
+        # (one group per project), N19 / U19 that group's retention depth:
+        # the template's PROJECT_Rainfall_Retention.
+        styles.calc_c(ws, r, 14,
+                      f'=IF({MS4_TEST},IF(B{r}="yes",0,'
+                      f'PROJECT_Rainfall_Retention/12*K{r}*0.95),0)')
+
+        # Col O: WQTv — DOEE AK = IF(AWDZ, 1.7/12*(U*Y + AE*AI) − AJ, "N/A"),
+        # U*Y = the Rv-weighted post cover (PARAMS_Rv = DOEE's 0/0.25/0.95).
+        rv = lambda lu: f'VLOOKUP("{lu}",PARAMS_Rv,2,FALSE)'
+        styles.calc_c(ws, r, 15,
+                      f'=IF(PROJECT_AWDZ="Yes",{AWDZ_WQTV_DEPTH_IN}/12*('
+                      f'{rv("Natural (Woods)")}*G{r}'
+                      f'+{rv("Compacted (Open Space)")}*H{r}'
+                      f'+{rv("Impervious Vehicular")}*K{r}'
+                      f'+{rv("Impervious Non-Vehicular")}*(I{r}-K{r})'
+                      f'+{rv("BMP")}*J{r})-L{r},"N/A")')
+
     _blank_safe(ws, 4, SDA_ROWS_LAST, len(headers))
 
 
@@ -207,16 +250,29 @@ def build_doee_bmp_data(wb: Workbook) -> None:
       I  CDA BMP (SF)
       J  Sv (CF)     — BMP col AO (41) in new 81-col schema
       K  Rv Applied (CF) — BMP col AS (45) in new 81-col schema
+
+    DOEE MS4 checks (official '2. BMP Data'; L..R blank on an empty row):
+      L  SDA In PROW?            — the SDA's DOEE_SDA col B
+      M  CDA Veh (SF)            — DOEE N: CDA vehicular access area
+      N  Min Veh Access Vol (CF) — DOEE O
+      O  Retained (CF)           — DOEE T on the BMP's own official row
+      P  Add'l Treatment (CF)    — DOEE V
+      Q  Retained + Treated (CF) — DOEE W
+      R  Veh Access Addressed?   — DOEE Y
+    The official sheet puts each tree class of a BMP on its own row (no CDA
+    land cover, no Sv): those rows add retention only, so O..R here cover
+    every vehicular / treatment value DOEE computes.
     """
     ws = wb.create_sheet("DOEE_BMP_DATA")
     ws.sheet_view.showGridLines = False
 
-    widths = [10, 12, 10, 20, 20, 12, 12, 12, 12, 12, 12]
+    widths = [10, 12, 10, 20, 20, 12, 12, 12, 12, 12, 12,
+              10, 12, 14, 12, 14, 14, 13]
     for i, w in enumerate(widths, 1):
         styles.cw(ws, i, w)
 
     styles.hdr(ws, 1, 1, "DOEE_BMP_DATA — Compliance Calc Sheet 2 mirror",
-               styles.BH, span=11)
+               styles.BH, span=18)
     ws.row_dimensions[1].height = 24
 
     headers = [
@@ -224,6 +280,9 @@ def build_doee_bmp_data(wb: Workbook) -> None:
         "BMP Group / Sub-Type",
         "CDA Nat (SF)", "CDA Comp (SF)", "CDA Imp (SF)", "CDA BMP (SF)",
         "Sv (CF)", "Rv Applied (CF)",
+        "SDA In PROW?", "CDA Veh (SF)", "Min Veh Access Vol (CF)",
+        "Retained (CF)", "Add'l Treatment (CF)", "Retained + Treated (CF)",
+        "Veh Access Addressed?",
     ]
     for i, h in enumerate(headers, 1):
         styles.hdr(ws, 3, i, h, styles.BS)
@@ -279,6 +338,59 @@ def build_doee_bmp_data(wb: Workbook) -> None:
 
         # Col K: Rv Applied — BMP col AS (45) in new 81-col schema.
         styles.calc_c(ws, r, 11, f"='BMP'!AS{src}")
+
+        _bmp_ms4_columns(ws, r, src)
+
+    _blank_safe_cols(ws, 4, BMP_DATA_LAST, range(12, 19))
+
+
+def _bmp_ms4_columns(ws, r: int, src: int) -> None:
+    """DOEE_BMP_DATA L..R: the official '2. BMP Data' MS4 columns."""
+    b = lambda col: f"'BMP'!{col}{src}"
+
+    # L: the BMP's SDA In PROW? (DOEE VLOOKUP(C, SDA table D:E, 2)).
+    styles.calc_c(ws, r, 12,
+                  f"=IFERROR(INDEX('DOEE_SDA'!$B$4:$B${SDA_ROWS_LAST},"
+                  f"MATCH(B{r},'DOEE_SDA'!$A$4:$A${SDA_ROWS_LAST},0)),\"\")")
+
+    # M: DOEE N, Vehicular Access Area of the BMP's CDA (subset of col H).
+    styles.calc_c(ws, r, 13,
+                  f"=SUMIFS('CDA_Proposed'!$E${CDA_FIRST}:$E${CDA_LAST},"
+                  f"'CDA_Proposed'!$A${CDA_FIRST}:$A${CDA_LAST},{b('C')},"
+                  f"'CDA_Proposed'!$C${CDA_FIRST}:$C${CDA_LAST},\"Impervious Vehicular\")")
+
+    # N: DOEE O = IF(AND(MS4, SDA in PROW = "No"), N19/12*0.95*N*0.5, "N/A").
+    # N19 is DOEE's MLD/PROW depth; an MSI project's areas go in DOEE's MSI
+    # columns (K–N / Z–AD), which leaves N19 = 0.
+    styles.calc_c(ws, r, 14,
+                  f'=IF(AND({MS4_TEST},L{r}="No"),'
+                  f'IF(PROJECT_Trigger="MSI",0,PROJECT_Rainfall_Retention)'
+                  f'/12*0.95*M{r}*0.5,"N/A")')
+
+    # O: DOEE T on the BMP's own official row. A tree-type row keeps its
+    # first tree class (count × credit, uncapped; each further class is its
+    # own official row); any other row holds the structural retention
+    # MIN(Rv, R) = AS − AN (its trees sit on their own official rows).
+    first_tree = "0"
+    for k, col in reversed(list(enumerate(["AH", "AI", "AJ", "AK", "AL", "AM"], 1))):
+        first_tree = f"IF({b(col)}>0,{b(col)}*INDEX(PARAMS_Trees,{k},3),{first_tree})"
+    styles.calc_c(ws, r, 15,
+                  f'=IF(OR({b("D")}="Planted Trees",{b("D")}="Preserve Trees"),'
+                  f'{first_tree},N({b("AS")})-N({b("AN")}))')
+
+    # P: DOEE V = IF(T < S, MAX(MIN(R, S) − T, 0), 0), S = Sv (AO),
+    # R = Max Volume To BMP (CF). CF = "" (no CDA, nothing routed in) is
+    # DOEE's R = 0, which leaves V = 0.
+    styles.calc_c(ws, r, 16,
+                  f'=IF({b("CF")}="",0,IF(O{r}<N({b("AO")}),'
+                  f'MAX(MIN({b("CF")},N({b("AO")}))-O{r},0),0))')
+
+    # Q: DOEE W = T + V.
+    styles.calc_c(ws, r, 17, f"=O{r}+P{r}")
+
+    # R: DOEE Y.
+    styles.calc_c(ws, r, 18,
+                  f'=IF(N{r}="N/A","N/A",IF(N{r}>0,IF(Q{r}>=N{r},"Yes","No"),"N/A"))')
 
 
 def build_doee_detention(wb: Workbook) -> None:
@@ -411,8 +523,10 @@ def build_doee_detention(wb: Workbook) -> None:
                 continue
             adj_cn_ref = f"{styles.cl(adj_cn_col)}{r}"
             if storm_idx == 0:   # 2-yr: trigger when Adj CN > 70 (Natural baseline)
+                # DOEE '3. Detention' AD7: a Tidal MS4 site needs no 2-yr
+                # detention (the 15-yr AI7 has no such exemption).
                 styles.calc_c(ws, r, req_col,
-                    f'=IF({adj_cn_ref}>70,"Yes","No")')
+                    f'=IF(PROJECT_MS4="Tidal MS4","No",IF({adj_cn_ref}>70,"Yes","No"))')
             else:                # 15-yr: trigger when Adj CN > Pre CN
                 styles.calc_c(ws, r, req_col,
                     f'=IF({adj_cn_ref}>B{r},"Yes","No")')
@@ -429,28 +543,43 @@ def build_doee_detention(wb: Workbook) -> None:
 def build_doee_compliance(wb: Workbook) -> None:
     """Add DOEE_COMPLIANCE — final Pass/Fail summary (one row per SDA + site total).
 
-    Columns A-F:
+    Columns A-N:
       A  SDA Number
       B  SWRv Required (CF)  — from DOEE_SDA col L
       C  Rv Provided (CF)    — SUMIFS BMP AS by SDA_ID
       D  % Met               — C / B
-      E  Status              — "✓ PASS" or "✗ FAIL"
+      E  Status              — "✓ PASS"; "✗ FAIL" (SWRv not retained);
+                               "✗ FAIL — min. req." (SWRv retained but DOEE's
+                               Minimum Requirements Met, col N, is "No")
       F  Detention Req'd?    — Yes if 2-yr or 15-yr detention triggered
+    DOEE General Retention '1. Site Drainage Areas' minimum requirements:
+      G  ≥50% SWRv Retained?       — AX (MS4 only)
+      H  Veh. Access Addressed?    — AY
+      I  Volume Treated (CF)       — AT = Σ DOEE_BMP_DATA P
+      J  Treatment Req'd for 50%?  — AZ
+      K  Vol. to Treat 50% (CF)    — BA
+      L  WQTv Met?                 — BB (AWDZ only)
+      M  Vol. to Treat WQTv (CF)   — BC
+      N  Min. Req. Met?            — BD (Compliance Check Summary col H)
     """
     ws = wb.create_sheet("DOEE_COMPLIANCE")
     ws.sheet_view.showGridLines = False
 
-    widths = [12, 15, 15, 10, 12, 15]
+    widths = [12, 15, 15, 10, 18, 15, 13, 13, 13, 13, 13, 11, 13, 12]
     for i, w in enumerate(widths, 1):
         styles.cw(ws, i, w)
 
     styles.hdr(ws, 1, 1, "DOEE_COMPLIANCE — Final Pass/Fail Summary",
-               styles.BH, span=6)
+               styles.BH, span=len(widths))
     ws.row_dimensions[1].height = 24
 
     headers = [
         "SDA Number", "SWRv Required (CF)", "Rv Provided (CF)",
         "% Met", "Status", "Detention Req'd?",
+        "≥50% SWRv Retained?", "Veh. Access Addressed?",
+        "Volume Treated (CF)", "Treatment Req'd for 50%?",
+        "Vol. to Treat 50% (CF)", "WQTv Met?",
+        "Vol. to Treat WQTv (CF)", "Min. Req. Met?",
     ]
     for i, h in enumerate(headers, 1):
         styles.hdr(ws, 3, i, h, styles.BS)
@@ -476,15 +605,16 @@ def build_doee_compliance(wb: Workbook) -> None:
         styles.calc_c(ws, r, 4, f"=IFERROR(C{r}/B{r},0)")
         ws.cell(row=r, column=4).number_format = "0%"
 
-        # Col E: Status
-        styles.calc_c(ws, r, 5,
-                      f'=IF(B{r}=0,"—",IF(C{r}>=B{r},"✓ PASS","✗ FAIL"))')
+        # Col E: Status — SWRv retained AND DOEE's minimum requirements (N).
+        styles.calc_c(ws, r, 5, _status_formula(r))
 
         # Col F: Detention Required? — col K on DOEE_DETENTION is 2-yr trigger,
         # col Q is 15-yr trigger in the new 22-col 2020 methodology layout.
         styles.calc_c(ws, r, 6,
                       f'=IF(OR(\'DOEE_DETENTION\'!K{sr}="Yes",'
                       f'\'DOEE_DETENTION\'!Q{sr}="Yes"),"Yes","No")')
+
+        _compliance_ms4_columns(ws, r, sr)
 
     _blank_safe(ws, 4, SDA_ROWS_LAST, len(headers))
 
@@ -496,20 +626,25 @@ def build_doee_compliance(wb: Workbook) -> None:
     styles.calc_c(ws, total_r, 3, f"=SUM(C4:C{SDA_ROWS_LAST})")
     styles.calc_c(ws, total_r, 4, f"=IFERROR(C{total_r}/B{total_r},0)")
     ws.cell(row=total_r, column=4).number_format = "0%"
-    styles.calc_c(ws, total_r, 5,
-                  f'=IF(B{total_r}=0,"—",IF(C{total_r}>=B{total_r},"✓ PASS","✗ FAIL"))')
-    # Promote the total-row's B-E cells to bold + BH fill (matching the SITE TOTAL label).
-    for col in range(2, 7):
+    styles.calc_c(ws, total_r, 5, _status_formula(total_r))
+    # DOEE summary rows: volumes summed; Minimum Requirements Met is "No"
+    # when any SDA's is "No" (official '1. Site Drainage Areas' BD8).
+    styles.calc_c(ws, total_r, 9, f"=SUM(I4:I{SDA_ROWS_LAST})")
+    styles.calc_c(ws, total_r, 11, f"=SUM(K4:K{SDA_ROWS_LAST})")
+    styles.calc_c(ws, total_r, 14,
+                  f'=IF(COUNTIF(N4:N{SDA_ROWS_LAST},"No")>0,"No","Yes")')
+    # Promote the total-row's B-N cells to bold + BH fill (matching the SITE TOTAL label).
+    for col in range(2, len(headers) + 1):
         cell = ws.cell(row=total_r, column=col)
         cell.fill = styles.fill(styles.BH)
         cell.font = styles.fnt(bold=True, white=True)
         cell.alignment = styles.ctr()
     # Thick separator above the total row.
-    styles.apply_top_divider(ws, total_r, 1, 6)
+    styles.apply_top_divider(ws, total_r, 1, len(headers))
     # Row banding on the data rows (alternating light gray for scanability).
     for i in range(N_SDA_SLOTS):
         if i % 2 == 1:
-            for col in range(1, 7):
+            for col in range(1, len(headers) + 1):
                 cell = ws.cell(row=4 + i, column=col)
                 # Only re-fill cells currently using the default CALC bg (preserves label fills)
                 try:
@@ -518,6 +653,43 @@ def build_doee_compliance(wb: Workbook) -> None:
                     cur = ""
                 if str(cur).endswith(styles.CALC) or str(cur).endswith("DEEAF1"):
                     cell.fill = styles.fill(styles.GRY)
+
+
+def _status_formula(r: int) -> str:
+    """DOEE_COMPLIANCE col E: SWRv pass/fail, then DOEE minimum requirements."""
+    return (f'=IF(B{r}=0,"—",IF(C{r}<B{r},"✗ FAIL",'
+            f'IF(N{r}="No","✗ FAIL — min. req.","✓ PASS")))')
+
+
+def _compliance_ms4_columns(ws, r: int, sr: int) -> None:
+    """DOEE_COMPLIANCE G..N: official '1. Site Drainage Areas' AX..BD."""
+    bd = lambda col: f"'DOEE_BMP_DATA'!${col}$4:${col}${BMP_DATA_LAST}"
+    swrv, kept = f"B{r}", f"C{r}"
+    wqtv = f"'DOEE_SDA'!O{sr}"
+
+    # G: AX = IF(MS4, IF(AS >= 0.5·AJ, "Yes", "No"), "N/A")
+    styles.calc_c(ws, r, 7,
+                  f'=IF({MS4_TEST},IF({kept}>=0.5*{swrv},"Yes","No"),"N/A")')
+    # H: AY = IF(AL > 0, IF(AND(Σ BMP N >= S + AC, no BMP Y = "No"), ...), "N/A")
+    styles.calc_c(ws, r, 8,
+                  f"=IF(N('DOEE_SDA'!N{sr})>0,IF(AND("
+                  f"SUMIFS({bd('M')},{bd('B')},A{r})>='DOEE_SDA'!K{sr},"
+                  f"COUNTIFS({bd('B')},A{r},{bd('R')},\"No\")=0),\"Yes\",\"No\"),\"N/A\")")
+    # I: AT = Σ BMP V
+    styles.calc_c(ws, r, 9, f"=SUMIFS({bd('P')},{bd('B')},A{r})")
+    # J: AZ = IF(not MS4, "No", IF(AX = "Yes", "No", "Yes"))
+    styles.calc_c(ws, r, 10, f'=IF({MS4_TEST},IF(G{r}="Yes","No","Yes"),"No")')
+    # K: BA = IF(AZ = "Yes", MAX(AJ·0.5 − AT − AS, 0), 0)
+    styles.calc_c(ws, r, 11,
+                  f'=IF(J{r}="Yes",MAX({swrv}*0.5-I{r}-{kept},0),0)')
+    # L: BB = IF(AWDZ, IF(AS + AT >= AJ + AK, "Yes", "No"), "N/A")
+    styles.calc_c(ws, r, 12,
+                  f'=IF(PROJECT_AWDZ="Yes",IF({kept}+I{r}>={swrv}+{wqtv},"Yes","No"),"N/A")')
+    # M: BC = IF(BB = "No", AJ + AK − AS − AT, "N/A")
+    styles.calc_c(ws, r, 13, f'=IF(L{r}="No",{swrv}+{wqtv}-{kept}-I{r},"N/A")')
+    # N: BD = IF(AND(AX<>"No", AY<>"No", AZ<>"Yes", BB<>"No"), "Yes", "No")
+    styles.calc_c(ws, r, 14,
+                  f'=IF(AND(G{r}<>"No",H{r}<>"No",J{r}<>"Yes",L{r}<>"No"),"Yes","No")')
 
 
 def build_doee_detention_bmp(wb: Workbook) -> None:
@@ -672,9 +844,9 @@ def build_doee_detention_bmp(wb: Workbook) -> None:
             if req_col is None:
                 continue
             adj_cn_ref = f"{styles.cl(adj_cn_col)}{r}"
-            if storm_idx == 0:   # 2-yr: Adj CN > 70
+            if storm_idx == 0:   # 2-yr: Adj CN > 70; Tidal MS4 exempt (DOEE AD7)
                 styles.calc_c(ws, r, req_col,
-                    f'=IF({adj_cn_ref}>70,"Yes","No")')
+                    f'=IF(PROJECT_MS4="Tidal MS4","No",IF({adj_cn_ref}>70,"Yes","No"))')
             else:                # 15-yr: Adj CN > Pre CN
                 styles.calc_c(ws, r, req_col,
                     f'=IF({adj_cn_ref}>D{r},"Yes","No")')

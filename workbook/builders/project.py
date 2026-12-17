@@ -22,9 +22,12 @@ FIELDS = [
 ]
 
 FIELD_COMMENTS = {
-    5:  "DOEE General Retention '1. Site Drainage Areas' D4 list. Tidal / "
-        "Non-tidal MS4 drive DOEE's vehicular access volume, 50% retention "
-        "and detention checks; CSS w/ GI or w/ tunnels behave as CSS.",
+    5:  "DOEE General Retention '1. Site Drainage Areas' D4 list. Tidal and "
+        "Non-tidal MS4 turn on DOEE's Minimum Requirements checks "
+        "(DOEE_COMPLIANCE G-N): at least 50% of the SWRv retained, and "
+        "vehicular access runoff retained or treated in each SDA outside the "
+        "PROW. Only Tidal MS4 waives the 2-yr detention check ('3. Detention' "
+        "AD7); Non-tidal MS4 and CSS w/ GI or w/ tunnels do not.",
     9:  "1.2\" MLD · 0.8\" MSI · higher for AWDZ. Edit per project.",
     10: "95th percentile storm for DC. Fixed per EISA 438.",
 }

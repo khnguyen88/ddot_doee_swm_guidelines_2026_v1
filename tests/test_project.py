@@ -78,3 +78,12 @@ def test_ms4_dropdown_is_doee_four_values(wb):
     assert len(dvs) == 1
     assert dvs[0].formula1 == '"Tidal MS4,Non-tidal MS4,CSS w/ GI,CSS w/ tunnels"'
     assert ws.cell(row=5, column=2).comment is not None
+
+
+def test_sewer_system_comment_matches_doee_formulas(wb):
+    """Only "Tidal MS4" waives DOEE's 2-yr detention ('3. Detention' AD7);
+    both MS4 values drive the minimum-requirement checks."""
+    text = wb["PROJECT"]["B5"].comment.text
+    assert "Only Tidal MS4 waives the 2-yr detention check" in text
+    assert "Minimum Requirements" in text
+    assert "and detention checks" not in text
