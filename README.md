@@ -57,7 +57,7 @@ Pages generated: Cover, Site DA Land Cover, Site SWRv Required, SDA/CDA Summary 
 
 ### 3. Populator — `populator/summary-populator.html`
 
-Reads the filled template and auto-populates the five official DOEE/DDOT submission workbooks. Preserves charts, VBA macros, cell protection, and formatting via surgical XML edits.
+Reads the filled template and auto-populates the five official DOEE/DDOT submission workbooks. Preserves charts, cell protection, and formatting via surgical XML edits. Every output is a macro-free `.xlsx` so enterprise endpoint protection (e.g. Microsoft Defender for Endpoint, mail gateways) does not block it: the SWMP-BMP Calc blank's VBA (only "Clear Data" buttons that blank input cells) is removed; all cells and formulas are unchanged.
 
 **To use:**
 1. Open [`populator/summary-populator.html`](populator/summary-populator.html) by double-clicking (works offline from `file://`)
@@ -73,7 +73,7 @@ Targets filled:
 | General Retention Compliance Calculator | Full — project header + per-SDA + per-BMP |
 | DDOT MEP Worksheet | Full — user-selected phases |
 | SWDB PROW Import Template | Full — Drainage Areas + BMPs sheets (`.xlsx` with sheet protection; written at XML level) |
-| SWMP-BMP Calc Spreadsheet (`.xlsm`) | **One output file per BMP** (fan-out). Each clone of the DOEE blank gets only its one BMP's cells populated on its type-specific sheet (3.5 PP / 3.6 Bio / 3.9 O-2 Dry Swale / 3.14 Trees). VBA preserved per clone |
+| SWMP-BMP Calc Spreadsheet (`.xlsx`; official blank is `.xlsm`) | **One output file per BMP** (fan-out). Each clone of the DOEE blank gets only its one BMP's cells populated on its type-specific sheet (3.5 PP / 3.6 Bio / 3.9 O-2 Dry Swale / 3.14 Trees). VBA removed (output is macro-free `.xlsx`) |
 | Rainwater Harvesting Calculator | Skipped unless the template has an RWH BMP |
 
 ### Rebuilding the template or webapps (developers only)

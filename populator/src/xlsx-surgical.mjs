@@ -293,6 +293,8 @@ export async function saveXlsx(xlsx) {
     xlsx.zip.file('xl/sharedStrings.xml', sstXml);
   }
 
+  await stripMacros(xlsx.zip);
+
   const out = await xlsx.zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',
@@ -300,6 +302,47 @@ export async function saveXlsx(xlsx) {
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
   return out;
+}
+
+// Make the output a plain macro-free .xlsx so enterprise endpoint protection
+// (Defender for Endpoint ASR rules, mail gateways, Office's "block macros from
+// the internet") does not block or quarantine it. The only VBA in the official
+// blanks is the SWMP-BMP Calc "Clear Data" buttons (ClearContents on input
+// cells); no cell, formula, validation or protection is touched here, so the
+// official spreadsheet's own formulas still compute compliance.
+async function stripMacros(zip) {
+  const MACRO_PART = /^xl\/(vbaProject\.bin|vbaProjectSignature[^/]*\.bin|vbaData\.xml)$|^xl\/_rels\/vbaProject\.bin\.rels$|^customUI\//i;
+  const removed = Object.keys(zip.files).filter(n => MACRO_PART.test(n));
+  for (const n of removed) zip.remove(n);
+
+  const ctFile = zip.file('[Content_Types].xml');
+  if (ctFile) {
+    let ct = await ctFile.async('string');
+    const ct0 = ct;
+    ct = ct.replace(/<Override\b[^>]*PartName="\/(?:xl\/vbaProject[^"]*|xl\/vbaData\.xml|customUI\/[^"]*)"[^>]*\/>/gi, '');
+    ct = ct.replace(/<Default\b[^>]*ContentType="application\/vnd\.ms-office\.vbaProject"[^>]*\/>/gi, '');
+    ct = ct.replace('application/vnd.ms-excel.sheet.macroEnabled.main+xml',
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml');
+    if (ct !== ct0) zip.file('[Content_Types].xml', ct);
+  }
+
+  for (const relsPath of ['xl/_rels/workbook.xml.rels', '_rels/.rels']) {
+    const f = zip.file(relsPath);
+    if (!f) continue;
+    const rels = await f.async('string');
+    const out = rels.replace(/<Relationship\b[^>]*Type="[^"]*\/(?:vbaProject|ui\/extensibility|2007\/relationships\/ui\/extensibility)"[^>]*\/>/gi, '')
+                    .replace(/<Relationship\b[^>]*Target="[^"]*customUI[^"]*"[^>]*\/>/gi, '');
+    if (out !== rels) zip.file(relsPath, out);
+  }
+
+  // Buttons bound to (now absent) macros become inert shapes; otherwise
+  // clicking one shows "Cannot run the macro".
+  for (const n of Object.keys(zip.files).filter(n => /^xl\/drawings\/[^/]+\.(xml|vml)$/.test(n))) {
+    const xml = await zip.file(n).async('string');
+    const out = xml.replace(/\bmacro="[^"]+"/g, 'macro=""')
+                   .replace(/<x:FmlaMacro>[\s\S]*?<\/x:FmlaMacro>/gi, '');
+    if (out !== xml) zip.file(n, out);
+  }
 }
 
 function buildSstXml(sst) {

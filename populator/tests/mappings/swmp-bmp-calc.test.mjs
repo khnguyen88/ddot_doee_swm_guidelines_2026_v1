@@ -35,10 +35,10 @@ test('swmp-bmp-calc: 16 outputs for Minnesota Ave (4 PP + 4 Bio + 1 Dry Swale + 
   assert.equal(result.outputs.length, 16, `expected 16 outputs, got ${result.outputs.length}`);
 });
 
-test('swmp-bmp-calc: each filename starts with the standard prefix and ends .xlsm', () => {
+test('swmp-bmp-calc: each filename starts with the standard prefix and ends .xlsx', () => {
   for (const o of result.outputs) {
     assert.ok(o.filename.startsWith('SWMP-BMP Calc Spreadsheet - '));
-    assert.ok(o.filename.endsWith('.xlsm'));
+    assert.ok(o.filename.endsWith('.xlsx'));
   }
 });
 
@@ -89,11 +89,11 @@ test('swmp-bmp-calc: no "filled only first" warnings', () => {
   assert.ok(!bad, `unexpected first-BMP warning: ${JSON.stringify(result.warnings)}`);
 });
 
-test('swmp-bmp-calc: vbaProject.bin is preserved in each output', async () => {
+test('swmp-bmp-calc: no output carries a VBA project', async () => {
   for (const o of result.outputs) {
     const bytes = Buffer.from(await o.blob.arrayBuffer());
     const zip = await globalThis.JSZip.loadAsync(bytes);
-    assert.ok(zip.file('xl/vbaProject.bin'),
-      `${o.filename}: missing xl/vbaProject.bin`);
+    assert.equal(zip.file('xl/vbaProject.bin'), null,
+      `${o.filename}: still has xl/vbaProject.bin`);
   }
 });

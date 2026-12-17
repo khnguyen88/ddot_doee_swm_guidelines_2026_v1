@@ -1,6 +1,6 @@
 # SWM DOEE Populator
 
-Fills DOEE/DDOT submission workbooks from a filled DOEE EISA 438 template using surgical XML edits that preserve charts, VBA macros, protection, and formatting.
+Fills DOEE/DDOT submission workbooks from a filled DOEE EISA 438 template using surgical XML edits that preserve charts, protection, and formatting. Outputs are always macro-free `.xlsx`: the SWMP-BMP Calc blank's VBA (only "Clear Data" buttons) is stripped so enterprise endpoint protection does not block the files.
 
 ## Usage
 
@@ -13,7 +13,7 @@ Open `summary-populator.html` in any modern browser (works offline from `file://
 | General Retention Compliance Calculator | Full |
 | DDOT MEP Worksheet | Full (user-selected phases) |
 | SWDB PROW Import Template | Full |
-| SWMP-BMP Calc Spreadsheet (`.xlsm`) | First BMP per type (warns on additional) |
+| SWMP-BMP Calc Spreadsheet (`.xlsx`; blank is `.xlsm`) | First BMP per type (warns on additional) |
 | Rainwater Harvesting Calculator | Skipped unless template has RWH BMPs |
 
 ## Development

@@ -1170,6 +1170,8 @@ async function saveXlsx(xlsx) {
     xlsx.zip.file('xl/sharedStrings.xml', sstXml);
   }
 
+  await stripMacros(xlsx.zip);
+
   const out = await xlsx.zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',
@@ -1177,6 +1179,47 @@ async function saveXlsx(xlsx) {
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
   return out;
+}
+
+// Make the output a plain macro-free .xlsx so enterprise endpoint protection
+// (Defender for Endpoint ASR rules, mail gateways, Office's "block macros from
+// the internet") does not block or quarantine it. The only VBA in the official
+// blanks is the SWMP-BMP Calc "Clear Data" buttons (ClearContents on input
+// cells); no cell, formula, validation or protection is touched here, so the
+// official spreadsheet's own formulas still compute compliance.
+async function stripMacros(zip) {
+  const MACRO_PART = /^xl\/(vbaProject\.bin|vbaProjectSignature[^/]*\.bin|vbaData\.xml)$|^xl\/_rels\/vbaProject\.bin\.rels$|^customUI\//i;
+  const removed = Object.keys(zip.files).filter(n => MACRO_PART.test(n));
+  for (const n of removed) zip.remove(n);
+
+  const ctFile = zip.file('[Content_Types].xml');
+  if (ctFile) {
+    let ct = await ctFile.async('string');
+    const ct0 = ct;
+    ct = ct.replace(/<Override\b[^>]*PartName="\/(?:xl\/vbaProject[^"]*|xl\/vbaData\.xml|customUI\/[^"]*)"[^>]*\/>/gi, '');
+    ct = ct.replace(/<Default\b[^>]*ContentType="application\/vnd\.ms-office\.vbaProject"[^>]*\/>/gi, '');
+    ct = ct.replace('application/vnd.ms-excel.sheet.macroEnabled.main+xml',
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml');
+    if (ct !== ct0) zip.file('[Content_Types].xml', ct);
+  }
+
+  for (const relsPath of ['xl/_rels/workbook.xml.rels', '_rels/.rels']) {
+    const f = zip.file(relsPath);
+    if (!f) continue;
+    const rels = await f.async('string');
+    const out = rels.replace(/<Relationship\b[^>]*Type="[^"]*\/(?:vbaProject|ui\/extensibility|2007\/relationships\/ui\/extensibility)"[^>]*\/>/gi, '')
+                    .replace(/<Relationship\b[^>]*Target="[^"]*customUI[^"]*"[^>]*\/>/gi, '');
+    if (out !== rels) zip.file(relsPath, out);
+  }
+
+  // Buttons bound to (now absent) macros become inert shapes; otherwise
+  // clicking one shows "Cannot run the macro".
+  for (const n of Object.keys(zip.files).filter(n => /^xl\/drawings\/[^/]+\.(xml|vml)$/.test(n))) {
+    const xml = await zip.file(n).async('string');
+    const out = xml.replace(/\bmacro="[^"]+"/g, 'macro=""')
+                   .replace(/<x:FmlaMacro>[\s\S]*?<\/x:FmlaMacro>/gi, '');
+    if (out !== xml) zip.file(n, out);
+  }
 }
 
 function buildSstXml(sst) {
@@ -2495,12 +2538,13 @@ function _uniqueSdaRows(parsed) {
 
 const target_3 = (() => {
 // src/mappings/swmp-bmp-calc.mjs
-// Mapping for DOEE "SWMP-BMP Calc Spreadsheet" (xlsm with VBA macros).
-// xlsx-surgical.mjs preserves xl/vbaProject.bin automatically.
+// Mapping for DOEE "SWMP-BMP Calc Spreadsheet". The official blank is an .xlsm;
+// xlsx-surgical.mjs strips its VBA ("Clear Data" buttons only) and the outputs
+// are plain .xlsx so enterprise endpoint protection does not block them.
 //
 // Each parsed BMP of a supported type (Permeable Pavement, Bioretention,
 // Dry Swale, Planted Trees, Preserve Trees) produces its own output file
-// via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsm per BMP.
+// via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsx per BMP.
 // Each output has only its one BMP's cells populated on its one type-
 // specific sheet; other sheets stay in the blank state.
 //
@@ -2582,7 +2626,7 @@ const TREE_SHEET = '3.14 Tree Planting Preservation';
 
 return {
   id: 'swmp-bmp-calc',
-  filename: 'SWMP-BMP Calc Spreadsheet.xlsm',
+  filename: 'SWMP-BMP Calc Spreadsheet.xlsx',
   blankVersion: '2020-11-25',
   // Only assert the sheets present in the Minnesota Ave BMP set (PP, Bio, Trees).
   // 3.9 O-2 Dry Swale exists in the blank but no Dry Swale BMPs are in the fixture.
@@ -2631,7 +2675,7 @@ return {
     const uniqueFilename = (base) => {
       let name = base;
       let i = 2;
-      while (usedFilenames.has(name)) name = base.replace(/\.xlsm$/, `-${i++}.xlsm`);
+      while (usedFilenames.has(name)) name = base.replace(/\.xlsx$/, `-${i++}.xlsx`);
       usedFilenames.add(name);
       return name;
     };
@@ -2710,7 +2754,7 @@ return {
 
       if (cells.length === 0) continue;
 
-      const base = `SWMP-BMP Calc Spreadsheet - ${sanitize(bmp.name)}.xlsm`;
+      const base = `SWMP-BMP Calc Spreadsheet - ${sanitize(bmp.name)}.xlsx`;
       fanOut.push({ filename: uniqueFilename(base), cells });
     }
 

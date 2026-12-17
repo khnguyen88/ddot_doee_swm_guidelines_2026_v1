@@ -57,21 +57,6 @@ test('setCell writes a string via shared-strings pool', async () => {
   assert.equal(v, 'Minnesota Ave Great Street Test Case');
 });
 
-test('preserves VBA macros in .xlsm', async () => {
-  const bytes = await readFile(blankPath('swmp-bmp-calc.xlsm'));
-  const srcZip = await JSZip.loadAsync(bytes);
-  const srcVba = await srcZip.file('xl/vbaProject.bin').async('uint8array');
-  const srcHash = sha256(srcVba);
-
-  const xlsx = await openXlsx(bytes);
-  setCell(xlsx, '3.6 Bioretention', 'C8', 100);  // first input cell on Bioretention sheet
-  const out = await saveXlsx(xlsx);
-
-  const dstZip = await JSZip.loadAsync(Buffer.from(await out.arrayBuffer()));
-  const dstVba = await dstZip.file('xl/vbaProject.bin').async('uint8array');
-  assert.equal(sha256(dstVba), srcHash, 'VBA bin should be byte-identical');
-});
-
 test('preserves charts in Rainwater Harvesting workbook', async () => {
   const bytes = await readFile(blankPath('rainwater-harvesting.xlsx'));
   const srcZip = await JSZip.loadAsync(bytes);
