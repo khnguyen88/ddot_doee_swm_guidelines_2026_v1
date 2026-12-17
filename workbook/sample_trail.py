@@ -31,7 +31,7 @@ OUTPUT = PROJECT_ROOT / "SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx"
 PROJECT = {
     "Name":            "Multi-Use Trail Test Case",
     "Number":          "DTA-TRL1",
-    "MS4":             "Non-MS4",
+    "MS4":             "CSS w/ GI",
     "AWDZ":            "No",
     "DOEEReview":      "N/A (sample)",
     "TotalLOD":        498179,      # 11.44 ac

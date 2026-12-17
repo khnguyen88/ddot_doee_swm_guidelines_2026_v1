@@ -81,7 +81,7 @@ export function renderCoverSheet(project, tocLabels) {
     ['Project',       project.name || '—'],
     ['Project No.',   project.number || '—'],
     ['Trigger',       project.trigger || '—'],
-    ['MS4 / Non-MS4', project.ms4 || '—'],
+    ['Sewer system (MS4 / CSS)', project.ms4 || '—'],
     ['Total LOD',     fmtN(project.totalLod, 0) + ' sf'],
     ['Rainfall (SWRv storm)', fmtN(project.rainfallIn, 2) + '″'],
     ['EISA §438',     project.eisa || '—'],

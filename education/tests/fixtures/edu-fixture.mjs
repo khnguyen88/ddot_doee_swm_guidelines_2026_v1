@@ -28,7 +28,7 @@ export function buildEduFixture() {
   const project = {
     name: 'Edu Test Project',
     number: 'EDU-0001',
-    ms4: 'Yes',
+    ms4: 'Tidal MS4',
     awdz: 'No',
     doeeReview: 'MLD',
     totalLod: 20000,

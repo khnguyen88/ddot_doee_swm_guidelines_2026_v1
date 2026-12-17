@@ -8,7 +8,7 @@ import { siteAggregateLandCover } from '../src/calc.mjs';
 
 export const sampleProject = {
   name: 'Minnesota Ave', number: 'DTA-ABC', trigger: 'MLD',
-  totalLod: 150000, rainfallIn: 1.2, eisa: 'Yes', ms4: 'MS4',
+  totalLod: 150000, rainfallIn: 1.2, eisa: 'Yes', ms4: 'Non-tidal MS4',
 };
 
 export const sampleSdas = [
@@ -37,6 +37,8 @@ test('renderCoverPage: shows project info and the "what this teaches" overview',
   assert.ok(html.includes('DTA-ABC'));
   assert.ok(html.includes('Walkthrough contents'));
   assert.ok(html.includes('Compliance Landscape'));
+  assert.ok(html.includes('Sewer system (MS4 / CSS)'));
+  assert.ok(html.includes('Non-tidal MS4'));
 });
 
 test('renderComplianceLandscapePage: lists 21 DCMR, EISA 438, DDOT MEP', () => {
@@ -47,6 +49,8 @@ test('renderComplianceLandscapePage: lists 21 DCMR, EISA 438, DDOT MEP', () => {
   assert.ok(html.includes('MEP'));
   assert.ok(html.includes('Overview'));
   assert.ok(html.includes('Why it matters'));
+  assert.ok(html.includes('Sewer system (MS4 / CSS)'));
+  assert.ok(html.includes('Non-tidal MS4'));
 });
 
 test('renderProjectTriggersPage: lights the row matching project.trigger', () => {

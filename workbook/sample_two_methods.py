@@ -77,7 +77,7 @@ OUTPUT = PROJECT_ROOT / "SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xls
 PROJECT = {
     "Name":            "Two-Methods BMP Test Case",
     "Number":          "DTA-TM01",
-    "MS4":             "MS4",
+    "MS4":             "Non-tidal MS4",
     "AWDZ":            "No",
     "DOEEReview":      "N/A (sample)",
     "TotalLOD":        30000,     # 30,000 sf site

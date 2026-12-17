@@ -52,7 +52,7 @@ import { siteAggregateLandCover, siteSwrv } from '../src/calc.mjs';
 
 const sampleProject = {
   name: 'Test Project', number: 'DTA-X', trigger: 'MLD',
-  totalLod: 50000, rainfallIn: 1.2, eisa: 'No', ms4: 'MS4',
+  totalLod: 50000, rainfallIn: 1.2, eisa: 'No', ms4: 'Tidal MS4',
 };
 
 test('renderCoverSheet: shows project fields and TOC', () => {
@@ -62,6 +62,9 @@ test('renderCoverSheet: shows project fields and TOC', () => {
   assert.ok(html.includes('MLD'));
   assert.ok(html.includes('1.2'));
   assert.ok(html.includes('Site SWRv'));
+  assert.ok(html.includes('Sewer system (MS4 / CSS)'));
+  assert.ok(html.includes('Tidal MS4'));
+  assert.ok(!html.includes('Non-MS4'));
 });
 
 test('renderSiteDaSheet: shows pre and post totals', () => {

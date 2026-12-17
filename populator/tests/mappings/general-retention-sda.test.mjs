@@ -160,9 +160,29 @@ test('warns when DOEE Site Data retention depth differs from PROJECT Retention T
   }
 });
 
-test('warns that DOEE D4 needs a Tidal / Non-tidal MS4 or CSS w/ GI / tunnels choice', async () => {
-  const w = (await populate(await parsedSample('MinnesotaAve'))).warnings.map(String);
-  assert.ok(w.some(x => /D4/.test(x) && /Non-tidal MS4/.test(x)), JSON.stringify(w));
+// DOEE's D4 dropdown: "Tidal MS4", "Non-tidal MS4", "CSS w/ GI", "CSS w/ tunnels".
+test("D4 gets the sample's DOEE sewer system and no MS4 warning", async () => {
+  for (const [s, want] of [['MinnesotaAve', 'Tidal MS4'], ['Trail', 'CSS w/ GI'],
+                           ['TwoMethods', 'Non-tidal MS4']]) {
+    const { pop, warnings } = await populate(await parsedSample(s));
+    assert.equal(readCell(pop, SDA, 'D4'), want, s);
+    const w = warnings.map(x => (typeof x === 'string' ? x : JSON.stringify(x)));
+    assert.ok(!w.some(x => /D4/.test(x)), `${s}: ${JSON.stringify(w)}`);
+  }
+});
+
+test("D4 is left blank with a warning for a value not on DOEE's list", async () => {
+  for (const legacy of ['MS4', 'CSS', 'Non-MS4', null]) {
+    const p = await parsedSample('MinnesotaAve');
+    p.project.ms4 = legacy;
+    const { pop, warnings } = await populate(p);
+    assert.equal(readCell(pop, SDA, 'D4') ?? null, null, String(legacy));
+    const w = warnings.map(x => (typeof x === 'string' ? x : JSON.stringify(x)));
+    const d4 = w.filter(x => /D4/.test(x));
+    assert.equal(d4.length, 1, JSON.stringify(d4));
+    assert.match(d4[0], /not on DOEE's list/);
+    assert.match(d4[0], /Non-tidal MS4/);
+  }
 });
 
 // ----- DOEE 'Site Data' N19 / U19: frozen real-Excel values -----

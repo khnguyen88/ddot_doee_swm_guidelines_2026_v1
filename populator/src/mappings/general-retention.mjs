@@ -5,7 +5,7 @@
 //   Sheet "1. Site Drainage Areas":
 //     Project header inputs on row 4:
 //       A4 = SWMP Number, B4 = Site Name, C4 = AWDZ (Yes/No),
-//       D4 = MS4/CSS classification.
+//       D4 = DOEE sewer system (Tidal / Non-tidal MS4, CSS w/ GI / tunnels).
 //     Per-SDA table starts at row 9 (rows 9..25 available):
 //       D = SDA Number (integer)      E = In PROW? (Yes/No)
 //       Pre-Construction (MLD/PROW)   F = Natural G = Compacted H = Impervious I = BMP
@@ -65,8 +65,20 @@ const _cover = (uses, key) => (row, p) => _sumSdaByLandUse(p.sdas, row.sdaId, us
 const _mld = (fn) => (row, p) => (_isMsi(p) ? null : fn(row, p));
 const _msi = (fn) => (row, p) => (_isMsi(p) ? fn(row, p) : null);
 
-// '1. Site Drainage Areas' D4 dropdown ('Saved Values' I2:I6).
+// '1. Site Drainage Areas' D4 dropdown ('Saved Values' I2:I6). DOEE's formulas
+// (AL9, AX9, AZ9, '2. BMP Data' O7, '3. Detention' AD7) test for "Tidal MS4" /
+// "Non-tidal MS4"; any other value behaves as CSS.
 const DOEE_MS4 = ['Tidal MS4', 'Non-tidal MS4', 'CSS w/ GI', 'CSS w/ tunnels'];
+const doeeMs4 = (v) =>
+  (typeof v === 'string' ? DOEE_MS4.find(x => x.toLowerCase() === v.toLowerCase()) : undefined) ?? null;
+
+// Project header on "1. Site Drainage Areas". D4 is added by build() only when
+// PROJECT Sewer System is one of DOEE's four values (else left blank + warning).
+const HEADER_CELLS = [
+  { sheet: '1. Site Drainage Areas', ref: 'A4', from: 'project.number' },
+  { sheet: '1. Site Drainage Areas', ref: 'B4', from: 'project.name' },
+  { sheet: '1. Site Drainage Areas', ref: 'C4', from: 'project.awdz' },
+];
 // (Top-level consts sit above `target`: build.js turns `export const target =`
 // into the IIFE's return, so anything declared below it is never initialized.)
 
@@ -78,7 +90,11 @@ export const target = {
   // Surface BMPs whose Type / Sub-Type has no PARAMS_BMP row: their Sv cell
   // is left blank (bmpSv → null) because the template gives them no credit.
   build(parsed) {
-    return { warnings: [
+    const ms4 = doeeMs4(parsed.project?.ms4);
+    return { staticCells: [
+      ...HEADER_CELLS,
+      ...(ms4 ? [{ sheet: '1. Site Drainage Areas', ref: 'D4', value: ms4 }] : []),
+    ], warnings: [
       ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
     ] };
@@ -93,13 +109,8 @@ export const target = {
     '3. Detention',
   ],
 
-  // -------- Project header on "1. Site Drainage Areas" --------
-  staticCells: [
-    { sheet: '1. Site Drainage Areas', ref: 'A4', from: 'project.number' },
-    { sheet: '1. Site Drainage Areas', ref: 'B4', from: 'project.name' },
-    { sheet: '1. Site Drainage Areas', ref: 'C4', from: 'project.awdz' },
-    { sheet: '1. Site Drainage Areas', ref: 'D4', from: 'project.ms4' },
-  ],
+  // -------- Project header on "1. Site Drainage Areas" (D4 via build) --------
+  staticCells: HEADER_CELLS,
 
   // Example inputs in the DOEE blank (SDA 1 with a 10,000 SF MSI area).
   clearCells: [
@@ -287,13 +298,15 @@ function retentionDepthWarnings(parsed) {
     `but PROJECT Retention Target is ${target}″ — DOEE's SWRv will not match the template's`];
 }
 
-// The template's MS4 / CSS field does not say tidal vs non-tidal or GI vs tunnels.
+// PROJECT Sewer System outside DOEE's list (blank, or a pre-2026-12 workbook's
+// "MS4" / "CSS" / "Non-MS4", which say neither tidal vs non-tidal nor GI vs
+// tunnels): D4 is left blank for the user to pick in the official workbook.
 function ms4Warnings(parsed) {
   const v = parsed.project?.ms4;
-  if (typeof v === 'string' && DOEE_MS4.some(x => x.toLowerCase() === v.toLowerCase())) return [];
-  return [`'1. Site Drainage Areas' D4: MS4 / CSS "${v ?? ''}" is not on DOEE's list ` +
-    `(${DOEE_MS4.join(', ')}) — choose one in the official workbook; DOEE's vehicular ` +
-    `access volume, 50% retention and detention checks depend on it`];
+  if (doeeMs4(v)) return [];
+  return [`'1. Site Drainage Areas' D4 left blank: PROJECT Sewer System "${v ?? ''}" is not ` +
+    `on DOEE's list (${DOEE_MS4.join(', ')}) — choose one in the official workbook; DOEE's ` +
+    `vehicular access volume, 50% retention and detention checks depend on it`];
 }
 
 // Strip "SDA-" prefix and return an integer.  "SDA-7" → 7, "7" → 7.
