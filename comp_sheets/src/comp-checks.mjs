@@ -286,6 +286,25 @@ function ccChecksSwale(ctx, bmp, model) {
   return { lines, inputs, avResult };
 }
 
+// Drawdown text and verdict. Standard: official '3.5 Permeable Pavement'
+// C63/C64 "Not Applicable" (template col L blank), N/A whatever t_d is.
+function ccPpDrawdown(dd, design, ksat) {
+  if (dd.applies === false) {
+    const na = 'Not applicable (Standard)';
+    return { equation: "Not applicable to Standard (official '3.5 Permeable Pavement' C63/C64)",
+      substituted: na, chkSubstituted: na, chkValue: 'N/A', chkCheck: 'N/A' };
+  }
+  const equation = `t_d = ${dd.depthLabel} × η_r / Ksat   (DOEE Eq. 3.3, template col L)`;
+  if (dd.value == null) {
+    return { equation, substituted: 'Ksat = 0: no drawdown check', chkSubstituted: '—',
+      chkValue: 'N/A', chkCheck: 'N/A' };
+  }
+  const ok = dd.value <= 2;
+  return { equation, substituted: `${ccN(dd.depth)} × ${design.nReservoir} / ${ccN(ksat)}`,
+    chkSubstituted: `${ccN(dd.value)} ≤ 2`, chkValue: ok ? 'Within time' : 'Not within time',
+    chkCheck: ok ? 'OK' : 'NG' };
+}
+
 function ccChecksPp(ctx, bmp) {
   const g = bmp.pp;
   const r = sizingRulesFor(bmp);
@@ -298,19 +317,14 @@ function ccChecksPp(ctx, bmp) {
     nReservoir: design.nReservoir, ksat });
   // Standard: official '3.5 Permeable Pavement' C63/C64 "Not Applicable";
   // template col L is blank, so neither the drawdown line nor AV tests it.
-  const na = dd.applies === false;
+  const tdLines = ccPpDrawdown(dd, design, ksat);
   add(ccL({ key: 'td', cell: 'cs', label: 'Drawdown time', symbol: 't_d',
-    equation: na ? "Not applicable to Standard (official '3.5 Permeable Pavement' C63/C64)"
-      : `t_d = ${dd.depthLabel} × η_r / Ksat   (DOEE Eq. 3.3, template col L)`,
-    substituted: na ? 'Not applicable (Standard)'
-      : dd.value == null ? 'Ksat = 0: no drawdown check' : `${ccN(dd.depth)} × ${design.nReservoir} / ${ccN(ksat)}`,
-    value: dd.value, units: 'd' }));
+    equation: tdLines.equation, substituted: tdLines.substituted, value: dd.value, units: 'd' }));
   add(ccL({ key: 'maxTd', cell: 'in', label: 'Maximum drawdown time', symbol: '', value: 2, units: 'd',
     note: "Official '3.5 Permeable Pavement': within 2 days" }));
   add(ccL({ key: 'chkTd', cell: 'cs', label: 'Drawdown within 2 days', symbol: '',
-    equation: 't_d ≤ 2 d', substituted: na ? 'Not applicable (Standard)' : dd.value == null ? '—' : `${ccN(dd.value)} ≤ 2`,
-    value: dd.value == null ? 'N/A' : dd.value <= 2 ? 'Within time' : 'Not within time', units: '',
-    check: dd.value == null ? 'N/A' : dd.value <= 2 ? 'OK' : 'NG' }));
+    equation: 't_d ≤ 2 d', substituted: tdLines.chkSubstituted, value: tdLines.chkValue, units: '',
+    check: tdLines.chkCheck }));
   add(ccL({ key: 'minGravel', cell: 'in', label: 'Minimum reservoir depth', symbol: '', value: r.minGravel, units: 'ft', note: 'PARAMS_BMPSizingRules' }));
   add(ccL({ key: 'chkReservoir', cell: 'cs', label: 'Reservoir depth', symbol: 'dp',
     equation: 'dp ≥ minimum', substituted: `${ccN(cuZ(g.dReservoir))} ≥ ${ccN(r.minGravel)}`,

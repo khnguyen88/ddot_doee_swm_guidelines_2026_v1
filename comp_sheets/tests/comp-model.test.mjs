@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadParsed, SAMPLES } from './helpers.mjs';
+import { loadParsed, SAMPLES, assertClean } from './helpers.mjs';
 import { listCompSheetBmps, buildCompContext, buildCompModel, buildCompModels } from '../src/comp-model.mjs';
 import { cuLine, cuNum, cuCheck } from '../src/comp-util.mjs';
 
@@ -91,6 +91,7 @@ test('buildCompModels: PP Standard (current template PARAMS) builds a comp sheet
   assert.ok(!unsupported.some(u => u.name === 'PP-STD'));
   const m = models.find(x => x.bmpName === 'PP-STD');
   assert.equal(m.kind, 'pp');
+  assertClean(m);
   // Sv = 1000 × (1.0 × 0.4 + 0.5 × 0.083) = 441.5; Rv = 5 × 1000 / 100 = 50
   assert.ok(Math.abs(ppLine(m, 'sv').value - 441.5) < 1e-9);
   assert.ok(Math.abs(ppLine(m, 'rvStruct').value - 50) < 1e-9);
@@ -112,6 +113,7 @@ test('buildCompModels: PP Standard (current template PARAMS) builds a comp sheet
 
 test('buildCompModels: PP Standard with dp 0.5 fails the 1 ft reservoir depth', () => {
   const m = buildCompModels(ppStandard(0.5)).models.find(x => x.bmpName === 'PP-STD');
+  assertClean(m);
   assert.equal(ppLine(m, 'chkReservoir').check, 'NG');
   assert.equal(m.avResult, '✗ d_gravel < 1 ft');
 });

@@ -2672,7 +2672,7 @@ return { COMP_KIND_BY_TYPE, KIND_LABEL, KIND_FILE, KIND_SPEC, SECTION_TITLES, cu
 const { GIVEN_KEYS, buildGivens } = (() => {
 // Givens: the BMP row inputs (and the PARAMS values the template looks up),
 // each an Excel input cell in_<key>. Rows: [key, label, symbol, units,
-// note (string or (geo) => string), read(geo, design, bmp, ctx), blankLabel].
+// note (string or (geo, design, bmp) => string), read(geo, design, bmp, ctx), blankLabel].
 // blankLabel is the BMP header the parser records in bmp.blankLabels when the
 // cell was blank (then the value is printed as "—").
 
@@ -2841,24 +2841,27 @@ function crStoragePp(bmp, design, ctx, o) {
   const sv = ppSizingSv({ sa: Ap, dReservoir: dp, nReservoir: nr, ksat: k }).value;
   const rv = ppRetentionValue({ subType: bmp.subType, sa: Ap, dSump: ds, nReservoir: nr, ksat: k,
     sv, retMultiplier: design.retMultiplier }).value;
-  const ud = bmp.subType === 'Underdrained Enhanced';
-  const std = bmp.subType === 'Standard';
   return [
     crL({ key: 'sv', cell: 'cs', label: 'Storage volume (DOEE Eq. 3.4)', symbol: 'Sv',
       equation: 'Sv = Ap × (dp × η_r + Ksat × t_f)',
       substituted: `${crN(Ap, 0)} × (${crN(dp)} × ${nr} + ${k} × ${PP_TF_DAYS})`, value: sv, units: 'cf',
       note: "Official '3.5 Permeable Pavement' C65" }),
-    std
-      ? crL({ key: 'rvStruct', cell: 'cs', label: 'Retention value of the BMP', symbol: 'Rv',
-          equation: 'Rv = 5 × Ap / 100', substituted: `5 × ${crN(Ap, 0)} / 100`,
-          value: rv, units: 'cf', note: "Official '3.5 Permeable Pavement' C67 (Standard)" })
-      : ud
-      ? crL({ key: 'rvStruct', cell: 'cs', label: 'Retention value of the BMP', symbol: 'Rv',
-          equation: 'Rv = Ap × (d_sump × η_r + Ksat × t_f) + 5 × Ap / 100',
-          substituted: `${crN(Ap, 0)} × (${crN(ds)} × ${nr} + ${k} × ${PP_TF_DAYS}) + 5 × ${crN(Ap, 0)} / 100`,
-          value: rv, units: 'cf', note: "Official '3.5 Permeable Pavement' C67 (Underdrained Enhanced)" })
-      : crRvStructLine(sv, design, rv),
+    crPpRvLine(bmp.subType, { Ap, ds, nr, k, sv, rv }, design),
   ];
+}
+
+// PP Rv line: official '3.5 Permeable Pavement' C67 for Standard and
+// Underdrained Enhanced; Sv × f_Rv otherwise.
+function crPpRvLine(subType, { Ap, ds, nr, k, sv, rv }, design) {
+  const line = (equation, substituted) => crL({ key: 'rvStruct', cell: 'cs',
+    label: 'Retention value of the BMP', symbol: 'Rv', equation, substituted, value: rv, units: 'cf',
+    note: `Official '3.5 Permeable Pavement' C67 (${subType})` });
+  if (subType === 'Standard') return line('Rv = 5 × Ap / 100', `5 × ${crN(Ap, 0)} / 100`);
+  if (subType === 'Underdrained Enhanced') {
+    return line('Rv = Ap × (d_sump × η_r + Ksat × t_f) + 5 × Ap / 100',
+      `${crN(Ap, 0)} × (${crN(ds)} × ${nr} + ${k} × ${PP_TF_DAYS}) + 5 × ${crN(Ap, 0)} / 100`);
+  }
+  return crRvStructLine(sv, design, rv);
 }
 
 const SWALE_ACTUAL_NOTE =
@@ -3307,6 +3310,25 @@ function ccChecksSwale(ctx, bmp, model) {
   return { lines, inputs, avResult };
 }
 
+// Drawdown text and verdict. Standard: official '3.5 Permeable Pavement'
+// C63/C64 "Not Applicable" (template col L blank), N/A whatever t_d is.
+function ccPpDrawdown(dd, design, ksat) {
+  if (dd.applies === false) {
+    const na = 'Not applicable (Standard)';
+    return { equation: "Not applicable to Standard (official '3.5 Permeable Pavement' C63/C64)",
+      substituted: na, chkSubstituted: na, chkValue: 'N/A', chkCheck: 'N/A' };
+  }
+  const equation = `t_d = ${dd.depthLabel} × η_r / Ksat   (DOEE Eq. 3.3, template col L)`;
+  if (dd.value == null) {
+    return { equation, substituted: 'Ksat = 0: no drawdown check', chkSubstituted: '—',
+      chkValue: 'N/A', chkCheck: 'N/A' };
+  }
+  const ok = dd.value <= 2;
+  return { equation, substituted: `${ccN(dd.depth)} × ${design.nReservoir} / ${ccN(ksat)}`,
+    chkSubstituted: `${ccN(dd.value)} ≤ 2`, chkValue: ok ? 'Within time' : 'Not within time',
+    chkCheck: ok ? 'OK' : 'NG' };
+}
+
 function ccChecksPp(ctx, bmp) {
   const g = bmp.pp;
   const r = sizingRulesFor(bmp);
@@ -3319,19 +3341,14 @@ function ccChecksPp(ctx, bmp) {
     nReservoir: design.nReservoir, ksat });
   // Standard: official '3.5 Permeable Pavement' C63/C64 "Not Applicable";
   // template col L is blank, so neither the drawdown line nor AV tests it.
-  const na = dd.applies === false;
+  const tdLines = ccPpDrawdown(dd, design, ksat);
   add(ccL({ key: 'td', cell: 'cs', label: 'Drawdown time', symbol: 't_d',
-    equation: na ? "Not applicable to Standard (official '3.5 Permeable Pavement' C63/C64)"
-      : `t_d = ${dd.depthLabel} × η_r / Ksat   (DOEE Eq. 3.3, template col L)`,
-    substituted: na ? 'Not applicable (Standard)'
-      : dd.value == null ? 'Ksat = 0: no drawdown check' : `${ccN(dd.depth)} × ${design.nReservoir} / ${ccN(ksat)}`,
-    value: dd.value, units: 'd' }));
+    equation: tdLines.equation, substituted: tdLines.substituted, value: dd.value, units: 'd' }));
   add(ccL({ key: 'maxTd', cell: 'in', label: 'Maximum drawdown time', symbol: '', value: 2, units: 'd',
     note: "Official '3.5 Permeable Pavement': within 2 days" }));
   add(ccL({ key: 'chkTd', cell: 'cs', label: 'Drawdown within 2 days', symbol: '',
-    equation: 't_d ≤ 2 d', substituted: na ? 'Not applicable (Standard)' : dd.value == null ? '—' : `${ccN(dd.value)} ≤ 2`,
-    value: dd.value == null ? 'N/A' : dd.value <= 2 ? 'Within time' : 'Not within time', units: '',
-    check: dd.value == null ? 'N/A' : dd.value <= 2 ? 'OK' : 'NG' }));
+    equation: 't_d ≤ 2 d', substituted: tdLines.chkSubstituted, value: tdLines.chkValue, units: '',
+    check: tdLines.chkCheck }));
   add(ccL({ key: 'minGravel', cell: 'in', label: 'Minimum reservoir depth', symbol: '', value: r.minGravel, units: 'ft', note: 'PARAMS_BMPSizingRules' }));
   add(ccL({ key: 'chkReservoir', cell: 'cs', label: 'Reservoir depth', symbol: 'dp',
     equation: 'dp ≥ minimum', substituted: `${ccN(cuZ(g.dReservoir))} ≥ ${ccN(r.minGravel)}`,

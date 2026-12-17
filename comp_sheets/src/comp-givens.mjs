@@ -1,6 +1,6 @@
 // Givens: the BMP row inputs (and the PARAMS values the template looks up),
 // each an Excel input cell in_<key>. Rows: [key, label, symbol, units,
-// note (string or (geo) => string), read(geo, design, bmp, ctx), blankLabel].
+// note (string or (geo, design, bmp) => string), read(geo, design, bmp, ctx), blankLabel].
 // blankLabel is the BMP header the parser records in bmp.blankLabels when the
 // cell was blank (then the value is printed as "—").
 import { bmpDesignFor, bmpKsat } from './aggregate.mjs';
