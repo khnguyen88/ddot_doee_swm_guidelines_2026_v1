@@ -90,8 +90,9 @@ def test_sizing_check_pp_standard_uses_pp_reservoir_rules(wb):
     """PP Standard takes the PP rules row (min reservoir depth only; no
     drawdown rule — L is blank for Standard)."""
     f = _f(wb, 48)  # AV
-    assert ('IF(AND(D6="PermeablePavement",OR(E6="Enhanced",E6="Standard")),5,'
-            in f)
+    pp = f.split('IF(D6="PermeablePavement"', 1)[1]
+    assert ('G6<INDEX(PARAMS_BMPSizingRules,IFERROR(IF(OR(E6="Enhanced",'
+            'E6="Standard"),5,IF(E6="UnderdrainedEnhanced",6,0)),0),6)') in pp
 
 
 def test_sub_type_dropdown_unchanged(wb):
@@ -101,3 +102,17 @@ def test_sub_type_dropdown_unchanged(wb):
     assert len(dvs) == 1
     assert dvs[0].formula1 == ('"Enhanced,Underdrained Enhanced,Standard,'
                                'Enhanced w/ Underdrain,—"')
+
+
+def test_sizing_rules_label_names_pp_standard(wb):
+    """PARAMS_BMPSizingRules row 5 (sheet row 89) serves PP Standard too."""
+    assert wb["PARAMS"].cell(row=89, column=1).value == "PP Enhanced / Standard"
+
+
+def test_pp_constants_named_and_formula_text_unchanged(wb):
+    """Official C62 tf and the C67 5 % term are module constants; the
+    generated formula text keeps its literal 0.083 and 5*…/100."""
+    assert bmp.PP_TF_DAYS == 0.083
+    assert bmp.PP_RV_STANDARD_PCT == 5
+    assert "I6*0.083" in _f(wb, 11)
+    assert "5*F6/100" in _f(wb, 43)

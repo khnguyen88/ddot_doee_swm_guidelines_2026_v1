@@ -207,7 +207,7 @@ def build_params_sheet(wb: Workbook) -> None:
         ("Bio Enhanced",               0.03, 0.10, 0.5,   2.0, 1.0, 0.25, None, 1),
         ("Bio Enhanced w/ Underdrain", 0.03, 0.10, 0.5,   2.0, 1.0, 0.25, None, 1),
         ("Dry Swale",                  0.03, 0.10, 0.167, 1.5, 1.0, 0.25, 0.04, 1),
-        ("PP Enhanced",                None, None, None,  None, 1.0, None, None, None),
+        ("PP Enhanced / Standard",     None, None, None,  None, 1.0, None, None, None),
         ("PP Underdrained",            None, None, None,  None, 1.0, None, None, None),
         ("Wet Swale",                  None, None, None,  None, None, None, None, None),
     ]
