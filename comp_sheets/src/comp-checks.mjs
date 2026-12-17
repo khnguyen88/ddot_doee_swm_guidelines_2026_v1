@@ -19,10 +19,13 @@ export const SIZING_RULES = {
   'Bioretention / Enhanced w/ Underdrain': ccBio(2.0),
   'Dry Swale': { saCdaMin: 0.03, saCdaMax: 0.10, minPond: 0.167, minMedia: 1.5, minGravel: 1.0,
     minFb: 0.25, maxSlope: 0.04, minCleanouts: 1 },
+  'Permeable Pavement / Standard': ccPp,
   'Permeable Pavement / Enhanced': ccPp,
   'Permeable Pavement / Underdrained Enhanced': ccPp,
 };
 // PARAMS_BMPSizingRules row order (template _sizing_check_formula row_lookup).
+// PP Standard has no row of its own: the template reads row 5
+// ("PP Enhanced / Standard"), so it is in SIZING_RULES but not listed here.
 export const SIZING_RULE_ROWS = [
   'Bioretention / Standard', 'Bioretention / Enhanced', 'Bioretention / Enhanced w/ Underdrain',
   'Dry Swale', 'Permeable Pavement / Enhanced', 'Permeable Pavement / Underdrained Enhanced',
@@ -293,14 +296,19 @@ function ccChecksPp(ctx, bmp) {
   const ksat = cuZ(bmpKsat(bmp, ctx.cdas, ctx.params));
   const dd = ppDrawdownDays({ subType: bmp.subType, dReservoir: g.dReservoir, dSump: g.dSump,
     nReservoir: design.nReservoir, ksat });
+  // Standard: official '3.5 Permeable Pavement' C63/C64 "Not Applicable";
+  // template col L is blank, so neither the drawdown line nor AV tests it.
+  const na = dd.applies === false;
   add(ccL({ key: 'td', cell: 'cs', label: 'Drawdown time', symbol: 't_d',
-    equation: `t_d = ${dd.depthLabel} × η_r / Ksat   (DOEE Eq. 3.3, template col L)`,
-    substituted: dd.value == null ? 'Ksat = 0: no drawdown check' : `${ccN(dd.depth)} × ${design.nReservoir} / ${ccN(ksat)}`,
+    equation: na ? "Not applicable to Standard (official '3.5 Permeable Pavement' C63/C64)"
+      : `t_d = ${dd.depthLabel} × η_r / Ksat   (DOEE Eq. 3.3, template col L)`,
+    substituted: na ? 'Not applicable (Standard)'
+      : dd.value == null ? 'Ksat = 0: no drawdown check' : `${ccN(dd.depth)} × ${design.nReservoir} / ${ccN(ksat)}`,
     value: dd.value, units: 'd' }));
   add(ccL({ key: 'maxTd', cell: 'in', label: 'Maximum drawdown time', symbol: '', value: 2, units: 'd',
     note: "Official '3.5 Permeable Pavement': within 2 days" }));
   add(ccL({ key: 'chkTd', cell: 'cs', label: 'Drawdown within 2 days', symbol: '',
-    equation: 't_d ≤ 2 d', substituted: dd.value == null ? '—' : `${ccN(dd.value)} ≤ 2`,
+    equation: 't_d ≤ 2 d', substituted: na ? 'Not applicable (Standard)' : dd.value == null ? '—' : `${ccN(dd.value)} ≤ 2`,
     value: dd.value == null ? 'N/A' : dd.value <= 2 ? 'Within time' : 'Not within time', units: '',
     check: dd.value == null ? 'N/A' : dd.value <= 2 ? 'OK' : 'NG' }));
   add(ccL({ key: 'minGravel', cell: 'in', label: 'Minimum reservoir depth', symbol: '', value: r.minGravel, units: 'ft', note: 'PARAMS_BMPSizingRules' }));

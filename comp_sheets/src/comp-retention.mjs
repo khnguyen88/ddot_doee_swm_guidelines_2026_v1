@@ -67,12 +67,17 @@ function crStoragePp(bmp, design, ctx, o) {
   const rv = ppRetentionValue({ subType: bmp.subType, sa: Ap, dSump: ds, nReservoir: nr, ksat: k,
     sv, retMultiplier: design.retMultiplier }).value;
   const ud = bmp.subType === 'Underdrained Enhanced';
+  const std = bmp.subType === 'Standard';
   return [
     crL({ key: 'sv', cell: 'cs', label: 'Storage volume (DOEE Eq. 3.4)', symbol: 'Sv',
       equation: 'Sv = Ap × (dp × η_r + Ksat × t_f)',
       substituted: `${crN(Ap, 0)} × (${crN(dp)} × ${nr} + ${k} × ${PP_TF_DAYS})`, value: sv, units: 'cf',
       note: "Official '3.5 Permeable Pavement' C65" }),
-    ud
+    std
+      ? crL({ key: 'rvStruct', cell: 'cs', label: 'Retention value of the BMP', symbol: 'Rv',
+          equation: 'Rv = 5 × Ap / 100', substituted: `5 × ${crN(Ap, 0)} / 100`,
+          value: rv, units: 'cf', note: "Official '3.5 Permeable Pavement' C67 (Standard)" })
+      : ud
       ? crL({ key: 'rvStruct', cell: 'cs', label: 'Retention value of the BMP', symbol: 'Rv',
           equation: 'Rv = Ap × (d_sump × η_r + Ksat × t_f) + 5 × Ap / 100',
           substituted: `${crN(Ap, 0)} × (${crN(ds)} × ${nr} + ${k} × ${PP_TF_DAYS}) + 5 × ${crN(Ap, 0)} / 100`,

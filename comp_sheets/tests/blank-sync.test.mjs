@@ -51,4 +51,7 @@ test('blank-sync: SIZING_RULES equals PARAMS_BMPSizingRules (template PARAMS row
     }));
     assert.deepEqual(SIZING_RULES[key], fromSheet, `PARAMS row ${r} (${key})`);
   });
+  // PP Standard shares the "PP Enhanced / Standard" row (template AV pp_row).
+  assert.deepEqual(SIZING_RULES['Permeable Pavement / Standard'], SIZING_RULES['Permeable Pavement / Enhanced']);
+  assert.ok(!SIZING_RULE_ROWS.includes('Permeable Pavement / Standard'));
 });

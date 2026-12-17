@@ -69,7 +69,10 @@ const CG_PP = [
       : 'HSG default from PARAMS_Ksat (most restrictive HSG in the CDA)'),
     (g, d, bmp, ctx) => bmpKsat(bmp, ctx.cdas, ctx.params), null],
   ['tf', 'Fill time', 't_f', 'd', 'DOEE: assume 0.083 days (2 hours)', () => PP_TF_DAYS, null],
-  ['retMult', 'Retention multiplier', 'f_Rv', '', 'PARAMS_BMP', (g, d) => d.retMultiplier, null],
+  ['retMult', 'Retention multiplier', 'f_Rv', '',
+    (g, d, bmp) => (bmp.subType === 'Standard'
+      ? "Not used for Standard: Rv = 5 × Ap / 100 (official '3.5 Permeable Pavement' C67)" : 'PARAMS_BMP'),
+    (g, d, bmp) => (bmp.subType === 'Standard' ? null : d.retMultiplier), null],
 ];
 
 const CG_ROWS = { bio: [...CG_STACK, ...CG_BIO], swale: [...CG_STACK, ...CG_SWALE], pp: CG_PP };
@@ -89,7 +92,7 @@ export function buildGivens(ctx, bmp, i, kind) {
     inputs[key] = value;
     lines.push(cuLine('givens', {
       key, cell: 'in', label, symbol, value, units,
-      note: typeof note === 'function' ? note(geo) : note,
+      note: typeof note === 'function' ? note(geo, design, bmp) : note,
     }));
   }
   return { section: { id: 'givens', title: SECTION_TITLES.givens, lines }, inputs };
