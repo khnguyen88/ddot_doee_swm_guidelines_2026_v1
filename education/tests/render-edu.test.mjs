@@ -672,6 +672,8 @@ test('renderPpSizingPage: Standard credits Rv = 5·A_p/100, drawdown not applica
   assert.ok(html.includes('441.5'), 'Sv = 1000 × (1 × 0.4 + 0.5 × 0.083)');
   assert.ok(/[Nn]ot applicable/.test(html), 'drawdown not applicable');
   assert.ok(!html.includes('1 × 0.4 / 0.5'), 'no drawdown number');
+  assert.ok(html.includes('t_d — not applicable (Standard)'), 'worked drawdown formula is not applicable');
+  assert.equal(html.split('t_d = d_p × η_r / Ksat').length - 1, 1, 'd_p drawdown formula only in the formula block');
   assert.ok(/authoritative compliance source/.test(html));
 });
 

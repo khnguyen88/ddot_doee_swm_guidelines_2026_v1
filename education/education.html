@@ -1783,6 +1783,10 @@ function parseBmp(sheet, canon) {
   return rows;
 }
 
+// PARAMS_BMP rows (template defined name PARAMS_BMP = PARAMS!A36:G43;
+// tests/params-range.test.mjs keeps these bounds in step with it).
+const PARAMS_BMP_ROWS = [36, 43];
+
 function parseParams(sheet) {
   // PARAMS layout (from workbook/builders/params.py):
   //   Rv table: rows 7-11 cols A-B
@@ -1820,7 +1824,7 @@ function parseParams(sheet) {
   }
 
   const bmpDesign = {};
-  for (let r = 36; r <= 43; r++) {
+  for (let r = PARAMS_BMP_ROWS[0]; r <= PARAMS_BMP_ROWS[1]; r++) {
     const type = cell(sheet, r, 1);
     const subType = cell(sheet, r, 2);
     if (!type) continue;
@@ -3299,7 +3303,8 @@ function renderPpSizingPage(project, bmps, cdas, params) {
         substitution: `${bmp.pp.sa} × (${bmp.pp.dReservoir} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)})`,
         result: `${_eduF(svTrace.value)} cf` },
       { label: `${bmp.name} — Drawdown`,
-        formula: ud ? 't_d = d_sump × η_r / Ksat ≤ 2 d' : 't_d = d_p × η_r / Ksat ≤ 2 d',
+        formula: ddTrace.applies === false ? 't_d — not applicable (Standard)'
+          : ud ? 't_d = d_sump × η_r / Ksat ≤ 2 d' : 't_d = d_p × η_r / Ksat ≤ 2 d',
         substitution: ddTrace.applies === false ? 'Not applicable to Standard (official C63)'
           : ddTrace.value != null ? `${ddTrace.depth} × ${design.nReservoir} / ${ksat}` : 'Ksat = 0 → no drawdown check',
         result: ddTrace.value != null ? `${_eduF(ddTrace.value)} d ${ddTrace.value <= 2 ? '✓' : '✗'}` : '' },

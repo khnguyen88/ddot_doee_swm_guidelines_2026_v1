@@ -314,6 +314,7 @@ test('ppRetentionValue: Standard = 5·Ap/100 (official 3.5 Permeable Pavement C6
   approx(r.value, 50, 1e-9);
   assert.equal(r.units, 'cf');
   assert.ok(r.steps[0].expr.includes('5 × Ap / 100'));
+  assert.equal(r.steps[0].sub, '5 × 1000 / 100');
 });
 
 test('ppDrawdownDays: Standard → not applicable (official C63 "Not Applicable", template col L blank)', () => {
@@ -321,6 +322,13 @@ test('ppDrawdownDays: Standard → not applicable (official C63 "Not Applicable"
   assert.equal(r.value, null);
   assert.equal(r.applies, false);
   assert.equal(ppDrawdownDays({ subType: 'Enhanced', dReservoir: 1, nReservoir: 0.4, ksat: 0.5 }).applies, true);
+  // Ksat 0 still takes the Standard path, not the "Ksat = 0 → no drawdown check" path.
+  const z = ppDrawdownDays({ subType: 'Standard', dReservoir: 1, dSump: 0, nReservoir: 0.4, ksat: 0 });
+  assert.equal(z.applies, false);
+  assert.equal(z.value, null);
+  assert.equal(z.steps[0].eval, 'Not Applicable');
+  assert.equal(ppDrawdownDays({ subType: 'Underdrained Enhanced', dReservoir: 1.5, dSump: 0.5,
+    nReservoir: 0.4, ksat: 0.5 }).applies, true);
 });
 
 test('ppRetentionValue: Enhanced = Sv × multiplier', () => {

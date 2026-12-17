@@ -583,7 +583,8 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
         substitution: `${bmp.pp.sa} × (${bmp.pp.dReservoir} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)})`,
         result: `${_eduF(svTrace.value)} cf` },
       { label: `${bmp.name} — Drawdown`,
-        formula: ud ? 't_d = d_sump × η_r / Ksat ≤ 2 d' : 't_d = d_p × η_r / Ksat ≤ 2 d',
+        formula: ddTrace.applies === false ? 't_d — not applicable (Standard)'
+          : ud ? 't_d = d_sump × η_r / Ksat ≤ 2 d' : 't_d = d_p × η_r / Ksat ≤ 2 d',
         substitution: ddTrace.applies === false ? 'Not applicable to Standard (official C63)'
           : ddTrace.value != null ? `${ddTrace.depth} × ${design.nReservoir} / ${ksat}` : 'Ksat = 0 → no drawdown check',
         result: ddTrace.value != null ? `${_eduF(ddTrace.value)} d ${ddTrace.value <= 2 ? '✓' : '✗'}` : '' },
