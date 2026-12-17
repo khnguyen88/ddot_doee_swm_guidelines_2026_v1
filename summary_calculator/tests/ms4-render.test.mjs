@@ -51,3 +51,8 @@ test('Detention (2020 CDA) page footer notes the Tidal MS4 2-yr waiver', () => {
   const html = renderDoeeDetentionBmpSheet(project, det);
   assert.ok(html.includes('Tidal MS4'));
 });
+
+test('Site Compliance: minimum-requirements note points PROW SDAs to the DOEE MEP procedure', () => {
+  const html = renderCompliancePage(project, rows, minReq);
+  assert.match(html, /PROW SDAs[^<]*Maximum Extent Practicable \(MEP\)/);
+});

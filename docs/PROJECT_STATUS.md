@@ -39,6 +39,7 @@
 4. **Mixed MLD + MSI sites:** the template's Trigger Type is project-wide, so a site with both can't be represented per SDA.
 5. **DOEE detention vs template mirror:** DOEE's '3. Detention' reads only MLD/PROW areas and zeroes PROW SDAs; the template's DOEE_DETENTION mirror computes every SDA. Project-specific detention CNs are not written (DOEE's CN cells are formulas).
 6. **The SWMP-BMP Calc output is `.xlsx` by default; an opt-in `.xlsm` copy is also offered.** The official file is `.xlsm`. Both downloads are macro-free: the VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block them; the `.xlsm` differs only in package type (Excel opens it as FileFormat 52 with no VBA project; `olevba` finds no macros). Still confirm which extension DOEE accepts; spot-check a download with Microsoft Defender.
+7. **DOEE quirk, '2. BMP Data' col O:** its VLOOKUP of the BMP's SDA reads only 'Site Data' D5:E21, the rows for SDAs 1–13 ('1. Site Drainage Areas' rows 9–21), so DOEE returns #N/A in O (and Y) for BMPs in SDAs 14–17. The template's DOEE_BMP_DATA N looks the SDA up over all 20 rows and computes a real minimum vehicular volume instead. Expect that difference only on sites with more than 13 SDAs; none of the samples has one.
 
 ## Lessons learned (keep for any rewrite)
 

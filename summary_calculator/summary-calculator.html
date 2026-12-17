@@ -672,9 +672,7 @@ function _sdaAreasFromRows(sdaRows, which) {
     if (k) out[k] += row[key] || 0;
   }
   return out;
-}
-
-// `ms4` = PROJECT Sewer System: "Tidal MS4" waives the 2-yr check (DOEE AD7).function detentionSummary(sdas, p2In, p15In, detentionCn, ms4 = null) {
+}function detentionSummary(sdas, p2In, p15In, detentionCn) {
   // sdas can either be: (a) list of per-SDA {sdaId, pre, post} objects (pre-aggregated), or
   // (b) list of SDA data rows with landUse + preIn + postIn. We detect by checking for
   //     'pre' / 'post' keys on the first element.
@@ -707,7 +705,7 @@ function _sdaAreasFromRows(sdaRows, which) {
     return {
       sdaId: sda.sdaId,
       preCn, postCn,
-      p2PreQ, p2PostQ, p2Required: ms4 !== 'Tidal MS4' && p2PostQ > p2PreQ,
+      p2PreQ, p2PostQ, p2Required: p2PostQ > p2PreQ,
       p15PreQ, p15PostQ, p15Required: p15PostQ > p15PreQ,
     };
   });
@@ -2003,7 +2001,7 @@ function _svForBmp(bmp, params, cdaRows = []) {
 
 // CDA post land cover (CDA_Proposed col E, Within LOD) summed by land use:
 // every CDA row with this id. null when the BMP has no CDA or the CDA has
-// no rows (template BMP col AR = "" → no cap).function cdaCoverByLandUse(cdas, cdaId) {
+// no rows (template BMP col AR = "").function cdaCoverByLandUse(cdas, cdaId) {
   if (!cdaId) return null;
   const rows = (cdas || []).filter(c => c.cdaId === cdaId);
   if (!rows.length) return null;
@@ -2051,7 +2049,8 @@ function _bmpBase(bmp, cdas, params) {
 //   U = MAX(R − T, 0) (col CG)              X = Downstream BMP (col CD)
 // Only rows whose Train Check (col CH) is ✓ route volume. Self-routed rows
 // and loop members receive nothing. A BMP with no CDA gets R = Q when a ✓
-// row routes to it, else no cap. Names match case-insensitively (Excel).const TRAIN = {
+// row routes to it, else R = 0: no structural credit (DOEE T = MIN(Rv, R)).
+// Names match case-insensitively (Excel).const TRAIN = {
   OK:          '✓',
   SELF:        '⚠ Downstream BMP is itself',
   NOT_FOUND:   '⚠ Downstream BMP not found',
@@ -2106,7 +2105,7 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 // Template cols AO..AS + CD..CH for every BMP row (same order as `bmps`):
 //   { sv, structuralRv, treeRv, rvUncapped, maxCredit (P), hasCap,
 //     downstream, trainCheck, upstreamIn (Q), upstreamFrom: [names],
-//     maxToBmp (R, null = no cap), remaining (U, null when R is null),
+//     maxToBmp (R, null = no CDA and nothing routed in: no structural credit), remaining (U, null when R is null),
 //     rvApplied (T + trees), warning }
 // Computed upstream-first (memoised DFS over the ✓ edges, which are acyclic
 // because every loop member is flagged).function trainOutputs(bmps, cdas, params) {
@@ -2129,7 +2128,9 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
     for (const j of from) upstreamIn += solve(j).remaining ?? 0;
     const maxToBmp = b.hasCap ? b.maxCredit + upstreamIn
                    : (from.length ? upstreamIn : null);
-    const capped = maxToBmp == null ? b.structuralRv : Math.min(b.structuralRv, maxToBmp);
+    // No CDA and nothing routed in: DOEE R = P + Q = 0, so T = MIN(Rv, 0) = 0
+    // (template col AS: CF = "" → tree credit only).
+    const capped = maxToBmp == null ? 0 : Math.min(b.structuralRv, maxToBmp);
     const remaining = maxToBmp == null ? null : Math.max(maxToBmp - b.structuralRv, 0);
     out[i] = {
       ...b,
@@ -3416,7 +3417,8 @@ function _minReqBlock(project, minReq) {
       'required and the SDA fails), and outside the PROW the runoff from vehicular access areas ' +
       'must be retained or treated by BMPs whose CDAs cover that area (per BMP: retained + ' +
       'additional treatment ≥ 1/2 of 0.95·P·vehicular area). In an AWDZ, retained + treated must ' +
-      'also cover SWRv + WQTv (1.7″). The official DOEE calculator is the authoritative compliance source.');
+      'also cover SWRv + WQTv (1.7″). The official DOEE calculator is the authoritative compliance source.') +
+    renderNote("PROW SDAs that do not meet SWRv or these minimums follow DOEE's Maximum Extent Practicable (MEP) procedure; the calculator still reports them as not met.");
 }function renderCompliancePage(project, rows, minReq = null) {
   const { perRow, siteTotal } = swrvComplianceTableRows(rows, false /* verbose */, minReq);
   const dataRows = perRow.map(r => [
@@ -3868,7 +3870,7 @@ function buildDeck(parsed) {
   const tr55WithNet   = { ...tr55,   netCf: tr55.deltaCf   - bmpTotalCf,
                           pass: (tr55.deltaCf   - bmpTotalCf) <= 0 };
   const detention = detentionSummary(
-    sdas, params.detention.p2In, params.detention.p15In, params.detentionCn, project.ms4,
+    sdas, params.detention.p2In, params.detention.p15In, params.detentionCn,
   );
   const detentionBmp = detentionBmpRollup(
     parsed.cdaExisting, parsed.cdaProposed, bmps, params, project.ms4,

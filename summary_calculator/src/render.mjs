@@ -824,7 +824,8 @@ function _minReqBlock(project, minReq) {
       'required and the SDA fails), and outside the PROW the runoff from vehicular access areas ' +
       'must be retained or treated by BMPs whose CDAs cover that area (per BMP: retained + ' +
       'additional treatment ≥ 1/2 of 0.95·P·vehicular area). In an AWDZ, retained + treated must ' +
-      'also cover SWRv + WQTv (1.7″). The official DOEE calculator is the authoritative compliance source.');
+      'also cover SWRv + WQTv (1.7″). The official DOEE calculator is the authoritative compliance source.') +
+    renderNote("PROW SDAs that do not meet SWRv or these minimums follow DOEE's Maximum Extent Practicable (MEP) procedure; the calculator still reports them as not met.");
 }
 
 export function renderCompliancePage(project, rows, minReq = null) {

@@ -44,3 +44,8 @@ test('Site Compliance edu page: status reflects DOEE minimum requirements', () =
   const html = renderSiteComplianceEduPage(project, rows, minReq);
   assert.ok(html.includes('✗ FAIL — min. req.'));
 });
+
+test('MS4 minimum requirements page: PROW SDAs follow the DOEE MEP procedure', () => {
+  const minReq = doeeMinimumRequirements(project, sdas, bmps, cdas, params);
+  assert.match(renderDoeeMinimumRequirementsEduPage(project, minReq), /PROW SDAs[^<]*Maximum Extent Practicable \(MEP\)/);
+});
