@@ -83,6 +83,9 @@ export const target = {
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
     ] };
   },
+  // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
+  retentionDepths: (parsed) => doeeRetentionDepths(parsed),
+
   signatureSheets: [
     'Compliance Check Summary',
     '1. Site Drainage Areas',
@@ -166,9 +169,9 @@ export const target = {
     },
 
     // ---------------- Per-SDA detention CNs ----------------
-    // The blank already drops default CN values (70/74/98/98) into G/I/K/M via
-    // simple formulas. We overwrite those with the parameter-driven values so
-    // that any project-specific adjustments carry through.
+    // G/I/K/M are formula cells in the blank (=70/74/98/98) and the surgical
+    // writer preserves formulas, so these writes are no-ops unless DOEE turns
+    // them into input cells.
     {
       sheet: '3. Detention',
       firstDataRow: 8,
@@ -215,10 +218,10 @@ export const target = {
     bmpGroup:                (bmp) => _bmpGroup(bmp),
     bmpTreeCount:            (bmp) => _bmpTreeCount(bmp),
 
-    cdaNaturalSf:            (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Natural (Woods)']),
-    cdaCompactedSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Compacted (Open Space)']),
-    cdaImperviousSf:         (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Impervious Vehicular', 'Impervious Non-Vehicular']),
-    cdaBmpSf:                (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['BMP']),
+    cdaNaturalSf:            (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, NATURAL),
+    cdaCompactedSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, COMPACTED),
+    cdaImperviousSf:         (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, IMPERVIOUS),
+    cdaBmpSf:                (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, BMP),
     cdaVehicularSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, VEHICULAR),
 
     sv:                      (bmp, p) => bmpSv(bmp, p),
@@ -236,10 +239,13 @@ export const target = {
 
 
 // DOEE's retention depths, 'Site Data' N19 (MLD/PROW) and U19 (MSI), from the
-// cells this mapping writes to '1. Site Drainage Areas' (SUMIF on E = yes/no):
+// cells this mapping writes to '1. Site Drainage Areas'. Every MLD/PROW column
+// is summed with SUMIF on E = "yes" / "no", so an SDA with In PROW blank adds
+// nothing; the MSI columns (Z..AD, K) are summed unfiltered.
 //   F19 / M19 = post MLD/PROW total (P+Q+R+T) of PROW / non-PROW SDAs
 //   T19 = post MSI total (Z+AA+AB+AD); AA19 = F19 + M19 + T19
 //   cond = impervious + BMP (R, AB, T, AD) ≥ 2500 OR pre natural (F, K) > 0
+// Checked against real-Excel N19 / U19: tests/mappings/retention-depth-cases.mjs.
 //   N19 = M19+F19 ≥ 5000 & cond ? 1.2 : M19 > 0 & AA19 ≥ 5000 & cond ? (AWDZ 1 : 0.8) : 0
 //   U19 = T19 > 0 & AA19 ≥ 5000 & cond ? (AWDZ 1 : 0.8) : 0
 function doeeRetentionDepths(parsed) {
@@ -253,6 +259,7 @@ function doeeRetentionDepths(parsed) {
     if (msi) T19 += post;
     else if (prow === 'yes') F19 += post;
     else if (prow === 'no') M19 += post;
+    else continue;   // In PROW blank: outside every MLD/PROW SUMIF
     impBmp += imp + bmp;
     preNat += s(NATURAL, 'preIn');
   }
@@ -273,8 +280,10 @@ function retentionDepthWarnings(parsed) {
   const depth = doeeRetentionDepths(parsed)[msi ? 'msi' : 'mld'];
   if (!Number.isFinite(target) || Math.abs(depth - target) < 1e-9) return [];
   const area = msi ? 'Major Substantial Improvement' : 'Major Land Disturbing / PROW';
+  const why = depth === 0
+    ? ` — the site is below DOEE's area thresholds, so DOEE requires no retention volume` : '';
   return [`DOEE's calculator computes a retention depth ${depth}″ for ${area} areas ` +
-    `('Site Data' ${msi ? 'U19' : 'N19'}, from the Trigger Type, AWDZ and the site areas) ` +
+    `('Site Data' ${msi ? 'U19' : 'N19'}, from the Trigger Type, AWDZ and the site areas)${why} ` +
     `but PROJECT Retention Target is ${target}″ — DOEE's SWRv will not match the template's`];
 }
 

@@ -11,7 +11,9 @@
 #     AS retained = DOEE_COMPLIANCE C
 #   SWMP-BMP Calc per BMP: Sv = AO, Rv = AQ - AN (structural). Swale Method =
 #     Actual is a documented deviation (the official sheet computes DOEE Eq.
-#     3.23) and is reported as expected, not as a mismatch.
+#     3.23) and is reported as expected, not as a mismatch. A SWMP-BMP Calc
+#     output that matches no template BMP counts as a mismatch.
+# export-official.mjs also writes an MSI variant of each sample (<Name>-MSI).
 param([Parameter(Mandatory)][string]$Dir)
 $ErrorActionPreference = 'Stop'
 $manifest = Get-Content (Join-Path $Dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -31,6 +33,11 @@ function Add-Check($label, $official, $template) {
   $script:n++
   if (-not (Test-Close $official $template)) { [void]$script:mism.Add("$label | official=$official | template=$template") }
 }
+# Column letters -> 1-based index into a Range.Value2 array starting at $start.
+function Get-Col([string]$letters, [string]$start = 'A') {
+  $n = { param($s) $x = 0; foreach ($ch in $s.ToUpper().ToCharArray()) { $x = $x * 26 + ([int]$ch - 64) }; $x }
+  return (& $n $letters) - (& $n $start) + 1
+}
 function Get-SdaKey($v) { $m = [regex]::Match("$v", '\d+'); if ($m.Success) { return [int]$m.Value } return $null }
 function Open-Calc($path) { $wb = $xl.Workbooks.Open($path, 0, $true); $xl.CalculateFull(); return $wb }
 
@@ -38,62 +45,74 @@ try {
   foreach ($sample in ($manifest | Select-Object -ExpandProperty sample -Unique)) {
     $items = @($manifest | Where-Object { $_.sample -eq $sample })
     $twb = Open-Calc $items[0].template
-    $b = $twb.Worksheets.Item('BMP').Range('A6:CH55').Value2
-    $tBmp = @{}
-    for ($i = 1; $i -le 50; $i++) {
-      $name = "$($b[$i,1])"; if ($name -eq '') { continue }
-      $an = Get-Num $b[$i,40]; if ($null -eq $an) { $an = 0.0 }
-      $tBmp[$name] = @{ Type = "$($b[$i,4])"; AO = $b[$i,41]; AQ = $b[$i,43]; AR = $b[$i,44]; AS = $b[$i,45]; AN = $an; CE = $b[$i,83]; CF = $b[$i,84]; CG = $b[$i,85] }
-    }
-    $sda = $twb.Worksheets.Item('DOEE_SDA').Range('A4:L23').Value2
-    $cmp = $twb.Worksheets.Item('DOEE_COMPLIANCE').Range('A4:C23').Value2
-    $tSda = @{}
-    for ($i = 1; $i -le 20; $i++) {
-      $k = Get-SdaKey $sda[$i,1]; if ($null -eq $k) { continue }
-      $tSda[$k] = @{ SWRv = $sda[$i,12] }
-    }
-    for ($i = 1; $i -le 20; $i++) {
-      $k = Get-SdaKey $cmp[$i,1]; if ($null -ne $k -and $tSda.ContainsKey($k)) { $tSda[$k].Retained = $cmp[$i,3] }
-    }
-    $twb.Close($false)
+    try {
+      # Template BMP sheet (A6:CH55): A name, D type, AN tree credit, AO Sv,
+      # AQ Rv, AR max credit, AS retention, CE upstream, CF max to BMP, CG remaining.
+      $b = $twb.Worksheets.Item('BMP').Range('A6:CH55').Value2
+      $tBmp = @{}
+      for ($i = 1; $i -le 50; $i++) {
+        $name = "$($b[$i,(Get-Col 'A')])"; if ($name -eq '') { continue }
+        $an = Get-Num $b[$i,(Get-Col 'AN')]; if ($null -eq $an) { $an = 0.0 }
+        $tBmp[$name] = @{ Type = "$($b[$i,(Get-Col 'D')])"; AN = $an
+          AO = $b[$i,(Get-Col 'AO')]; AQ = $b[$i,(Get-Col 'AQ')]; AR = $b[$i,(Get-Col 'AR')]; AS = $b[$i,(Get-Col 'AS')]
+          CE = $b[$i,(Get-Col 'CE')]; CF = $b[$i,(Get-Col 'CF')]; CG = $b[$i,(Get-Col 'CG')] }
+      }
+      # DOEE_SDA A4:L23 (A SDA, L SWRv); DOEE_COMPLIANCE A4:C23 (A SDA, C retained).
+      $sda = $twb.Worksheets.Item('DOEE_SDA').Range('A4:L23').Value2
+      $cmp = $twb.Worksheets.Item('DOEE_COMPLIANCE').Range('A4:C23').Value2
+      $tSda = @{}
+      for ($i = 1; $i -le 20; $i++) {
+        $k = Get-SdaKey $sda[$i,(Get-Col 'A')]; if ($null -eq $k) { continue }
+        $tSda[$k] = @{ SWRv = $sda[$i,(Get-Col 'L')] }
+      }
+      for ($i = 1; $i -le 20; $i++) {
+        $k = Get-SdaKey $cmp[$i,(Get-Col 'A')]; if ($null -ne $k -and $tSda.ContainsKey($k)) { $tSda[$k].Retained = $cmp[$i,(Get-Col 'C')] }
+      }
+    } finally { $twb.Close($false) }
 
     foreach ($it in $items) {
       $path = Join-Path $Dir $it.file
       if ($it.target -eq 'general-retention') {
         $wb = Open-Calc $path
+        try {
+        # '2. BMP Data' A7:U55: E name, P max credit, Q upstream, R max to BMP, T retention, U remaining.
         $r = $wb.Worksheets.Item('2. BMP Data').Range('A7:U55').Value2
         # One official row per BMP, plus one row per extra tree class (name + " 2"...):
         # compare P/Q/R/U on the first row, T summed over every row of the name.
         $first = @{}; $tSum = @{}
         for ($i = 1; $i -le 49; $i++) {
-          $name = "$($r[$i,5])"
+          $name = "$($r[$i,(Get-Col 'E')])"
           # Extra tree-class rows carry the BMP name plus " 2", " 3", ...
           if (-not $tBmp.ContainsKey($name)) { $name = $name -replace ' \d+$', '' }
           if ($name -eq '' -or -not $tBmp.ContainsKey($name)) { continue }
           if (-not $first.ContainsKey($name)) { $first[$name] = $i; $tSum[$name] = 0.0 }
-          $v = Get-Num $r[$i,20]; if ($null -ne $v) { $tSum[$name] += $v }
+          $v = Get-Num $r[$i,(Get-Col 'T')]; if ($null -ne $v) { $tSum[$name] += $v }
         }
         $matched = $first.Count
         foreach ($name in $first.Keys) {
           $i = $first[$name]; $t = $tBmp[$name]
           $lbl = "$sample GR $name"
-          Add-Check "$lbl P(max credit)" $r[$i,16] $t.AR
-          Add-Check "$lbl Q(upstream)" $r[$i,17] $t.CE
-          Add-Check "$lbl R(max to BMP)" $r[$i,18] $t.CF
+          Add-Check "$lbl P(max credit)" $r[$i,(Get-Col 'P')] $t.AR
+          Add-Check "$lbl Q(upstream)" $r[$i,(Get-Col 'Q')] $t.CE
+          Add-Check "$lbl R(max to BMP)" $r[$i,(Get-Col 'R')] $t.CF
           Add-Check "$lbl T(retention, all rows)" $tSum[$name] (Get-Num $t.AS)
-          Add-Check "$lbl U(remaining)" $r[$i,21] $t.CG
+          Add-Check "$lbl U(remaining)" $r[$i,(Get-Col 'U')] $t.CG
         }
         if ($matched -ne $tBmp.Count) { [void]$mism.Add("$sample GR: matched $matched of $($tBmp.Count) template BMP rows by name") }
+        # '1. Site Drainage Areas' D9:AS25: D SDA number, AJ SWRv, AS retained.
         $s = $wb.Worksheets.Item('1. Site Drainage Areas').Range('D9:AS25').Value2
         foreach ($k in $tSda.Keys) {
           $row = $null
-          for ($i = 1; $i -le 17; $i++) { if ((Get-SdaKey $s[$i,1]) -eq $k) { $row = $i } }
+          for ($i = 1; $i -le 17; $i++) { if ((Get-SdaKey $s[$i,(Get-Col 'D' 'D')]) -eq $k) { $row = $i } }
           if ($null -eq $row) { [void]$mism.Add("$sample GR SDA $k not found"); continue }
-          Add-Check "$sample GR SDA $k SWRv(AJ)" $s[$row,33] $tSda[$k].SWRv
-          Add-Check "$sample GR SDA $k retained(AS)" $s[$row,42] $tSda[$k].Retained
+          Add-Check "$sample GR SDA $k SWRv(AJ)" $s[$row,(Get-Col 'AJ' 'D')] $tSda[$k].SWRv
+          Add-Check "$sample GR SDA $k retained(AS)" $s[$row,(Get-Col 'AS' 'D')] $tSda[$k].Retained
         }
-        $wb.Close($false)
-      } elseif ($it.target -eq 'swmp-bmp-calc' -and $null -ne $it.bmp) {
+        } finally { $wb.Close($false) }
+      } elseif ($it.target -eq 'swmp-bmp-calc') {
+        if ($null -eq $it.bmp -or -not $tBmp.ContainsKey($it.bmp.name)) {
+          [void]$mism.Add("$sample SWMP output '$($it.file)' matches no template BMP"); continue
+        }
         $t = $tBmp[$it.bmp.name]
         $cells = switch ($it.bmp.type) {
           'Permeable Pavement' { @('3.5 Permeable Pavement', 'C65', 'C67') }
@@ -104,9 +123,10 @@ try {
         }
         if ($null -eq $cells) { continue }   # tree-only rows: compared per SDA via General Retention
         $wb = Open-Calc $path
-        $ws = $wb.Worksheets.Item($cells[0])
-        $sv = $ws.Range($cells[1]).Value2; $rv = $ws.Range($cells[2]).Value2
-        $wb.Close($false)
+        try {
+          $ws = $wb.Worksheets.Item($cells[0])
+          $sv = $ws.Range($cells[1]).Value2; $rv = $ws.Range($cells[2]).Value2
+        } finally { $wb.Close($false) }
         $lbl = "$sample SWMP $($it.bmp.name)"
         if ($it.bmp.swaleMethod -eq 'Actual') {
           [void]$expected.Add("$lbl (Swale Method = Actual): official Sv=$sv Rv=$rv vs template Sv=$($t.AO) Rv=$((Get-Num $t.AQ) - $t.AN)")

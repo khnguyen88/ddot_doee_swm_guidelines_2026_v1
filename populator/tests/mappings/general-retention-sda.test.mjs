@@ -164,3 +164,22 @@ test('warns that DOEE D4 needs a Tidal / Non-tidal MS4 or CSS w/ GI / tunnels ch
   const w = (await populate(await parsedSample('MinnesotaAve'))).warnings.map(String);
   assert.ok(w.some(x => /D4/.test(x) && /Non-tidal MS4/.test(x)), JSON.stringify(w));
 });
+
+// ----- DOEE 'Site Data' N19 / U19: frozen real-Excel values -----
+const { DEPTH_CASES, caseProject } = await import('./retention-depth-cases.mjs');
+
+for (const c of DEPTH_CASES) {
+  test(`retention depths match Excel 'Site Data' N19/U19: ${c.name}`, async () => {
+    const p = caseProject(await parsedSample('TwoMethods'), c);
+    assert.deepEqual(mapping.retentionDepths(p), { mld: c.excel.N19, msi: c.excel.U19 });
+    const depth = c.trigger === 'MSI' ? c.excel.U19 : c.excel.N19;
+    p.project.rainfallRetention = depth === 0 ? 1.2 : depth;
+    const w = mapping.build(p).warnings.map(String).filter(x => /retention depth/.test(x));
+    if (depth === 0) {
+      assert.equal(w.length, 1, JSON.stringify(w));
+      assert.match(w[0], /below DOEE's area thresholds, so DOEE requires no retention volume/);
+    } else {
+      assert.deepEqual(w, []);
+    }
+  });
+}

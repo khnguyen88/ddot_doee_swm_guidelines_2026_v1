@@ -89,6 +89,7 @@ export async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}
   const warnings = [...buildWarnings];
 
   // Fan-out path: effective.fanOut is an array of {filename, cells}.
+  // (clearCells applies to the single-output path only; fan-out ignores it.)
   // Reuse the already-opened `xlsx` for entry 0; clone the blank bytes for 1..N.
   if (Array.isArray(effective.fanOut) && effective.fanOut.length > 0) {
     const outputs = [];
