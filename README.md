@@ -2,6 +2,8 @@
 
 Reference documents and summaries for DC stormwater management guidelines (DOEE/DDOT), compiled for the 2026 project cycle.
 
+> **Project status:** version 1 is feature-complete and will be archived; new work continues in version 2. The final verification, open items and lessons for v2 are in [`docs/V2_HANDOFF.md`](docs/V2_HANDOFF.md).
+
 ## 🌐 Live apps (GitHub Pages)
 
 Open any of the four apps directly in a browser — no install, works offline once loaded:
