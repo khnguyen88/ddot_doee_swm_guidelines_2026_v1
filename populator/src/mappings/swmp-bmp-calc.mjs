@@ -4,7 +4,8 @@
 // are plain .xlsx so enterprise endpoint protection does not block them.
 //
 // Each parsed BMP of a supported type (Permeable Pavement, Bioretention,
-// Dry Swale, Wet Swale, Grass Channel, Planted Trees, Preserve Trees)
+// Dry Swale, Wet Swale, Grass Channel, Impervious Surface Disconnection,
+// Planted Trees, Preserve Trees)
 // produces its own output file
 // via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsx per BMP.
 // Each output has only its one BMP's cells populated on its one type-
@@ -75,6 +76,11 @@
 //     whose Sub-Type has no PARAMS row (template Sv = 0, no credit) gets no
 //     file, only the "not in PARAMS" warning.
 //
+//   3.4 Impervious Surface Discon. (rows 26-29, one per disconnection type):
+//     C26 D-1 (A/B) / C27 D-1 (C/D) / C28 D-2 / C29 D-3 = SAp (BMP col CP).
+//     D = rate·C/100 (4 / 2 / 6 / 4) and E (gal) are formulas — not written.
+//     An unknown Sub-Type (no PARAMS row) or a blank SAp gets no file.
+//
 // NOT populated:
 //   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
 //        comes from DOEE's separate RWH calculator (rainwater-harvesting.mjs),
@@ -82,7 +88,6 @@
 //        gives it a tree-sheet file).
 // NOT populated — the template's BMP sheet has no type or inputs for these:
 //   3.2  Green Roof
-//   3.4  Impervious Surface Disconnection
 //   3.8  Infiltration
 //   3.10, 3.11  SW Ponds + Wetlands
 //
@@ -96,7 +101,7 @@
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
 
-import { ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS } from './bmp-sv.mjs';
+import { ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS, DISC_SWMP_ROW } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
 import { fanOutNamer } from './fan-out.mjs';
 
@@ -220,6 +225,16 @@ export const target = {
             { sheet, ref: 'C22', value: bmp.subType === 'Amended Soils' ? 'Yes' : 'No' },
             { sheet, ref: 'D22', value: gcSv },
           );
+        }
+      } else if (bmp.type === 'Impervious Surface Disconnection') {
+        if (!bmp.disc) { warnings.push(`${bmp.name}: missing disc sub-object; skipped.`); continue; }
+        // One row per disconnection type (C26..C29 = SAp; D = rate·C/100 is
+        // a formula). Unknown sub-type (no PARAMS row, no template credit)
+        // or a blank SAp: no file.
+        const row = DISC_SWMP_ROW[bmp.subType];
+        const sap = bmp.disc.sap;
+        if (row && bmpSv(bmp, parsed) != null && typeof sap === 'number' && Number.isFinite(sap)) {
+          cells.push({ sheet, ref: `C${row}`, value: sap });
         }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }

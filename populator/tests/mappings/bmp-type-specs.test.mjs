@@ -14,6 +14,7 @@ test('BMP_TYPE_SPECS: SWMP-BMP Calc sheet per type', () => {
     'Wet Swale':          '3.9 O-3 Wet Swale',
     'Grass Channel':      '3.9 O-1 Grass Channel',
     'Rainwater Harvesting': null,   // '3.3' has no inputs: the RWH calculator instead
+    'Impervious Surface Disconnection': '3.4 Impervious Surface Discon.',
     'Planted Trees':      '3.14 Tree Planting Preservation',
     'Preserve Trees':     '3.14 Tree Planting Preservation',
   });

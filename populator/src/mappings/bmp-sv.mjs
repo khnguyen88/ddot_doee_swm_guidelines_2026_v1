@@ -20,6 +20,9 @@
 //     '3.9 O-1' D22, Guidebook Eq. 3.22), only with a PARAMS row (AO gate).
 //   Rainwater Harvesting: the Sv from DOEE's RWH calculator (template CO;
 //     'Storage Volume Results (in ft3)' row 20), only with a PARAMS row.
+//   Impervious Surface Disconnection: the Rv rate·SAp/100 held as its Sv
+//     (template CQ; SWMP-BMP Calc '3.4 Impervious Surface Discon.' D26:D29),
+//     only with a PARAMS row.
 
 export const PP_TF_DAYS = 0.083;
 
@@ -37,9 +40,29 @@ export const BMP_TYPE_SPECS = {
   // '3.3 Rainwater Harvesting' has no inputs: the Sv comes from DOEE's
   // separate RWH calculator (rainwater-harvesting.mjs), so no SWMP file.
   'Rainwater Harvesting': { params: true, swmpSheet: null },
+  'Impervious Surface Disconnection': { params: true, swmpSheet: '3.4 Impervious Surface Discon.' },
   'Planted Trees':      { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
   'Preserve Trees':     { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
 };
+
+// Impervious Surface Disconnection: official SWMP-BMP Calc '3.4 Impervious
+// Surface Discon.' row per type and its rate (D = rate·C/100, CF per 100 SF
+// of receiving area; Guidebook Table 3-10), plus the General Retention
+// 'BMP Types' A4:A7 group and SWDB 'BMP Types' type names.
+export const DISC_RATE = Object.freeze({ 'D-1 (A/B)': 4, 'D-1 (C/D)': 2, 'D-2': 6, 'D-3': 4 });
+export const DISC_SWMP_ROW = Object.freeze({ 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 });
+export const DISC_GR_GROUP = Object.freeze({
+  'D-1 (A/B)': 'Disconnection to a Pervious Area (A/B Soils)',
+  'D-1 (C/D)': 'Disconnection to a Pervious Area (C/D Soils)',
+  'D-2':       'Disconnection to a Conservation Area',
+  'D-3':       'Disconnection to Amended Soils',
+});
+export const DISC_SWDB_TYPE = Object.freeze({
+  'D-1 (A/B)': 'Simple disconnection to a pervious area - A/B Soils',
+  'D-1 (C/D)': 'Simple disconnection to a pervious area - C/D Soils',
+  'D-2':       'Simple disconnection to a conservation area',
+  'D-3':       'Simple disconnection to amended soils',
+});
 
 export const PARAM_BMP_TYPES = new Set(
   Object.keys(BMP_TYPE_SPECS).filter(t => BMP_TYPE_SPECS[t].params));
@@ -163,6 +186,9 @@ export function bmpSv(bmp, parsed) {
   }
   if (bmp.type === 'Rainwater Harvesting' && bmp.rwh) {
     return _num(bmp.rwh.sv);
+  }
+  if (bmp.type === 'Impervious Surface Disconnection' && bmp.disc) {
+    return (DISC_RATE[bmp.subType] ?? 0) * _num(bmp.disc.sap) / 100;
   }
   return null;
 }

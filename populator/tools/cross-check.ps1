@@ -223,6 +223,12 @@ try {
           'Dry Swale'          { @('3.9 O-2 Dry Swale', 'C37', 'C38') }
           'Wet Swale'          { @('3.9 O-3 Wet Swale', 'E20', 'F20') }
           'Grass Channel'      { @('3.9 O-1 Grass Channel', 'D22', 'E22') }
+          # One row per disconnection type; its D (Rv = rate*SAp/100) is
+          # both the template's Sv (AO holds the Rv) and its structural Rv.
+          'Impervious Surface Disconnection' {
+            $dr = @{ 'D-1 (A/B)' = 26; 'D-1 (C/D)' = 27; 'D-2' = 28; 'D-3' = 29 }[[string]$it.bmp.subType]
+            if ($dr) { @('3.4 Impervious Surface Discon.', "D$dr", "D$dr") } else { $null }
+          }
           default              { $null }
         }
         if ($null -eq $cells) { continue }   # tree-only rows: compared per SDA via General Retention

@@ -49,7 +49,7 @@
 //
 // Signature sheets picked to detect template drift.
 
-import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
+import { bmpSv, bmpParamWarnings, DISC_GR_GROUP } from './bmp-sv.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix, isTreeType } from './tree-rows.mjs';
 import { trainWarnings, officialDownstreamId } from './train.mjs';
 
@@ -179,6 +179,9 @@ export const target = {
         { col: 'D', from: '*derive:bmpNumberInSda' },
         { col: 'E', from: 'name' },
         { col: 'F', from: '*derive:bmpGroup' },
+        // G = Disconnection Area (Only for Impervious Disconnection BMPs):
+        // DOEE's T = MIN(rate·G, R) for the four disconnection groups.
+        { col: 'G', from: '*derive:discArea' },
         { col: 'I', from: '*derive:bmpTreeCount' },
         // CDA land cover (within LOD) addressed by this BMP
         { col: 'J', from: '*derive:cdaNaturalSf' },
@@ -248,6 +251,7 @@ export const target = {
     bmpNumberInSda:          (bmp) => bmp.bmpNumber ?? bmpSuffix(bmp.name),
     bmpGroup:                (bmp) => _bmpGroup(bmp),
     bmpTreeCount:            (bmp) => _bmpTreeCount(bmp),
+    discArea:                (bmp) => _discArea(bmp),
 
     cdaNaturalSf:            (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, NATURAL),
     cdaCompactedSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, COMPACTED),
@@ -401,12 +405,24 @@ function _bmpGroup(bmp) {
   if (type === 'Infiltration')          return 'Infiltration';
   if (type === 'Green Roof')            return 'Green Roof';
   if (type === 'Rainwater Harvesting')  return 'Rainwater Harvesting';
+  // 'BMP Types' A4:A7 by disconnection type. An unknown sub-type (no PARAMS
+  // row, no template credit) gets no group, so DOEE's T stays blank too.
+  if (type === 'Impervious Surface Disconnection') return DISC_GR_GROUP[sub] ?? null;
   // Tree rows carry exactly one tree class (bmpRowsWithTreeRows); a tree row
   // with no counts falls back to the small-tree group of its type.
   if (isTreeType(type)) {
     return type === 'Planted Trees' ? 'Tree Planting - Small Tree' : 'Tree Preservation - Small Tree';
   }
   return type;
+}
+
+// Col G "Disconnection Area": the receiving area SAp (template col CP) on a
+// disconnection row with a known sub-type; blank otherwise.
+function _discArea(bmp) {
+  if (bmp.treeClass || bmp.type !== 'Impervious Surface Disconnection') return null;
+  if (!(bmp.subType in DISC_GR_GROUP)) return null;
+  const a = bmp.disc?.sap;
+  return typeof a === 'number' && Number.isFinite(a) ? a : null;
 }
 
 // Col I "Number of trees (Only for Tree Planting and Preservation)": the
