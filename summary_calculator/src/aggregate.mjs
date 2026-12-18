@@ -14,8 +14,10 @@ import {
 // Sorts by the first run of digits, so SDA-2 precedes SDA-10; non-numeric ids compare as 0.
 const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 
-// BMP types whose design values come from PARAMS_BMP (template J/S/Z/AP).
-const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale']);
+// BMP types whose design values come from PARAMS_BMP / PARAMS_BMP2
+// (template J/S/Z/AP).
+const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
+  'Grass Channel']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
 // exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
@@ -77,6 +79,12 @@ function _svForBmp(bmp, params, cdaRows = []) {
       length: s.length, bottomWidth: s.bottomWidth, invUs: s.invUs, invDs: s.invDs,
       checkDamHeight: s.checkDamHeight, checkDamSpacing: s.checkDamSpacing,
     }).value;
+  }
+  // Grass Channel: Sv = the design-storm volume (template AO's CX term,
+  // gated on a PARAMS row like every other term).
+  if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
+    const v = bmp.grassChannel.sv;
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
   }
   return 0;
 }

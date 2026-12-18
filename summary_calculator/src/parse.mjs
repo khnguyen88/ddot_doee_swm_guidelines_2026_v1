@@ -451,6 +451,10 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
       poolVol: req('WS Pool Vol (CF)'),
       edVol:   req('WS ED Vol (CF)'),
     };
+  } else if (type === 'Grass Channel' && col('GC Design-storm Sv (CF)') != null) {
+    // Template col CX: the design-storm volume (official '3.9 O-1' D22).
+    // Workbooks without the column get no grassChannel sub-object.
+    row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
   }
   // Tree counts: tree rows always; any other row only when it has counts
   // (the template adds col AN tree credit to every row's Rv).

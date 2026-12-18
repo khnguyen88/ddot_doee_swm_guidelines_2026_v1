@@ -437,6 +437,28 @@ export function rvFromSv(sv, retMultiplier) {
   };
 }
 
+// Grass Channel — official SWMP-BMP Calc '3.9 O-1 Grass Channel' E22:
+//   Rv = IF(C22="Yes", D22·0.3, D22·0.1)
+// D22 Sv = the design-storm volume (Guidebook Eq. 3.22, template BMP col CX).
+// The template reaches the same Rv through PARAMS_BMP2 (AQ = AO·AP).
+export const GC_RV_FACTOR = 0.1;
+export const GC_RV_FACTOR_AMENDED = 0.3;
+export function grassChannelRv(sv, amended) {
+  const f = amended ? GC_RV_FACTOR_AMENDED : GC_RV_FACTOR;
+  const s = typeof sv === 'number' && Number.isFinite(sv) ? sv : 0;
+  const value = s * f;
+  return {
+    value,
+    units: 'cf',
+    steps: [
+      { expr:   `Rv = Sv × ${f} (${amended ? 'amended soils' : 'not amended'})`,
+        sub:    `${s} × ${f}`,
+        eval:   `${s} × ${f}`,
+        result: value },
+    ],
+  };
+}
+
 // Official General Retention Compliance Calculator, '2. BMP Data' col P:
 //   P = 1.7/12 × (0·J + 0.25·K + 0.95·SUM(L:M))
 // J/K/L/M = natural / compacted / impervious / BMP cover of the BMP's CDA.
