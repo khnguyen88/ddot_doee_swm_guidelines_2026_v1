@@ -54,8 +54,12 @@ def _cda_p(wb, cda):
 def test_irrigated_intensive_green_roof_has_drainage_layer_and_entered_eta2(variant):
     b = _bmp(variant, "BMP-10-GR-IRR")
     assert b("D") == "Green Roof" and b("E") == "Intensive Irrigated"
-    assert isinstance(b("CL"), (int, float)) and b("CL") > 0
-    assert isinstance(b("CM"), (int, float)) and b("CM") not in (0, 0.0)
+    sa, d, eta1, dl, eta2 = b("CI"), b("CJ"), b("CK"), b("CL"), b("CM")
+    assert (sa, d, eta1, dl, eta2) == (2500, 12, 0.2, 2, 0.2)
+    # Guidebook Eq. 3.1 (official '3.2 Green Roof' C35), halved when irrigated:
+    # Sv = SA * (d*eta1 + DL*eta2) / 12 * 0.5 = 2500 * (12*0.2 + 2*0.2) / 12 * 0.5
+    sv = sa * (d * eta1 + dl * eta2) / 12 * 0.5
+    assert sv == pytest.approx(291.67, abs=0.005)
 
 
 def test_infiltration_basin_ponds_deeper_than_dmax(variant):

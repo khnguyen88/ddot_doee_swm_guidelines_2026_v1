@@ -41,7 +41,7 @@
 # (<Name>-AWDZ, General Retention only) of each sample, plus the Edge variant
 # (populator/tools/edge_variant.py) and the NewTypesEdge variant
 # (populator/tools/new_types_edge_variant.py, every target).
-# -Log <file> also writes every comparison (label, official, template, ok).
+# -Log <file> also writes every value comparison (label, official, template, ok).
 param([Parameter(Mandatory)][string]$Dir, [string]$Log)
 $ErrorActionPreference = 'Stop'
 $manifest = Get-Content (Join-Path $Dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
