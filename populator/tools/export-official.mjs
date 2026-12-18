@@ -12,6 +12,13 @@
 // so DOEE 'Site Data' C4 = Yes) covering the WQTv paths (AK, BB, BC). Only
 // its General Retention output is written: AWDZ changes nothing else, and
 // skipping the per-BMP SWMP-BMP Calc copies keeps the cross-check short.
+// An "Edge" variant (populator/tools/edge_variant.py, from TwoMethods) covers
+// a CDA-less structural BMP, a CDA-less BMP fed by a treatment train, a tree
+// row with its own CDA and the Tidal MS4 2-yr detention waiver.
+// Each General Retention manifest entry also carries the apps' JS mirror of
+// DOEE's minimum requirements (summary_calculator doeeMinimumRequirements),
+// so cross-check.ps1 can check JS = template = DOEE.
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -24,6 +31,9 @@ const XLSX = new Function(lib('sheetjs-bundle.js') + '; return XLSX;')();
 const imp = (...p) => import(pathToFileURL(join(POP, 'src', ...p)).href);
 
 const { populateAll } = await imp('populate.mjs');
+const appImp = (f) => import(pathToFileURL(join(ROOT, 'summary_calculator', 'src', f)).href);
+const { parseWorkbook: appParse } = await appImp('parse.mjs');
+const { doeeMinimumRequirements } = await appImp('aggregate.mjs');
 const { parseWorkbook } = await imp('parse.mjs');
 const IDS = ['general-retention', 'ddot-mep', 'swdb-prow', 'swmp-bmp-calc', 'rainwater-harvesting'];
 const mappings = [];
@@ -72,10 +82,24 @@ for (const name of ['MinnesotaAve', 'Trail', 'TwoMethods']) {
   await projectCopy(src, awdz, [['B6', '<is><t>Yes</t></is>', 'inlineStr']]);
   variants.push({ sample: `${name}-AWDZ`, template: awdz, only: 'general-retention' });
 }
+const edge = join(out, 'SW_Required_Provided_DOEE_EISA438_SAMPLE_Edge.xlsx');
+execFileSync(process.env.PYTHON || 'python',
+  [join(POP, 'tools', 'edge_variant.py'), join(ROOT, 'SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx'), edge],
+  { stdio: 'inherit' });
+variants.push({ sample: 'Edge', template: edge, only: 'general-retention' });
 for (const { sample, template, only } of variants) {
   const wb = XLSX.read(new Uint8Array(readFileSync(template)), { type: 'array' });
   const parsed = parseWorkbook(wb);
   const { outputs } = await populateAll(wb, { mappings, blanks });
+  const a = appParse(wb);
+  const mr = doeeMinimumRequirements(a.project, a.sdas, a.bmps, a.cdas, a.params);
+  const js = {
+    sdas: mr.sdas.map(s => ({ sdaId: s.sdaId, AL: s.vehVolCf, AK: s.wqtvCf, AS: s.retainedCf, AT: s.treatedCf,
+      AX: s.halfRetained, AY: s.vehAddressed, AZ: s.treatmentRequired, BA: s.treat50Cf,
+      BB: s.wqtvMet, BC: s.wqtvRemainingCf, BD: s.met })),
+    bmps: mr.bmps.map(b => ({ name: b.name, O: b.minVehVolCf, T: b.retainedCf, V: b.treatmentCf,
+      W: b.totalCf, Y: b.vehAddressed })),
+  };
   for (const o of outputs) {
     if (only && o.targetId !== only) continue;
     const file = `${sample}__${o.filename}`;
@@ -85,7 +109,8 @@ for (const { sample, template, only } of variants) {
       : null;
     manifest.push({ sample, template, file, target: o.targetId,
       bmp: bmp ? { name: bmp.name, type: bmp.type, subType: bmp.subType ?? null,
-                   swaleMethod: bmp.swale?.method ?? null } : null });
+                   swaleMethod: bmp.swale?.method ?? null } : null,
+      js: o.targetId === 'general-retention' ? js : undefined });
   }
 }
 writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest, null, 1));

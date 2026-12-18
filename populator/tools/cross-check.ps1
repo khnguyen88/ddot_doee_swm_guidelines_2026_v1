@@ -17,6 +17,11 @@
 #   General Retention '1. Site Drainage Areas' row 8 (Total Site) = DOEE_COMPLIANCE
 #     total row: AJ = B, AS = C, AT = I, AX..BD = G, H, J, K, L, M, N, and
 #     AK / AL = the sums of DOEE_SDA O / N
+#   The apps' JS mirror (manifest js): per BMP O/T/V/W/Y = DOEE_BMP_DATA N..R,
+#     per SDA AK, AL, AS, AT, AX..BD = DOEE_SDA / DOEE_COMPLIANCE
+#   Tidal MS4 samples: '3. Detention' AD7 and every template 2-yr flag
+#     (DOEE_DETENTION K, DOEE_DETENTION_BMP M) read "No"
+#   Duplicate template BMP names count as mismatches.
 #   A template value that is missing (a BMP absent from DOEE_BMP_DATA, an
 #   empty cell) counts as a mismatch; only "" and "—" read as 0.
 #   SWMP-BMP Calc per BMP: Sv = AO, Rv = AQ - AN (structural). Swale Method =
@@ -24,7 +29,8 @@
 #     3.23) and is reported as expected, not as a mismatch. A SWMP-BMP Calc
 #     output that matches no template BMP counts as a mismatch.
 # export-official.mjs also writes an MSI variant (<Name>-MSI) and an AWDZ variant
-# (<Name>-AWDZ, General Retention only) of each sample.
+# (<Name>-AWDZ, General Retention only) of each sample, plus the Edge variant
+# (populator/tools/edge_variant.py).
 param([Parameter(Mandatory)][string]$Dir)
 $ErrorActionPreference = 'Stop'
 $manifest = Get-Content (Join-Path $Dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -38,6 +44,7 @@ $n = 0
 function Get-Num($v) {
   if ($null -eq $v) { return $null }
   if ($v -is [double]) { return $v }
+  if ($v -is [int] -or $v -is [long] -or $v -is [decimal]) { return [double]$v }   # JSON integers
   if ("$v" -eq '' -or "$v" -eq [string][char]0x2014) { return 0.0 }
   return $null
 }
@@ -75,6 +82,7 @@ try {
       $tBmp = @{}
       for ($i = 1; $i -le 50; $i++) {
         $name = "$($b[$i,(Get-Col 'A')])"; if ($name -eq '') { continue }
+        if ($tBmp.ContainsKey($name)) { [void]$mism.Add("$sample template: duplicate BMP name '$name'"); continue }
         $an = Get-Num $b[$i,(Get-Col 'AN')]; if ($null -eq $an) { $an = 0.0 }
         $tBmp[$name] = @{ Type = "$($b[$i,(Get-Col 'D')])"; AN = $an
           AO = $b[$i,(Get-Col 'AO')]; AQ = $b[$i,(Get-Col 'AQ')]; AR = $b[$i,(Get-Col 'AR')]; AS = $b[$i,(Get-Col 'AS')]
@@ -84,7 +92,7 @@ try {
       $bd = $twb.Worksheets.Item('DOEE_BMP_DATA').Range('A4:R53').Value2
       for ($i = 1; $i -le 50; $i++) {
         $name = "$($bd[$i,(Get-Col 'D')])"; if ($name -eq '' -or -not $tBmp.ContainsKey($name)) { continue }
-        $tBmp[$name].O = $bd[$i,(Get-Col 'N')]; $tBmp[$name].V = $bd[$i,(Get-Col 'P')]
+        $tBmp[$name].O = $bd[$i,(Get-Col 'N')]; $tBmp[$name].T = $bd[$i,(Get-Col 'O')]; $tBmp[$name].V = $bd[$i,(Get-Col 'P')]
         $tBmp[$name].W = $bd[$i,(Get-Col 'Q')]; $tBmp[$name].Y = $bd[$i,(Get-Col 'R')]
       }
       # DOEE_SDA A4:O23 (A SDA, L SWRv, N AL, O AK); DOEE_COMPLIANCE A4:N23
@@ -101,6 +109,11 @@ try {
         $k = Get-SdaKey $cmp[$i,(Get-Col 'A')]; if ($null -eq $k -or -not $tSda.ContainsKey($k)) { continue }
         foreach ($c in $cmpMap.Keys) { $tSda[$k][$c] = $cmp[$i,(Get-Col $cmpMap[$c])] }
       }
+      # Detention: PROJECT B5 sewer system, DOEE_DETENTION K (2-yr per SDA),
+      # DOEE_DETENTION_BMP M (2-yr per CDA).
+      $tMs4 = "$($twb.Worksheets.Item('PROJECT').Range('B5').Value2)"
+      $det2 = @($twb.Worksheets.Item('DOEE_DETENTION').Range('K4:K23').Value2) + @($twb.Worksheets.Item('DOEE_DETENTION_BMP').Range('M4:M23').Value2) |
+        Where-Object { "$_" -ne '' }
       # Total row (DOEE_COMPLIANCE row 25 = official row 8).
       $tot = $twb.Worksheets.Item('DOEE_COMPLIANCE').Range('A25:N25').Value2
       $tTotal = @{ AJ = $tot[1,(Get-Col 'B')] }
@@ -126,8 +139,13 @@ try {
         $first = @{}; $tSum = @{}
         for ($i = 1; $i -le 49; $i++) {
           $name = "$($r[$i,(Get-Col 'E')])"
-          # Extra tree-class rows carry the BMP name plus " 2", " 3", ...
-          if (-not $tBmp.ContainsKey($name)) { $name = $name -replace ' \d+$', '' }
+          # Extra tree-class rows carry the BMP name plus " 2", " 3", ...: strip
+          # the suffix only when the name is not itself a template BMP and the
+          # base BMP has tree credit.
+          if (-not $tBmp.ContainsKey($name)) {
+            $base = $name -replace ' \d+$', ''
+            if ($base -ne $name -and $tBmp.ContainsKey($base) -and $tBmp[$base].AN -gt 0) { $name = $base }
+          }
           if ($name -eq '' -or -not $tBmp.ContainsKey($name)) { continue }
           if (-not $first.ContainsKey($name)) { $first[$name] = $i; $tSum[$name] = 0.0 }
           $v = Get-Num $r[$i,(Get-Col 'T')]; if ($null -ne $v) { $tSum[$name] += $v }
@@ -145,6 +163,31 @@ try {
           Add-Check "$lbl V(additional treatment)" $r[$i,(Get-Col 'V')] $t.V
           Add-Check "$lbl W(retained + treated)" $r[$i,(Get-Col 'W')] $t.W
           Add-Check "$lbl Y(vehicular addressed)" $r[$i,(Get-Col 'Y')] $t.Y
+        }
+        # The apps' JS mirror (manifest js, summary_calculator doeeMinimumRequirements)
+        # must equal the template's DOEE_BMP_DATA N..R and DOEE_SDA / DOEE_COMPLIANCE.
+        if ($null -eq $it.js) { [void]$mism.Add("$sample GR: manifest has no JS mirror") }
+        else {
+          foreach ($jb in $it.js.bmps) {
+            if (-not $tBmp.ContainsKey($jb.name)) { [void]$mism.Add("$sample JS BMP '$($jb.name)' not in template"); continue }
+            foreach ($c in @('O', 'T', 'V', 'W', 'Y')) { Add-Check "$sample JS $($jb.name) $c" $jb.$c $tBmp[$jb.name][$c] }
+          }
+          if (@($it.js.bmps).Count -ne $tBmp.Count) { [void]$mism.Add("$sample JS: $(@($it.js.bmps).Count) BMPs vs template $($tBmp.Count)") }
+          foreach ($js in $it.js.sdas) {
+            $k = Get-SdaKey $js.sdaId
+            if ($null -eq $k -or -not $tSda.ContainsKey($k)) { [void]$mism.Add("$sample JS SDA '$($js.sdaId)' not in template"); continue }
+            foreach ($c in @('AK', 'AL', 'AS', 'AT', 'AX', 'AY', 'AZ', 'BA', 'BB', 'BC', 'BD')) {
+              Add-Check "$sample JS SDA $k $c" $js.$c $tSda[$k][$c]
+            }
+          }
+        }
+        # '3. Detention' AD7 is a site-level 2-yr flag (site Adjusted CN vs the
+        # pre-development natural CN, MLD areas only); the template flags each
+        # SDA / CDA on Adj CN > 70, so the two only coincide under the Tidal MS4
+        # waiver, where both must read "No".
+        if ($tMs4 -eq 'Tidal MS4') {
+          Add-Check "$sample GR 3. Detention AD7 (Tidal MS4 waiver)" $wb.Worksheets.Item('3. Detention').Range('AD7').Value2 'No'
+          foreach ($v in $det2) { Add-Check "$sample template 2-yr Det Req'd (Tidal MS4 waiver)" 'No' $v }
         }
         if ($matched -ne $tBmp.Count) { [void]$mism.Add("$sample GR: matched $matched of $($tBmp.Count) template BMP rows by name") }
         # '1. Site Drainage Areas' D9:BD25: D SDA number, AJ SWRv, AK WQTv, AL vehicular
