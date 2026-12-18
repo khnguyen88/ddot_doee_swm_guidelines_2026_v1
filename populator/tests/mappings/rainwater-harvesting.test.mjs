@@ -54,6 +54,7 @@ test('rainwater-harvesting: BmpTypes → one calculator for its one RWH BMP', as
   const { fanOut, warnings } = rwhMapping.build(bt);
   assert.deepEqual(fanOut, [{
     filename: 'Rainwater Harvesting Storage Volume Calculator - BMP-03-RWH.xlsx',
+    bmpName: 'BMP-03-RWH',
     cells: [
       { sheet: 'Input', ref: 'L7', value: 5000 },
       { sheet: 'Input', ref: 'L9', value: 0 },
@@ -89,7 +90,8 @@ test('rainwater-harvesting: one file per RWH BMP; L7 = impervious + BMP cover, L
 test('rainwater-harvesting: an RWH BMP with no CDA gets a calculator with no area and a warning', () => {
   const { fanOut, warnings } = rwhMapping.build({ project: {}, cdas: [],
     bmps: [{ name: 'RWH-X', type: 'Rainwater Harvesting', cdaId: null }] });
-  assert.deepEqual(fanOut, [{ filename: 'Rainwater Harvesting Storage Volume Calculator - RWH-X.xlsx', cells: [] }]);
+  assert.deepEqual(fanOut, [{ filename: 'Rainwater Harvesting Storage Volume Calculator - RWH-X.xlsx',
+    bmpName: 'RWH-X', cells: [] }]);
   assert.ok(warnings.some(w => /RWH-X.*no CDA/.test(w)), JSON.stringify(warnings));
 });
 
@@ -175,4 +177,18 @@ test('SWMP-BMP Calc: no file for the RWH BMP (the 3.3 sheet has no inputs)', () 
   const out = swmp.build({ ...bt, bmps: [withTree] }).fanOut;
   assert.equal(out.length, 1);
   assert.ok(out[0].cells.every(c => c.sheet === '3.14 Tree Planting Preservation'), JSON.stringify(out[0].cells));
+});
+
+test('rainwater-harvesting: a CDA with no impervious / compacted cover warns that L7 / L9 are 0', () => {
+  const cdas = [{ cdaId: 'CDA-WOODS', landUse: 'Natural (Woods)', postIn: 4000 }];
+  const { fanOut, warnings } = rwhMapping.build({ project: {}, cdas, bmps: [
+    { name: 'RWH-U', type: 'Rainwater Harvesting', cdaId: 'CDA-NOPE' },     // not listed
+    { name: 'RWH-N', type: 'Rainwater Harvesting', cdaId: 'CDA-WOODS' },    // natural cover only
+  ] });
+  assert.deepEqual(fanOut.map(f => f.cells.map(c => c.value)), [[0, 0], [0, 0]]);
+  assert.deepEqual(warnings, [
+    'RWH-U: CDA CDA-NOPE has no impervious/compacted cover on CDA_Proposed — RWH calculator Input L7 / L9 are 0 (TS!C9 will show #DIV/0!).',
+    'RWH-N: CDA CDA-WOODS has no impervious/compacted cover on CDA_Proposed — RWH calculator Input L7 / L9 are 0 (TS!C9 will show #DIV/0!).',
+  ]);
+  assert.deepEqual(rwhMapping.build(bt).warnings, []);
 });

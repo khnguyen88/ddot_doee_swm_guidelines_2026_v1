@@ -104,9 +104,8 @@ for (const { sample, template, only } of variants) {
     if (only && o.targetId !== only) continue;
     const file = `${sample}__${o.filename}`;
     writeFileSync(join(out, file), Buffer.from(await o.blob.arrayBuffer()));
-    const bmp = (o.targetId === 'swmp-bmp-calc' || o.targetId === 'rainwater-harvesting')
-      ? parsed.bmps.find(b => o.filename.endsWith(` - ${String(b.name).replace(/[\/\\:*?"<>|]/g, '_')}.xlsx`))
-      : null;
+    // Fan-out outputs (SWMP-BMP Calc, RWH calculator) name their BMP.
+    const bmp = o.bmpName !== undefined ? parsed.bmps.find(b => b.name === o.bmpName) : null;
     manifest.push({ sample, template, file, target: o.targetId,
       bmp: bmp ? { name: bmp.name, type: bmp.type, subType: bmp.subType ?? null,
                    swaleMethod: bmp.swale?.method ?? null } : null,

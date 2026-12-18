@@ -104,7 +104,9 @@ export async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}
       for (const [sheet, entries] of Object.entries(bySheet)) {
         await setCells(workbook, sheet, entries);
       }
-      outputs.push(...await saveOutputs(workbook, entry.filename, mapping, options));
+      for (const o of await saveOutputs(workbook, entry.filename, mapping, options)) {
+        outputs.push(entry.bmpName === undefined ? o : { ...o, bmpName: entry.bmpName });
+      }
     }
     return { targetId: mapping.id, outputs, warnings };
   }
@@ -212,7 +214,9 @@ export async function populateAll(wbOrParsed, { mappings, blanks, options = {} }
         for (const o of result.outputs) {
           // An .xlsm copy repeats its .xlsx twin; show the warnings once.
           const warnings = o.copy ? [] : result.warnings;
-          outputs.push({ targetId: result.targetId, filename: o.filename, blob: o.blob, warnings });
+          const out = { targetId: result.targetId, filename: o.filename, blob: o.blob, warnings };
+          if (o.bmpName !== undefined) out.bmpName = o.bmpName;
+          outputs.push(out);
         }
       } else {
         outputs.push(result);

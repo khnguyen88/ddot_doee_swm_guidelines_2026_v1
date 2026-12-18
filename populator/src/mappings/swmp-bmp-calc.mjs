@@ -98,6 +98,7 @@
 
 import { ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
+import { fanOutNamer } from './fan-out.mjs';
 
 const TREE_SHEET = '3.14 Tree Planting Preservation';
 
@@ -137,19 +138,7 @@ export const target = {
   build(parsed, _options) {
     const warnings = [...bmpParamWarnings(parsed)];
     const fanOut = [];
-
-
-    const sanitize = (name) =>
-      String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
-
-    const usedFilenames = new Set();
-    const uniqueFilename = (base) => {
-      let name = base;
-      let i = 2;
-      while (usedFilenames.has(name)) name = base.replace(/\.xlsx$/, `-${i++}.xlsx`);
-      usedFilenames.add(name);
-      return name;
-    };
+    const fileFor = fanOutNamer('SWMP-BMP Calc Spreadsheet');
 
     for (const bmp of (parsed.bmps ?? [])) {
       const sheet = BMP_TYPE_SPECS[bmp.type]?.swmpSheet;
@@ -244,8 +233,7 @@ export const target = {
 
       if (cells.length === 0) continue;
 
-      const base = `SWMP-BMP Calc Spreadsheet - ${sanitize(bmp.name)}.xlsx`;
-      fanOut.push({ filename: uniqueFilename(base), cells });
+      fanOut.push({ filename: fileFor(bmp.name), bmpName: bmp.name, cells });
     }
 
     return { staticCells: [], tables: [], warnings, fanOut };

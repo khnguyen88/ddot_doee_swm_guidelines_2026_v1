@@ -36,6 +36,8 @@
 //     default; L15 / L17 (upstream BMPs) and every demand / cistern input
 //     are site-specific and left for the designer.
 
+import { fanOutNamer } from './fan-out.mjs';
+
 // Calculator input cell → the CDA_Proposed land uses summed into it.
 const INPUT_LAND_USES = {
   L7: ['Impervious Vehicular', 'Impervious Non-Vehicular', 'BMP'],
@@ -67,15 +69,7 @@ export const target = {
   build(parsed) {
     const warnings = [];
     const fanOut = [];
-    const used = new Set();
-    const sanitize = (name) => String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
-    const unique = (base) => {
-      let name = base;
-      let i = 2;
-      while (used.has(name)) name = base.replace(/\.xlsx$/, `-${i++}.xlsx`);
-      used.add(name);
-      return name;
-    };
+    const fileFor = fanOutNamer(BASE);
     for (const bmp of (parsed.bmps ?? [])) {
       if (bmp.type !== 'Rainwater Harvesting') continue;
       const cells = [];
@@ -83,10 +77,16 @@ export const target = {
         for (const [ref, uses] of Object.entries(INPUT_LAND_USES)) {
           cells.push({ sheet: SHEET, ref, value: _cdaSf(parsed.cdas, bmp.cdaId, uses) });
         }
+        // An unlisted CDA, or one with natural cover only: the calculator's
+        // total CDA L11 = 0 and its runoff coefficient TS!C9 divides by it.
+        if (cells.every(c => c.value === 0)) {
+          warnings.push(`${bmp.name}: CDA ${bmp.cdaId} has no impervious/compacted cover on CDA_Proposed — ` +
+            'RWH calculator Input L7 / L9 are 0 (TS!C9 will show #DIV/0!).');
+        }
       } else {
         warnings.push(`${bmp.name}: no CDA — Rainwater Harvesting calculator Input L7 / L9 left blank.`);
       }
-      fanOut.push({ filename: unique(`${BASE} - ${sanitize(bmp.name)}.xlsx`), cells });
+      fanOut.push({ filename: fileFor(bmp.name), bmpName: bmp.name, cells });
     }
     return { staticCells: [], tables: [], warnings, fanOut };
   },
