@@ -144,24 +144,14 @@ def test_sizing_check_nesting_depth_is_bounded(wb, r):
     assert _max_paren_depth(_f(wb, 48, r)) <= AV_MAX_NESTING
 
 
-def test_rwh_branch_sv_missing_first_then_shared_cda_then_dash(wb):
-    """✗ rules come before the shared-CDA warning; ⚠ rules after it. Each
-    rule's condition is wrapped in IFERROR(...,FALSE)."""
-    f = _f(wb, 48)
-    shared = bmp.shared_cda_condition(6)
-    types = ",".join(f'D6="{t}"' for t in bmp.NO_SIZING_PARAMS_TYPES)
-    want = (
-        f'IF(OR({types}),'
-        f'IF(AND(D6="{RWH}",IFERROR(NOT(ISNUMBER(CO6)),FALSE)),"{bmp.RWH_SV_MISSING_MSG}",'
-    )
-    assert want in f
-    tail = (
-        f'IF({shared},"{bmp.SHARED_CDA_MSG}",'
-        f'IF(AND(D6="Grass Channel",IFERROR({bmp._cda_total(6)}>108900,FALSE)),'
-        f'"{bmp.GC_CDA_MSG}",'
-    )
-    assert tail in f
-    assert f.index(want) < f.index(tail)
+def test_rwh_sv_missing_is_a_type_check_fail(wb):
+    """The ✗ rule lives in the Type Check ✗ helper CY, which the Sizing
+    Check reads before the shared-CDA warning. Each rule's condition is
+    wrapped in IFERROR(...,FALSE)."""
+    cy = _f(wb, 103)
+    assert (f'IF(D6="{RWH}",IF(IFERROR(NOT(ISNUMBER(CO6)),FALSE),'
+            f'"{bmp.RWH_SV_MISSING_MSG}",""),') in cy
+    assert bmp.RWH_SV_MISSING_MSG not in _f(wb, 104)
 
 
 # ── Template MEP mirror ──────────────────────────────────────────────────

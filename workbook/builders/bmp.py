@@ -7,16 +7,17 @@ from openpyxl.comments import Comment
 from workbook import styles
 
 # Columns that mark the right edge of each BMP zone (1-based column numbers).
-# Updated for the 102-col layout:
+# Updated for the 104-col layout:
 # ID (A-E=5), PP (F-M=13), Bio/Dry Swale (N-AD=30), Wet Swale (AE-AG=33),
 # Trees (AH-AN=40), Outputs (AO-AT=46), Checks (AU-AV=48),
 # Supplemental Bio (AW-BE=57), Supplemental Swale (BF-BZ=78), Swale Pond (CA-CC=81),
 # Treatment Train (CD-CH=86), Green Roof (CI-CN=92), Rainwater Harvesting
 # (CO=93), Disconnection (CP-CQ=95), Infiltration (CR-CW=101),
-# Grass Channel (CX=102). CI..CX are appended so no older column moves.
+# Grass Channel (CX=102), Type Check helpers (CY-CZ=104). CI..CZ are
+# appended so no older column moves.
 _ZONE_DIVIDER_COLS = (5, 13, 30, 33, 40, 46, 48, 57, 78, 81, 86,
-                      92, 93, 95, 101, 102)
-N_COLS = 102
+                      92, 93, 95, 101, 102, 104)
+N_COLS = 104
 
 _MEDIUM_RIGHT = Side(style="medium", color="000000")
 
@@ -44,6 +45,14 @@ AREA_CDA_FIRST  = _as.CDA_FIRST_DATA_ROW   # 28
 AREA_CDA_LAST   = _as.CDA_LAST_DATA_ROW    # 47
 
 
+def _cda_proposed_sum(cda_cell: str, col: str, crit: str) -> str:
+    """SUMIFS of CDA_Proposed area (E) for the CDA in `cda_cell` whose
+    <col> matches <crit> (criteria order: CDA_ID, then <col>)."""
+    def rng(c):
+        return f"'CDA_Proposed'!${c}${CDA_D1}:${c}${CDA_DL}"
+    return f"SUMIFS({rng('E')},{rng('A')},{cda_cell},{rng(col)},{crit})"
+
+
 def _cda_dominant_hsg_formula(cda_cell: str) -> str:
     """Build an Excel formula returning the most conservative HSG present in
     the CDA referenced by `cda_cell` (e.g. "C4").
@@ -52,11 +61,7 @@ def _cda_dominant_hsg_formula(cda_cell: str) -> str:
     coexist. Uses nested IF (not IFS) for Excel 2016 compatibility.
     """
     def _sumifs(hsg: str) -> str:
-        return (
-            f"SUMIFS('CDA_Proposed'!$E${CDA_D1}:$E${CDA_DL},"
-            f"'CDA_Proposed'!$A${CDA_D1}:$A${CDA_DL},{cda_cell},"
-            f"'CDA_Proposed'!$D${CDA_D1}:$D${CDA_DL},\"{hsg}\")"
-        )
+        return _cda_proposed_sum(cda_cell, "D", f'"{hsg}"')
     return (
         f'IF({_sumifs("D")}>0,"D",'
         f'IF({_sumifs("C")}>0,"C",'
@@ -154,10 +159,11 @@ ZONE_BANNERS = [
     (94, 95, "Impervious Surface Disconnection"),
     (96, 101, "Infiltration"),
     (102, 102, "Grass Channel"),
+    (103, 104, "Type Checks (Sizing Check helpers)"),
 ]
 
 # ---------------------------------------------------------------------------
-# Row 4 column headers — 102 entries (cols A through CX)
+# Row 4 column headers — 104 entries (cols A through CZ)
 # ---------------------------------------------------------------------------
 HEADERS = [
     # A-E: ID (5)
@@ -223,12 +229,15 @@ HEADERS = [
     "Infil ηr", "Infil dmax (ft)", "Infil Sv (CF)",
     # CX: Grass Channel (1) — '3.9 O-1 Grass Channel' D22
     "GC Design-storm Sv (CF)",
+    # CY-CZ: Type Check helpers (2) — the Sizing Check (AV) rules of the
+    # types without PARAMS sizing rules: first ✗ / first ⚠ message, else "".
+    "Type Check ✗", "Type Check ⚠",
 ]
 assert len(HEADERS) == N_COLS, f"Expected {N_COLS} headers, got {len(HEADERS)}"
 
 
 # ---------------------------------------------------------------------------
-# Row 5 INPUT/AUTO tags — 102 entries (same order as HEADERS)
+# Row 5 INPUT/AUTO tags — 104 entries (same order as HEADERS)
 # ---------------------------------------------------------------------------
 ROW5_TAGS = [
     # A-E
@@ -275,6 +284,8 @@ ROW5_TAGS = [
     "USER", "USER", "AUTO + USER OK", "AUTO + USER OK", "AUTO", "AUTO",
     # CX (Grass Channel)
     "USER",
+    # CY-CZ (Type Check helpers)
+    "AUTO", "AUTO",
 ]
 assert len(ROW5_TAGS) == N_COLS, f"Expected {N_COLS} tags, got {len(ROW5_TAGS)}"
 
@@ -563,7 +574,10 @@ RWH_SV_MISSING_MSG = "✗ RWH Sv missing (DOEE RWH calculator)"
 # Structural types with no PARAMS_BMPSizingRules checks share one Sizing
 # Check branch: their "fail" (✗) rules first, then the shared CDA, then
 # their "warn" (⚠) rules, else "—". A rule is (BMP Type, condition(r),
-# message, severity). Each type task appends its rules. Each condition is
+# message, severity). Each type task appends its rules. The rules are
+# evaluated in the Type Check helper columns CY ("fail") and CZ ("warn"),
+# each branching on the BMP Type once, so the Sizing Check branch stays a
+# fixed size however many rules the types add. Each condition is
 # wrapped in IFERROR(...,FALSE) so a rule that errors cannot blank the
 # check on every row of the branch. IFERROR catches errors, not blanks: a
 # blank input compares as 0 / "" without error, so a condition on an input
@@ -599,20 +613,13 @@ DISC_ROOF_MAX_SF = 1000
 DISC_ROOF_MSG = "⚠ CDA impervious > 1,000 SF: rooftop max (Table 3-8)"
 
 
-def _cda_proposed_sum(r: int, col: str, crit: str) -> str:
-    """SUMIFS of CDA_Proposed area (E) on row r's CDA whose <col> matches <crit>."""
-    def rng(c):
-        return f"'CDA_Proposed'!${c}${CDA_D1}:${c}${CDA_DL}"
-    return f"SUMIFS({rng('E')},{rng('A')},C{r},{rng(col)},{crit})"
-
-
 def _disc_soil_condition(r: int) -> str:
     """D-1 sub-type soil vs the CDA's dominant HSG — the most conservative
     present (D > C > B > A, as _cda_dominant_hsg_formula picks it): any C/D
     soil makes the CDA C/D (warn on D-1 (A/B)); else any A/B soil makes it
     A/B (warn on D-1 (C/D)). No HSG in the CDA → no warning."""
-    cd = "SUM(" + _cda_proposed_sum(r, "D", '{"C","D"}') + ")"
-    ab = "SUM(" + _cda_proposed_sum(r, "D", '{"A","B"}') + ")"
+    cd = "SUM(" + _cda_proposed_sum(f"C{r}", "D", '{"C","D"}') + ")"
+    ab = "SUM(" + _cda_proposed_sum(f"C{r}", "D", '{"A","B"}') + ")"
     return f'IF({cd}>0,E{r}="D-1 (A/B)",AND(E{r}="D-1 (C/D)",{ab}>0))'
 
 
@@ -622,11 +629,35 @@ NO_SIZING_PARAMS_RULES += [
     (DISC_TYPE, lambda r: f"AND(ISNUMBER(CP{r}),CP{r}<{DISC_SAP_MIN_SF})",
      DISC_SAP_MIN_MSG, "warn"),
     (DISC_TYPE, _disc_soil_condition, DISC_SOIL_MSG, "warn"),
-    (DISC_TYPE, lambda r: _cda_proposed_sum(r, "C", '"Impervious*"') + f">{DISC_ROOF_MAX_SF}",
+    (DISC_TYPE, lambda r: _cda_proposed_sum(f"C{r}", "C", '"Impervious*"') + f">{DISC_ROOF_MAX_SF}",
      DISC_ROOF_MSG, "warn"),
 ]
 
 _check_rules(NO_SIZING_PARAMS_RULES)
+
+# Type Check helper columns (1-based): CY = first ✗ message, CZ = first ⚠.
+TYPE_CHECK_COLS = {"fail": 103, "warn": 104}
+
+
+def type_rule_chain(r: int, rules) -> str:
+    """Nested IF over one type's rules: the first failing rule's message,
+    else "". Each condition is wrapped in IFERROR(...,FALSE)."""
+    out = '""'
+    for _t, cond, msg, _sev in reversed(rules):
+        out = f'IF(IFERROR({cond(r)},FALSE),"{msg}",{out})'
+    return out
+
+
+def _type_check_formula(r: int, severity: str) -> str:
+    """CY (severity "fail") / CZ ("warn"): the row type's first failing rule
+    of that severity, else "". Branches on the BMP Type once per type that
+    has such rules."""
+    out = '""'
+    for t in reversed(NO_SIZING_PARAMS_TYPES):
+        rules = [x for x in NO_SIZING_PARAMS_RULES if x[0] == t and x[3] == severity]
+        if rules:
+            out = f'IF(D{r}="{t}",{type_rule_chain(r, rules)},{out})'
+    return f'=IFERROR({out},"")'
 
 
 def first_tree_credit(ref) -> str:
@@ -763,20 +794,12 @@ def _sizing_check_formula(r: int) -> str:
     # earns no retention (DOEE R = 0) — flagged first: C blank → no CDA;
     # C filled but not listed on Area_Summary (AR = "") → "not listed". Then pick the branch
     # by BMP Type; Wet Swale and Trees → "—".
-    # Types without PARAMS sizing rules (NO_SIZING_PARAMS_TYPES): each ✗ rule, the
-    # shared CDA, then each ⚠ rule, else "—". Rainwater Harvesting: ✗ when
-    # the RWH calculator Sv (CO) is missing. Grass Channel: §3.9.1 CDA area
-    # (the official sheet has no check; flow depth / residence time are out
-    # of scope).
-    def chain(rules, tail):
-        for bmp_type, cond, msg, _sev in reversed(rules):
-            tail = (f'IF(AND(D{r}="{bmp_type}",IFERROR({cond(r)},FALSE)),'
-                    f'"{msg}",{tail})')
-        return tail
-    hard = [x for x in NO_SIZING_PARAMS_RULES if x[3] == "fail"]
-    soft = [x for x in NO_SIZING_PARAMS_RULES if x[3] == "warn"]
+    # Types without PARAMS sizing rules (NO_SIZING_PARAMS_TYPES): the first
+    # ✗ rule (Type Check helper CY), the shared CDA, then the first ⚠ rule
+    # (CZ), else "—". The rules are in NO_SIZING_PARAMS_RULES.
     warn_types = ",".join(f'D{r}="{t}"' for t in NO_SIZING_PARAMS_TYPES)
-    warn_check = chain(hard, f'IF({shared},"{SHARED_CDA_MSG}",{chain(soft, chr(34) + "—" + chr(34))})')
+    warn_check = (f'IF(CY{r}<>"",CY{r},'
+                  f'IF({shared},"{SHARED_CDA_MSG}",IF(CZ{r}<>"",CZ{r},"—")))')
     top = (
         f'=IFERROR('
         f'IF(D{r}="","",'
@@ -1084,6 +1107,8 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     styles.cw(ws, 4,  20)   # BMP Type
     styles.cw(ws, 5,  22)   # Sub-Type
     styles.cw(ws, 48, 24)   # Sizing Check (wider for text output)
+    for col in TYPE_CHECK_COLS.values():
+        styles.cw(ws, col, 24)   # Type Check helpers (text output)
 
     # Row 1: title banner (spans all cols)
     styles.hdr(ws, 1, 1,
@@ -1144,6 +1169,9 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
         styles.calc_c(ws, r, 95, _disc_rv_formula(r))
         # CX (102): Grass Channel design-storm Sv — USER, no default
         styles.inp(ws, r, 102)
+        # CY-CZ (103-104): Type Check helpers for the Sizing Check (AV)
+        for sev, col in TYPE_CHECK_COLS.items():
+            styles.calc_c(ws, r, col, _type_check_formula(r, sev))
 
     # ── Data Validations ──
     # SDA_ID column B — named range SDA_IDs

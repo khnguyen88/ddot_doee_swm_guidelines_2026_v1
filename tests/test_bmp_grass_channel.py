@@ -118,33 +118,26 @@ def test_rv_applied_caps_at_cf_for_every_type(wb):
 GC_CDA_MAX_SF = 2.5 * 43560   # Guidebook §3.9.1: CDA ≤ 2.5 ac
 
 
-def _warn_branch(f, r=6):
-    """The shared branch of the structural types with no ✗ checks."""
-    return f.split(f'IF(OR(D{r}="Wet Swale",D{r}="Grass Channel"', 1)[1]
-
-
 def test_cda_total_helper_reads_area_summary_col_d():
     assert bmp._cda_total(6) == (
         "IFERROR(VLOOKUP(C6,'Area_Summary'!$A$28:$D$47,4,FALSE),0)")
 
 
 def test_warning_only_types_share_one_branch(wb):
-    """Wet Swale and Grass Channel have no ✗ check: one branch, shared CDA
-    first, then each type's ⚠ chain, else "—"."""
+    """Wet Swale and Grass Channel share the Sizing Check branch of the types
+    without PARAMS sizing rules; the Grass Channel ⚠ rule lives in the
+    Type Check ⚠ helper column CZ (tests/test_bmp_type_checks.py)."""
     f = _f(wb, 48)
-    shared = bmp.shared_cda_condition(6)
     assert f.count('D6="Wet Swale"') == 1
-    # Later types' ⚠ rules follow the Grass Channel rule, then "—".
-    assert (f'IF({shared},"{bmp.SHARED_CDA_MSG}",'
-            f'IF(AND(D6="Grass Channel",IFERROR({bmp._cda_total(6)}>108900,FALSE)),'
-            f'"{bmp.GC_CDA_MSG}",' in f)
     assert f'IF(OR(D6="Wet Swale",D6="Grass Channel",' in f
+    cz = _f(wb, 104)
+    assert (f'IF(D6="Grass Channel",'
+            f'IF(IFERROR({bmp._cda_total(6)}>108900,FALSE),"{bmp.GC_CDA_MSG}",""),') in cz
 
 
 def test_grass_channel_cda_limit_is_a_warning_on_total_cda_area(wb):
     assert bmp.GC_CDA_MSG == "⚠ CDA > 2.5 ac (§3.9.1)"
     assert bmp.GC_CDA_MAX_SF == GC_CDA_MAX_SF
-    body = _warn_branch(_f(wb, 48))
     gc = [m for t, _c, m, _s in bmp.NO_SIZING_PARAMS_RULES if t == "Grass Channel"]
     assert gc == [bmp.GC_CDA_MSG] and "✗" not in gc[0]
 
@@ -156,25 +149,8 @@ def test_wet_swale_result_unchanged(wb):
     assert all(t != "Wet Swale" for t, _c, _m, _s in bmp.NO_SIZING_PARAMS_RULES)
 
 
-# AV budget: the 86-col AV (before the newer types) was 3,788 characters at
-# row 55; tests/test_bmp_sizing_check.py caps it at 8192 - 1000 = 7,192.
-# The remaining 3,404 characters are shared by the five newer types.
-AV_CAP = 8192 - 1000
-AV55_BEFORE_NEW_TYPES = 3788
-NEW_TYPES = ("Green Roof", "Rainwater Harvesting",
-             "Impervious Surface Disconnection", "Infiltration", "Grass Channel")
-PER_TYPE_BUDGET = (AV_CAP - AV55_BEFORE_NEW_TYPES) // len(NEW_TYPES)   # 680
-
-
-def test_new_type_branches_stay_within_their_budget(wb):
-    f = _f(wb, 48, bmp.BMP_LAST)
-    present = [t for t in NEW_TYPES if f'D{bmp.BMP_LAST}="{t}"' in f]
-    assert "Grass Channel" in present
-    used = len(f) - AV55_BEFORE_NEW_TYPES
-    assert used <= PER_TYPE_BUDGET * len(present), (
-        f"newer types use {used} chars of AV{bmp.BMP_LAST}; budget "
-        f"{PER_TYPE_BUDGET} x {len(present)}; {AV_CAP - len(f)} chars left")
-    assert len(f) <= AV_CAP
+# The per-type size limits of the Type Check helpers CY / CZ, which hold
+# the rules of these types, are in tests/test_bmp_type_checks.py.
 
 
 def test_sizing_check_still_fits_the_length_cap(wb):

@@ -1,4 +1,4 @@
-"""BMP sheet structural tests — 102 cols, 5-row header, zone banners, row-5 tags."""
+"""BMP sheet structural tests — 104 cols, 5-row header, zone banners, row-5 tags."""
 import pytest
 import openpyxl
 
@@ -19,13 +19,14 @@ def wb():
     return w
 
 
-def test_bmp_has_102_cols(wb):
+def test_bmp_has_104_cols(wb):
     ws = wb["BMP"]
-    # Column CX (col 102) is the last header at row 4; nothing past it.
-    assert bmp.N_COLS == 102
+    # Column CZ (col 104) is the last header at row 4; nothing past it.
+    assert bmp.N_COLS == 104
     assert ws.cell(row=4, column=81).value is not None
     assert ws.cell(row=4, column=102).value == "GC Design-storm Sv (CF)"
-    assert ws.cell(row=4, column=103).value is None
+    assert ws.cell(row=4, column=104).value == "Type Check ⚠"
+    assert ws.cell(row=4, column=105).value is None
 
 
 def test_bmp_zone_banners_at_row_3(wb):

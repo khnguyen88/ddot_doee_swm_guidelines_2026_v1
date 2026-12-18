@@ -175,7 +175,8 @@ def test_disconnection_rule_conditions():
     assert cond[bmp.DISC_SAP_MIN_MSG] == "AND(ISNUMBER(CP6),CP6<150)"
     # Dominant HSG = the most conservative present (D > C > B > A), as
     # _cda_dominant_hsg_formula picks it: a C or D soil in the CDA makes it
-    # C/D; otherwise any A or B soil makes it A/B.
+    # C/D (warn on D-1 (A/B)); otherwise any A or B soil makes it A/B (warn
+    # on D-1 (C/D)); no soil group → neither (both SUMs 0, D-2 / D-3 never).
     cd = "SUM(" + _cda_sum(6, "D", '{"C","D"}') + ")"
     ab = "SUM(" + _cda_sum(6, "D", '{"A","B"}') + ")"
     assert cond[bmp.DISC_SOIL_MSG] == (
@@ -183,37 +184,17 @@ def test_disconnection_rule_conditions():
     assert cond[bmp.DISC_ROOF_MSG] == _cda_sum(6, "C", '"Impervious*"') + ">1000"
 
 
-def _soil_warns(sub, hsgs):
-    """Python mirror of the soil rule; hsgs = set of HSGs in the CDA."""
-    cd = bool(hsgs & {"C", "D"})
-    ab = bool(hsgs & {"A", "B"})
-    return (sub == "D-1 (A/B)") if cd else (sub == "D-1 (C/D)" and ab)
-
-
-@pytest.mark.parametrize("sub,hsgs,want", [
-    ("D-1 (A/B)", {"B"}, False), ("D-1 (A/B)", {"A", "C"}, True),
-    ("D-1 (A/B)", {"D"}, True), ("D-1 (C/D)", {"C"}, False),
-    ("D-1 (C/D)", {"B"}, True), ("D-1 (C/D)", {"A", "D"}, False),
-    ("D-1 (C/D)", set(), False), ("D-1 (A/B)", set(), False),
-    ("D-2", {"A"}, False), ("D-3", {"D"}, False),
-])
-def test_soil_rule_matches_the_dominant_hsg(sub, hsgs, want):
-    dominant = next((h for h in "DCBA" if h in hsgs), "")
-    expect = ((sub == "D-1 (A/B)" and dominant in "CD" and dominant != "")
-              or (sub == "D-1 (C/D)" and dominant in "AB" and dominant != ""))
-    assert _soil_warns(sub, hsgs) == expect == want
-
-
-def test_disconnection_branch_order(wb):
-    """✗ missing SAp, shared CDA, then ⚠ SAp / soil / roof, else "—"."""
-    f = _f(wb, 48)
-    i_missing = f.index(bmp.DISC_SAP_MISSING_MSG)
-    i_shared = f.index(bmp.SHARED_CDA_MSG, f.index("IF(OR(D6=\"Wet Swale\""))
-    i_min = f.index(bmp.DISC_SAP_MIN_MSG)
-    i_soil = f.index(bmp.DISC_SOIL_MSG)
-    i_roof = f.index(bmp.DISC_ROOF_MSG)
-    assert i_missing < i_shared < i_min < i_soil < i_roof
-    assert f'IF(AND(D6="{DISC}",IFERROR(NOT(ISNUMBER(CP6)),FALSE)),"{bmp.DISC_SAP_MISSING_MSG}",' in f
+def test_disconnection_type_checks(wb):
+    """✗ missing SAp in CY; ⚠ SAp / soil / roof in that order in CZ (the
+    Sizing Check reads CY, then the shared CDA, then CZ)."""
+    cy, cz = _f(wb, 103), _f(wb, 104)
+    assert (f'IF(D6="{DISC}",IF(IFERROR(NOT(ISNUMBER(CP6)),FALSE),'
+            f'"{bmp.DISC_SAP_MISSING_MSG}",""),') in cy
+    i_min = cz.index(bmp.DISC_SAP_MIN_MSG)
+    i_soil = cz.index(bmp.DISC_SOIL_MSG)
+    i_roof = cz.index(bmp.DISC_ROOF_MSG)
+    assert i_min < i_soil < i_roof
+    assert cz.count(f'D6="{DISC}"') == 1
 
 
 def test_other_types_in_the_branch_are_unchanged(wb):

@@ -34,7 +34,7 @@ def test_train_headers(wb):
     assert ws.cell(4, CF).value == "Max Volume To BMP (CF)"
     assert ws.cell(4, CG).value == "Volume Remaining (CF)"
     assert ws.cell(4, CH).value == "Train Check"
-    assert len(bmp.HEADERS) == 102 and len(bmp.ROW5_TAGS) == 102
+    assert len(bmp.HEADERS) == bmp.N_COLS and len(bmp.ROW5_TAGS) == bmp.N_COLS
 
 
 def test_header_labels_unique(wb):

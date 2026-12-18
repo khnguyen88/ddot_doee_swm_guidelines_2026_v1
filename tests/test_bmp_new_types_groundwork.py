@@ -1,6 +1,6 @@
 """Shared groundwork for the five new BMP types (plan 2026-12-18, Task 1).
 
-PARAMS Section 12 (PARAMS_BMP2, rows 95-106) and the BMP input columns CI..CX
+PARAMS Section 12 (PARAMS_BMP2, rows 95-106) and the BMP columns CI..CZ (CY-CZ: Type Check helpers)
 are added. Every existing formula stays byte-identical; the type tasks
 (tests/test_bmp_grass_channel.py, ...) append their own arms and dropdown
 names after the existing ones.
@@ -137,13 +137,15 @@ NEW_COLS = [
     ("CV", "Infil dmax (ft)",               "AUTO"),
     ("CW", "Infil Sv (CF)",                 "AUTO"),
     ("CX", "GC Design-storm Sv (CF)",       "USER"),
+    ("CY", "Type Check ✗",                  "AUTO"),
+    ("CZ", "Type Check ⚠",                  "AUTO"),
 ]
 
 
-def test_bmp_sheet_is_102_columns(wb):
-    assert bmp.N_COLS == 102
-    assert len(bmp.HEADERS) == 102 and len(bmp.ROW5_TAGS) == 102
-    assert wb["BMP"].max_column == 102
+def test_bmp_sheet_is_104_columns(wb):
+    assert bmp.N_COLS == 104
+    assert len(bmp.HEADERS) == 104 and len(bmp.ROW5_TAGS) == 104
+    assert wb["BMP"].max_column == 104
 
 
 @pytest.mark.parametrize("letter,header,tag", NEW_COLS, ids=[c[0] for c in NEW_COLS])
@@ -154,14 +156,14 @@ def test_new_column_header_and_tag(wb, letter, header, tag):
 
 
 # AUTO columns that a type task has filled with a formula.
-FORMULA_COLS = {95}   # CQ Disconnection Rv
+FORMULA_COLS = {95, 103, 104}   # CQ Disconnection Rv; CY / CZ Type Checks
 
 
 def test_new_columns_data_cells_blank(wb):
     # Input columns (CX) carry input styling but no value or default.
     ws = wb["BMP"]
     for r in range(6, 56):
-        for c in range(87, 103):
+        for c in range(87, 105):
             if c in FORMULA_COLS:
                 assert str(ws.cell(r, c).value).startswith("="), ws.cell(r, c).coordinate
                 continue
@@ -174,6 +176,7 @@ def test_new_columns_data_cells_blank(wb):
     (94, 95, "Disconnection"),
     (96, 101, "Infiltration"),
     (102, 102, "Grass Channel"),
+    (103, 104, "Type Check"),
 ])
 def test_new_zone_banners_and_dividers(wb, start, end, word):
     ws = wb["BMP"]
