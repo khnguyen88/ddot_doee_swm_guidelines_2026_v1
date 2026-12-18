@@ -212,6 +212,17 @@ const GC_CDA_MAX_AC = 2.5;
 const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of the channel’s volume, ' +
   'V = MIN(R, S) − T, as treated volume, but Guidebook §3.9.8 does not accept grass channels ' +
   'as a TSS treatment practice. The DOEE spreadsheet is the authoritative compliance source.';
+const RWH_FOOTER = 'DOEE Guidebook §3.3 Rainwater Harvesting; DOEE Rainwater Harvesting calculator v3.1';
+// General Retention 'BMP Types': Rainwater Harvesting factor 1.
+const RWH_RV_FACTOR = 1;
+const RWH_SV_MISSING = '✗ RWH Sv missing (DOEE RWH calculator)';
+const RWH_SV_NOTE = 'The Sv must equal the value in DOEE’s Rainwater Harvesting calculator, sheet ' +
+  '‘Storage Volume Results (in ft3)’ row 20 (Daily Average Available Storage Volume, Sv), in the ' +
+  'column of the chosen cistern size. Guidebook §3.3.4: that Sv is entered in the General Retention ' +
+  'calculator as the Storage Volume Provided by the BMP.';
+const RWH_TSS_NOTE = 'Rainwater harvesting earns retention credit only through the RWH calculator; ' +
+  'Guidebook §3.3.8 does not accept it as a TSS treatment practice. The DOEE spreadsheet is the ' +
+  'authoritative compliance source.';
 const TREE_FOOTER = 'DOEE Guidebook §3.14 · Tree Credits';
 
 const SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
@@ -619,11 +630,12 @@ function _renderWetSwale(project, bmp, cda, params, link = null) {
 // Warning when the PARAMS Ret. Multiplier the template credits differs from
 // the factor hard-coded in the official SWMP-BMP Calc sheet (PARAMS is
 // locked and validate_doee_calc_parity.py pins them, so normally silent).
-export function paramsMultiplierWarning(paramsMult, officialFactor, sv) {
+// `source` names the official sheet holding the factor.
+export function paramsMultiplierWarning(paramsMult, officialFactor, sv, source = 'SWMP-BMP Calc') {
   const ok = typeof paramsMult === 'number' && Math.abs(paramsMult - officialFactor) < 1e-9;
   if (ok) return '';
   const shown = typeof paramsMult === 'number' ? String(paramsMult) : '—';
-  return renderWarn(`⚠ PARAMS Ret. Multiplier ${shown} differs from the official SWMP-BMP Calc ` +
+  return renderWarn(`⚠ PARAMS Ret. Multiplier ${shown} differs from the official ${source} ` +
     `factor ${officialFactor}; the official calculator will report ${_scF((sv || 0) * officialFactor)} cf.`);
 }
 
@@ -661,6 +673,42 @@ function _renderGrassChannel(project, bmp, cda, params, link = null) {
       _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link) +
       renderNote(GC_TSS_NOTE),
     footer: GRASS_CHANNEL_FOOTER,
+  });
+}
+
+// Rainwater Harvesting — the Sv comes from DOEE's separate Rainwater
+// Harvesting calculator (template col CO); General Retention '2. BMP Data'
+// S = Sv, 'BMP Types' factor 1, T = MIN(S, R) (Guidebook §3.3.4).
+function _renderRwh(project, bmp, cda, params, link = null) {
+  const design = bmpDesignFor(bmp, params);
+  const entered = bmp.rwh.sv;
+  const missing = !(typeof entered === 'number' && Number.isFinite(entered));
+  const sv = missing ? 0 : entered;
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const rvTrace = rvFromSv(sv, mult);
+  const missingWarn = missing
+    ? renderWarn(`${RWH_SV_MISSING} — enter the RWH calculator's Sv (BMP col CO); no credit until then.`)
+    : '';
+  return renderSheetShell({
+    title: `${bmp.name} — Rainwater Harvesting`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['RWH calculator Sv', missing ? '— (not entered)' : `${fmtN(sv, 2)} cf`],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('STEP 1 — Storage Volume (Sv)',
+        _scLine(`Sv = RWH calculator Sv = ${_scF(sv)} cf   [General Retention '2. BMP Data' S]`, true) +
+        renderNote(RWH_SV_NOTE) + missingWarn) +
+      renderBlock('OFFICIAL RETENTION VALUE',
+        _scLine(`Rv = ${RWH_RV_FACTOR} × Sv, capped at the Max BMP Credit   [General Retention 'BMP Types' factor ${RWH_RV_FACTOR}; T = MIN(S, R)]`, true) +
+        paramsMultiplierWarning(design.retMultiplier, RWH_RV_FACTOR, sv, "General Retention 'BMP Types'")) +
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link) +
+      renderNote(RWH_TSS_NOTE),
+    footer: RWH_FOOTER,
   });
 }
 
@@ -720,6 +768,7 @@ const BMP_PAGE_RENDERERS = {
   'Dry Swale':          { sub: 'swale',        render: _renderDrySwale },
   'Wet Swale':          { sub: 'wetSwale',     render: _renderWetSwale },
   'Grass Channel':      { sub: 'grassChannel', render: _renderGrassChannel },
+  'Rainwater Harvesting': { sub: 'rwh',        render: _renderRwh },
 };
 
 // `allBmps`: the full BMP list, so treatment-train volume routed between

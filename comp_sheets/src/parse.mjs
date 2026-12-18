@@ -455,6 +455,11 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     // Template col CX: the design-storm volume (official '3.9 O-1' D22).
     // Workbooks without the column get no grassChannel sub-object.
     row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
+  } else if (type === 'Rainwater Harvesting' && col('RWH Sv (CF)') != null) {
+    // Template col CO: the Sv from DOEE's Rainwater Harvesting calculator
+    // ('Storage Volume Results (in ft3)' row 20). Blank stays null so the
+    // deck can flag it (template AV "✗ RWH Sv missing"); the credit reads 0.
+    row.rwh = { sv: opt('RWH Sv (CF)') };
   }
   // Tree counts: tree rows always; any other row only when it has counts
   // (the template adds col AN tree credit to every row's Rv).

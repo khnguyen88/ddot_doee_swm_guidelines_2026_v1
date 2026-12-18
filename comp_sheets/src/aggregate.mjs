@@ -18,7 +18,7 @@ const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 // (template J/S/Z/AP) — exactly the types of the template's BMP_PARAM_ROWS
 // (tests/param-types-sync.test.mjs).
 export const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-  'Grass Channel']);
+  'Grass Channel', 'Rainwater Harvesting']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
 // exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
@@ -85,6 +85,12 @@ function _svForBmp(bmp, params, cdaRows = []) {
   // gated on a PARAMS row like every other term).
   if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
     const v = bmp.grassChannel.sv;
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  }
+  // Rainwater Harvesting: Sv = the RWH calculator's Sv (template AO's CO
+  // term); blank → 0.
+  if (bmp.type === 'Rainwater Harvesting' && bmp.rwh) {
+    const v = bmp.rwh.sv;
     return typeof v === 'number' && Number.isFinite(v) ? v : 0;
   }
   return 0;

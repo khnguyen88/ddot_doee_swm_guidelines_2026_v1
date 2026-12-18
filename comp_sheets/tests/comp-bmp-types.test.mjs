@@ -26,3 +26,16 @@ test('BmpTypes: building and rendering the comp package does not crash', () => {
   assert.match(html, /BMP-02-GC-AM/);
   assert.doesNotMatch(html, /undefined|NaN/);
 });
+
+test('BmpTypes: the Rainwater Harvesting row is listed as unsupported', () => {
+  const { supported, unsupported } = listCompSheetBmps(bt);
+  const rwh = unsupported.filter(u => u.type === 'Rainwater Harvesting');
+  assert.deepEqual(rwh.map(u => [u.name, u.reason]), [
+    ['BMP-03-RWH', 'No comp sheet for Rainwater Harvesting'],
+  ]);
+  assert.ok(supported.every(b => b.type !== 'Rainwater Harvesting'));
+  const { models, unsupported: un } = buildCompModels(bt);
+  const html = renderCompPackage(models, { unsupported: un, project: bt.project, sourceName: 'BmpTypes' });
+  assert.match(html, /BMP-03-RWH/);
+  assert.doesNotMatch(html, /undefined|NaN/);
+});

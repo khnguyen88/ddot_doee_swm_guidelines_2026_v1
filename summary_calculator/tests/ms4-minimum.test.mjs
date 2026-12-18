@@ -195,7 +195,7 @@ test('root samples: per-SDA Minimum Requirements Met', async () => {
   const expected = {
     MinnesotaAve: { 'SDA-1': 'No', 'SDA-2': 'No', 'SDA-6': 'No', 'SDA-7': 'No', 'SDA-9': 'No', 'SDA-10': 'No' },
     TwoMethods: null,   // filled below: every SDA "No"
-    BmpTypes: null,     // grass channels retain 577 of 3,290 CF (< 50 %): "No"
+    BmpTypes: null,     // grass channels + cistern retain 677 of 3,765 CF (< 50 %): "No"
     Trail: null,        // CSS w/ GI, not AWDZ: every SDA "Yes"
   };
   for (const name of Object.keys(expected)) {
