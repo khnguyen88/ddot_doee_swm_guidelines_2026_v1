@@ -96,8 +96,9 @@ def test_sv_total_adds_cx_only_on_a_credited_grass_channel_row(wb, r):
     a Grass Channel row with a PARAMS row (ISNUMBER(AP)), so an unknown
     sub-type gets no Sv and a CX value on another type's row is ignored."""
     f = _f(wb, 41, r)
-    assert f == (LEGACY_AO.format(r=r)
-                 + f'+IF(ISNUMBER(AP{r}),IF(D{r}="Grass Channel",N(CX{r}),0),0),0)')
+    assert f.startswith(LEGACY_AO.format(r=r)
+                        + f'+IF(ISNUMBER(AP{r}),IF(D{r}="Grass Channel",N(CX{r}),')
+    assert f.endswith(',0),0)')
 
 
 def test_rv_uncapped_needs_no_grass_channel_branch(wb):
@@ -119,7 +120,7 @@ GC_CDA_MAX_SF = 2.5 * 43560   # Guidebook §3.9.1: CDA ≤ 2.5 ac
 
 def _warn_branch(f, r=6):
     """The shared branch of the structural types with no ✗ checks."""
-    return f.split(f'IF(OR(D{r}="Wet Swale",D{r}="Grass Channel"),', 1)[1]
+    return f.split(f'IF(OR(D{r}="Wet Swale",D{r}="Grass Channel"', 1)[1]
 
 
 def test_cda_total_helper_reads_area_summary_col_d():
@@ -133,16 +134,18 @@ def test_warning_only_types_share_one_branch(wb):
     f = _f(wb, 48)
     shared = bmp.shared_cda_condition(6)
     assert f.count('D6="Wet Swale"') == 1
-    assert (f'IF(OR(D6="Wet Swale",D6="Grass Channel"),IF({shared},"{bmp.SHARED_CDA_MSG}",'
-            f'IF(AND(D6="Grass Channel",{bmp._cda_total(6)}>108900),"{bmp.GC_CDA_MSG}","—")),"—")'
-            in f)
+    assert (f'IF({shared},"{bmp.SHARED_CDA_MSG}",'
+            f'IF(AND(D6="Grass Channel",IFERROR({bmp._cda_total(6)}>108900,FALSE)),'
+            f'"{bmp.GC_CDA_MSG}","—"))' in f)
+    assert f'IF(OR(D6="Wet Swale",D6="Grass Channel",' in f
 
 
 def test_grass_channel_cda_limit_is_a_warning_on_total_cda_area(wb):
     assert bmp.GC_CDA_MSG == "⚠ CDA > 2.5 ac (§3.9.1)"
     assert bmp.GC_CDA_MAX_SF == GC_CDA_MAX_SF
     body = _warn_branch(_f(wb, 48))
-    assert "✗" not in body
+    gc = [m for t, _c, m in bmp.WARN_ONLY_RULES if t == "Grass Channel"]
+    assert gc == [bmp.GC_CDA_MSG] and "✗" not in gc[0]
 
 
 def test_wet_swale_result_unchanged(wb):
@@ -189,8 +192,8 @@ def test_mep_max_other_sv_adds_grass_channel_sv(wb):
 
 def test_mep_other_sv_types_constant():
     from workbook.builders import correct_mep_summary as mep
-    assert mep.OTHER_SV_TYPES == (("Wet Swale", "AG"), ("Grass Channel", "AO"))
+    assert mep.OTHER_SV_TYPES[:2] == (("Wet Swale", "AG"), ("Grass Channel", "AO"))
 
 
 def test_sv_total_new_type_terms_come_from_one_table():
-    assert bmp.NEW_TYPE_SV_TERMS == [("Grass Channel", "N(CX{r})")]
+    assert bmp.NEW_TYPE_SV_TERMS[0] == ("Grass Channel", "N(CX{r})")

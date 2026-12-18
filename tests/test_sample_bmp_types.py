@@ -70,9 +70,9 @@ def test_existing_and_proposed_totals_match(sample):
             if k and isinstance(ws.cell(r, 5).value, (int, float)):
                 out[k] = out.get(k, 0) + ws.cell(r, 5).value
         return out
-    assert totals(sample["SDA_Existing"], 1) == totals(sample["SDA_Proposed"], 1) == {"SDA-1": 50000}
+    assert totals(sample["SDA_Existing"], 1) == totals(sample["SDA_Proposed"], 1) == {"SDA-1": 55000}
     assert totals(sample["CDA_Existing"], 1) == totals(sample["CDA_Proposed"], 1)
-    assert sample["PROJECT"]["B8"].value == 50000
+    assert sample["PROJECT"]["B8"].value == 55000
 
 
 def test_grass_channel_cdas_are_under_2_5_acres():
@@ -85,3 +85,14 @@ def test_total_lod_is_computed_from_the_sda_rows():
     pre = sum(row[4] for row in bt.SDA_ROWS)
     post = sum(row[5] for row in bt.SDA_ROWS)
     assert bt.PROJECT["TotalLOD"] == pre == post
+
+
+def test_rainwater_harvesting_row(sample):
+    """One cistern on its own all-roof CDA; CO = the DOEE RWH calculator's
+    'Storage Volume Results (in ft3)' row 20 Sv for the 3,000-gal cistern."""
+    ws = sample["BMP"]
+    rwh = [(ws.cell(r, 1).value, ws.cell(r, 3).value, ws.cell(r, 5).value, ws.cell(r, 93).value)
+           for r in _bmp_rows(ws) if ws.cell(r, 4).value == "Rainwater Harvesting"]
+    assert rwh == [("BMP-03-RWH", "CDA-RWH-1", "—", 100.41)]
+    prop = {c: p for c, _s, _e, p in bt.CDA_ROWS}["CDA-RWH-1"]
+    assert prop == [("Impervious Non-Vehicular", "C", 5000)]

@@ -27,6 +27,20 @@ design storm). Here each channel is sized for its own CDA's SWRv at 1.2":
 Both CDAs are well under the §3.9.1 limit of 2.5 ac, so the Sizing Check
 (BMP col AV) reads "—".
 
+Rainwater Harvesting (Guidebook §3.3; the SWMP-BMP Calc '3.3' sheet has no
+inputs): the template's CO is the Sv from DOEE's separate Rainwater
+Harvesting calculator (v3.1), 'Storage Volume Results (in ft3)' row 20
+"Daily Average Available Storage Volume, Sv", for the chosen cistern size.
+
+    CDA-RWH-1: 5,000 SF roof (impervious non-vehicular), was compacted (C)
+
+The RWH calculator was run in Excel with Input L4 = 1.7 (default), L7 =
+5,000 SF impervious, L9 = 0 compacted, and toilet/urinal flushing for 50
+people, Monday-Friday, 8 hours a day (L33 / L42 / L44 / L46; 200 gal/day).
+Row 20 for the 3,000-gal cistern (column E) is 100.41486 CF, entered as
+CO = 100.41 CF. Rv = 1.0 * Sv = 100.41 CF, well under the CDA's
+P = 1.7/12 * 0.95 * 5,000 = 672.92 CF, so T = 100.41 CF.
+
 Run with:
 
     python -m workbook.sample_bmp_types
@@ -62,12 +76,13 @@ PROJECT = {
 
 # SDA land cover. Tuple: (sda_id, in_prow, land_use, hsg, pre_in, post_in)
 # Pre-development the CDAs were compacted open space; the 8,000 SF of woods
-# is kept. Totals: 50,000 SF pre and post.
+# is kept. The 5,000 SF roof of the cistern's CDA is in the non-vehicular
+# row (17,000 = 12,000 + 5,000). Totals: 55,000 SF pre and post.
 SDA_ROWS = [
     ("SDA-1", "No", "Impervious Vehicular",     "",      0, 20000),
-    ("SDA-1", "No", "Impervious Non-Vehicular", "",      0, 12000),
+    ("SDA-1", "No", "Impervious Non-Vehicular", "",      0, 17000),
     ("SDA-1", "No", "Compacted (Open Space)",   "B", 26000,  6000),
-    ("SDA-1", "No", "Compacted (Open Space)",   "C", 16000,  4000),
+    ("SDA-1", "No", "Compacted (Open Space)",   "C", 21000,  4000),
     ("SDA-1", "No", "Natural (Woods)",          "C",  8000,  8000),
 ]
 PROJECT["TotalLOD"] = sum(row[5] for row in SDA_ROWS)
@@ -85,6 +100,9 @@ CDA_ROWS = [
     ("CDA-GC-2", "SDA-1",
      [("Compacted (Open Space)", "C", 16000)],
      [("Impervious Non-Vehicular", "C", 12000), ("Compacted (Open Space)", "C", 4000)]),
+    ("CDA-RWH-1", "SDA-1",
+     [("Compacted (Open Space)", "C", 5000)],
+     [("Impervious Non-Vehicular", "C", 5000)]),
 ]
 
 
@@ -97,6 +115,9 @@ BMPS = [
     {"name": "BMP-02-GC-AM", "sda": "SDA-1", "cda": "CDA-GC-2",
      "type": "Grass Channel", "sub": "Amended Soils",
      "cells": {"CX": 1240}},
+    {"name": "BMP-03-RWH",   "sda": "SDA-1", "cda": "CDA-RWH-1",
+     "type": "Rainwater Harvesting", "sub": "—",
+     "cells": {"CO": 100.41}},        # RWH Sv (CF): 3,000-gal cistern, row 20
 ]
 
 

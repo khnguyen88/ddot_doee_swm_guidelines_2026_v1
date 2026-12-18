@@ -73,6 +73,7 @@ BMP_TYPES = [
     "Planted Trees",
     "Preserve Trees",
     "Grass Channel",
+    "Rainwater Harvesting",
 ]
 
 # (BMP Type, Sub-Type) → (1-based row index within the named range, range).
@@ -110,6 +111,10 @@ BMP_PARAM_ROWS += [
     bmp2_entry("Grass Channel", "—"),
     bmp2_entry("Grass Channel", "Amended Soils"),
 ]
+
+# Rainwater Harvesting (Guidebook §3.3.4; General Retention 'BMP Types'
+# factor 1): Rv = 1.0·Sv, Sv from DOEE's separate RWH calculator (col CO).
+BMP_PARAM_ROWS += [bmp2_entry("Rainwater Harvesting", "—")]
 
 
 # J (n_reservoir), S (n_media) and Z (n_gravel) read only PARAMS_BMP, so they
@@ -406,8 +411,12 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
 # task appends its (BMP Type, term) here; "{r}" is the row number.
 #   Grass Channel: the design-storm volume CX (SWMP-BMP Calc '3.9 O-1' D22,
 #   Guidebook Eq. 3.22).
+#   Rainwater Harvesting: CO, the Sv from DOEE's Rainwater Harvesting
+#   calculator ('Storage Volume Results (in ft3)' row 20, the chosen cistern
+#   size; Guidebook §3.3.4). The SWMP-BMP Calc '3.3' sheet has no inputs.
 NEW_TYPE_SV_TERMS = [
     ("Grass Channel", "N(CX{r})"),
+    ("Rainwater Harvesting", "N(CO{r})"),
 ]
 
 
@@ -524,13 +533,22 @@ def _cda_total(r: int) -> str:
             f"'{AREA_SHEET}'!$A${AREA_CDA_FIRST}:$D${AREA_CDA_LAST},4,FALSE),0)")
 
 
-# Structural types with no ✗ check share one Sizing Check branch: shared
-# CDA first, then their ⚠ rules in order, else "—". A rule is (BMP Type,
-# condition(r), message); each type task appends its Guidebook-only limits.
-WARN_ONLY_TYPES = ("Wet Swale", "Grass Channel")
+# Rainwater Harvesting: the credit needs the Sv from DOEE's RWH calculator
+# (col CO); without it the row gets no Sv, so it is a ✗.
+RWH_SV_MISSING_MSG = "✗ RWH Sv missing (DOEE RWH calculator)"
+
+# Structural types with no PARAMS_BMPSizingRules checks share one Sizing
+# Check branch: their ✗ rules first, then the shared CDA, then their ⚠
+# rules, else "—". A rule is (BMP Type, condition(r), message); a message
+# starting with "✗" is a ✗ rule. Each type task appends its rules. Each
+# condition is wrapped in IFERROR(...,FALSE) so a rule that errors cannot
+# blank the check on every row of the branch.
+WARN_ONLY_TYPES = ("Wet Swale", "Grass Channel", "Rainwater Harvesting")
 WARN_ONLY_RULES = [
     ("Grass Channel", lambda r: f"{_cda_total(r)}>{GC_CDA_MAX_SF:g}", GC_CDA_MSG),
+    ("Rainwater Harvesting", lambda r: f"NOT(ISNUMBER(CO{r}))", RWH_SV_MISSING_MSG),
 ]
+assert {t for t, _c, _m in WARN_ONLY_RULES} <= set(WARN_ONLY_TYPES)
 
 
 def first_tree_credit(ref) -> str:
@@ -667,14 +685,20 @@ def _sizing_check_formula(r: int) -> str:
     # earns no retention (DOEE R = 0) — flagged first: C blank → no CDA;
     # C filled but not listed on Area_Summary (AR = "") → "not listed". Then pick the branch
     # by BMP Type; Wet Swale and Trees → "—".
-    # Warning-only types (WARN_ONLY_TYPES): shared CDA, then each ⚠ rule,
-    # else "—". Grass Channel: §3.9.1 CDA area (the official sheet has no
-    # check; flow depth / residence time are out of scope).
-    warn_chain = '"—"'
-    for bmp_type, cond, msg in reversed(WARN_ONLY_RULES):
-        warn_chain = f'IF(AND(D{r}="{bmp_type}",{cond(r)}),"{msg}",{warn_chain})'
+    # Types without PARAMS sizing rules (WARN_ONLY_TYPES): each ✗ rule, the
+    # shared CDA, then each ⚠ rule, else "—". Rainwater Harvesting: ✗ when
+    # the RWH calculator Sv (CO) is missing. Grass Channel: §3.9.1 CDA area
+    # (the official sheet has no check; flow depth / residence time are out
+    # of scope).
+    def chain(rules, tail):
+        for bmp_type, cond, msg in reversed(rules):
+            tail = (f'IF(AND(D{r}="{bmp_type}",IFERROR({cond(r)},FALSE)),'
+                    f'"{msg}",{tail})')
+        return tail
+    hard = [x for x in WARN_ONLY_RULES if x[2].startswith("✗")]
+    soft = [x for x in WARN_ONLY_RULES if not x[2].startswith("✗")]
     warn_types = ",".join(f'D{r}="{t}"' for t in WARN_ONLY_TYPES)
-    warn_check = f'IF({shared},"{SHARED_CDA_MSG}",{warn_chain})'
+    warn_check = chain(hard, f'IF({shared},"{SHARED_CDA_MSG}",{chain(soft, chr(34) + "—" + chr(34))})')
     top = (
         f'=IFERROR('
         f'IF(D{r}="","",'
@@ -1035,6 +1059,8 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
         _populate_swale_method(ws, r)
         # CD-CH (82-86): Treatment train
         _populate_treatment_train(ws, r)
+        # CO (93): RWH calculator Sv — USER, no default
+        styles.inp(ws, r, 93)
         # CX (102): Grass Channel design-storm Sv — USER, no default
         styles.inp(ws, r, 102)
 

@@ -114,8 +114,10 @@ for _r in range(DATA_FIRST, TOTAL_ROW + 1):
 
 # MEP AI "Max Other Sv" — (BMP Type, BMP Sv column) per type that is neither
 # bioretention (AG) nor PP (AH): Wet Swale's pool + ED (AG) and Grass
-# Channel's Sv Total (AO = the design-storm Sv CX; 0 for an unknown sub-type).
-OTHER_SV_TYPES = (("Wet Swale", "AG"), ("Grass Channel", "AO"))
+# Channel's and Rainwater Harvesting's Sv Total (AO = CX / CO; 0 for an
+# unknown sub-type).
+OTHER_SV_TYPES = (("Wet Swale", "AG"), ("Grass Channel", "AO"),
+                  ("Rainwater Harvesting", "AO"))
 
 def _set_dimensions(ws) -> None:
     for col_num, w in _COL_WIDTHS.items():
