@@ -39,14 +39,17 @@
 #     'Storage Volume Results (in ft3)' row 20 (Sv per cistern) is a number.
 # export-official.mjs also writes an MSI variant (<Name>-MSI) and an AWDZ variant
 # (<Name>-AWDZ, General Retention only) of each sample, plus the Edge variant
-# (populator/tools/edge_variant.py).
-param([Parameter(Mandatory)][string]$Dir)
+# (populator/tools/edge_variant.py) and the NewTypesEdge variant
+# (populator/tools/new_types_edge_variant.py, every target).
+# -Log <file> also writes every comparison (label, official, template, ok).
+param([Parameter(Mandatory)][string]$Dir, [string]$Log)
 $ErrorActionPreference = 'Stop'
 $manifest = Get-Content (Join-Path $Dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $xl = New-Object -ComObject Excel.Application
 $xl.Visible = $false; $xl.DisplayAlerts = $false; $xl.AutomationSecurity = 3
 $mism = New-Object System.Collections.ArrayList
 $expected = New-Object System.Collections.ArrayList
+$trace = New-Object System.Collections.ArrayList
 $n = 0
 
 # $null (a missing value or an empty cell) is not a number; "" and "—" are 0.
@@ -67,7 +70,9 @@ function Test-Close($a, $b) {
 }
 function Add-Check($label, $official, $template) {
   $script:n++
-  if (-not (Test-Close $official $template)) {
+  $ok = Test-Close $official $template
+  [void]$script:trace.Add("$label | official=$official | template=$template | $(if ($ok) { 'ok' } else { 'MISMATCH' })")
+  if (-not $ok) {
     $tv = if ($null -eq $template) { '<missing>' } else { "$template" }
     [void]$script:mism.Add("$label | official=$official | template=$tv")
   }
@@ -264,6 +269,7 @@ try {
             $want = if ((& $isNum $t.CS) -and [double]$t.CS -gt [double]$t.CV) { 'Out of Range' } else { 'Within range' }
             $ok = $range -eq $want
           }
+          [void]$trace.Add("$lbl C48 | official=$range | template d=$($t.CS) dmax=$($t.CV) | $(if ($ok) { 'ok' } else { 'MISMATCH' })")
           if (-not $ok) {
             [void]$mism.Add("$lbl C48 '$range' vs template d $($t.CS) / dmax '$($t.CV)'")
           }
@@ -288,6 +294,8 @@ try {
     }
   }
 } finally { $xl.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($xl) }
+
+if ($Log) { $trace | Set-Content -Path $Log -Encoding UTF8 }
 
 "values compared=$n mismatches=$($mism.Count) expected-deviations=$($expected.Count)"
 $mism | Select-Object -First 80
