@@ -18,6 +18,11 @@ test('smoke: load template, populate, download ZIP', async ({ page }) => {
   const skipRows = await page.$$('.result-row.skip');
   expect(okRows.length + warnRows.length).toBeGreaterThanOrEqual(3);
   expect(skipRows.length).toBeGreaterThanOrEqual(1);
+  // Only Rainwater Harvesting may skip (the sample has no RWH BMP): a mapping
+  // that throws in the built file (e.g. a helper module left out of build.js)
+  // also shows up as a skip row.
+  const skipped = await page.$$eval('.result-row.skip', rs => rs.map(r => r.innerText));
+  expect(skipped.filter(t => !/Rainwater Harvesting/.test(t))).toEqual([]);
 
   // ZIP download triggers.
   const downloadPromise = page.waitForEvent('download');
