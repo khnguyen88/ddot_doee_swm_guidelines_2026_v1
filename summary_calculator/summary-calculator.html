@@ -598,6 +598,28 @@ function rvFromSv(sv, retMultiplier) {
   };
 }
 
+// Grass Channel — official SWMP-BMP Calc '3.9 O-1 Grass Channel' E22:
+//   Rv = IF(C22="Yes", D22·0.3, D22·0.1)
+// D22 Sv = the design-storm volume (Guidebook Eq. 3.22, template BMP col CX).
+// The template reaches the same Rv through PARAMS_BMP2 (AQ = AO·AP).
+const GC_RV_FACTOR = 0.1;
+const GC_RV_FACTOR_AMENDED = 0.3;
+function grassChannelRv(sv, amended) {
+  const f = amended ? GC_RV_FACTOR_AMENDED : GC_RV_FACTOR;
+  const s = typeof sv === 'number' && Number.isFinite(sv) ? sv : 0;
+  const value = s * f;
+  return {
+    value,
+    units: 'cf',
+    steps: [
+      { expr:   `Rv = Sv × ${f} (${amended ? 'amended soils' : 'not amended'})`,
+        sub:    `${s} × ${f}`,
+        eval:   `${s} × ${f}`,
+        result: value },
+    ],
+  };
+}
+
 // Official General Retention Compliance Calculator, '2. BMP Data' col P:
 //   P = 1.7/12 × (0·J + 0.25·K + 0.95·SUM(L:M))
 // J/K/L/M = natural / compacted / impervious / BMP cover of the BMP's CDA.
@@ -1630,6 +1652,10 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
       poolVol: req('WS Pool Vol (CF)'),
       edVol:   req('WS ED Vol (CF)'),
     };
+  } else if (type === 'Grass Channel' && col('GC Design-storm Sv (CF)') != null) {
+    // Template col CX: the design-storm volume (official '3.9 O-1' D22).
+    // Workbooks without the column get no grassChannel sub-object.
+    row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
   }
   // Tree counts: tree rows always; any other row only when it has counts
   // (the template adds col AN tree credit to every row's Rv).
@@ -2008,8 +2034,10 @@ function parseWorkbook(wb) {
 // Sorts by the first run of digits, so SDA-2 precedes SDA-10; non-numeric ids compare as 0.
 const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 
-// BMP types whose design values come from PARAMS_BMP (template J/S/Z/AP).
-const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale']);
+// BMP types whose design values come from PARAMS_BMP / PARAMS_BMP2
+// (template J/S/Z/AP).
+const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
+  'Grass Channel']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
 // exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
@@ -2071,6 +2099,12 @@ function _svForBmp(bmp, params, cdaRows = []) {
       length: s.length, bottomWidth: s.bottomWidth, invUs: s.invUs, invDs: s.invDs,
       checkDamHeight: s.checkDamHeight, checkDamSpacing: s.checkDamSpacing,
     }).value;
+  }
+  // Grass Channel: Sv = the design-storm volume (template AO's CX term,
+  // gated on a PARAMS row like every other term).
+  if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
+    const v = bmp.grassChannel.sv;
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
   }
   return 0;
 }
@@ -2933,6 +2967,12 @@ const PP_FOOTER  = 'DOEE Guidebook §3.5 · Permeable Pavement';
 const BIO_FOOTER = 'DOEE Guidebook §3.6 · Bioretention';
 const SWALE_FOOTER = 'DOEE Guidebook §3.9 O-2 Dry Swale · DDOT §33.14.5';
 const WET_SWALE_FOOTER = 'DOEE Guidebook §3.9 O-3 Wet Swale';
+const GRASS_CHANNEL_FOOTER = "DOEE Guidebook §3.9 O-1 Grass Channel; SWMP-BMP Calc '3.9 O-1' E22";
+// Guidebook §3.9.1: CDA ≤ 2.5 ac (template BMP col AV warning).
+const GC_CDA_MAX_AC = 2.5;
+const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of the channel’s volume, ' +
+  'V = MIN(R, S) − T, as treated volume, but Guidebook §3.9.8 does not accept grass channels ' +
+  'as a TSS treatment practice. The DOEE spreadsheet is the authoritative compliance source.';
 const TREE_FOOTER = 'DOEE Guidebook §3.14 · Tree Credits';
 
 const SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
@@ -3337,6 +3377,42 @@ function _renderWetSwale(project, bmp, cda, params, link = null) {
   });
 }
 
+// Grass Channel — SWMP-BMP Calc '3.9 O-1': D22 Sv = design-storm volume
+// (entered, template col CX), E22 Rv = 0.3·Sv amended / 0.1·Sv not amended.
+function _renderGrassChannel(project, bmp, cda, params, link = null) {
+  const design = bmpDesignFor(bmp, params);
+  const amended = bmp.subType === 'Amended Soils';
+  const sv = bmp.grassChannel.sv || 0;
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const official = grassChannelRv(sv, amended);
+  const f = amended ? 0.3 : 0.1;
+  const rvTrace = rvFromSv(sv, mult);
+  const cdaWarn = cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE
+    ? renderWarn(`⚠ CDA ${bmp.cdaId} is ${fmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`)
+    : '';
+  return renderSheetShell({
+    title: `${bmp.name} — Grass Channel`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Soil amendment', amended ? 'Amended Soils (official C22 = "Yes")' : 'Not amended (Sub-Type "—", official C22 = "No")'],
+        ['Design-storm volume', `${fmtN(sv)} cf`],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('STEP 1 — Storage Volume (Sv)',
+        _scLine(`Sv = design-storm volume (Guidebook Eq. 3.22, SWRv or other design storm) = ${_scF(sv)} cf   [official D22]`, true) +
+        cdaWarn) +
+      renderBlock('OFFICIAL RETENTION VALUE',
+        _scLine(`Rv = IF(amended, 0.3 × Sv, 0.1 × Sv) = ${f} × ${_scF(sv)} = ${_scF(official.value)} cf   [official E22, ${amended ? 'amended soils' : 'not amended'}]`, true)) +
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link) +
+      renderNote(GC_TSS_NOTE),
+    footer: GRASS_CHANNEL_FOOTER,
+  });
+}
+
 function _renderTrees(project, bmp, params) {
   const trace = treeRetentionCredit(bmp.trees, params.treeCredits);
   const counts = renderKvTable([
@@ -3399,7 +3475,7 @@ function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
   for (const bmp of bmps) {
     const link = linkFor(bmp);
     if (bmpParamWarning(bmp, params)) {
-      if (bmp.pp || bmp.bio || bmp.swale || bmp.wetSwale) pages.push(_renderNoParams(project, bmp, cdas, params, link));
+      if (bmp.pp || bmp.bio || bmp.swale || bmp.wetSwale || bmp.grassChannel) pages.push(_renderNoParams(project, bmp, cdas, params, link));
     } else if (bmp.type === 'Permeable Pavement') {
       pages.push(_renderPp(project, bmp, _cdaFor(bmp, cdas), params, link));
     } else if (bmp.type === 'Bioretention') {
@@ -3408,12 +3484,13 @@ function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
       pages.push(_renderDrySwale(project, bmp, _cdaFor(bmp, cdas), params, link));
     } else if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
       pages.push(_renderWetSwale(project, bmp, _cdaFor(bmp, cdas), params, link));
+    } else if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
+      pages.push(_renderGrassChannel(project, bmp, _cdaFor(bmp, cdas), params, link));
     } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
       pages.push(_renderTrees(project, bmp, params));
     }
-    // Green Roofs / Rainwater Harvesting / Impervious Disconnection are not yet
-    // modelled in the workbook's BMP sheet schema (bmp.py only emits columns for
-    // PP, Bio/Dry Swale, and Trees). When the schema adds those types, extend here.
+    // Green Roofs / Rainwater Harvesting / Impervious Disconnection /
+    // Infiltration get their pages as each type is added to the template.
   }
   return pages;
 }

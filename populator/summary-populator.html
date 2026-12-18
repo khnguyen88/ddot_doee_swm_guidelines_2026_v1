@@ -663,6 +663,10 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
       poolVol: req('WS Pool Vol (CF)'),
       edVol:   req('WS ED Vol (CF)'),
     };
+  } else if (type === 'Grass Channel' && col('GC Design-storm Sv (CF)') != null) {
+    // Template col CX: the design-storm volume (official '3.9 O-1' D22).
+    // Workbooks without the column get no grassChannel sub-object.
+    row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
   }
   // Tree counts: tree rows always; any other row only when it has counts
   // (the template adds col AN tree credit to every row's Rv).
@@ -1545,10 +1549,14 @@ const { PP_TF_DAYS, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWa
 //     Ncd·w·(X ≥ H/S ? H²/(2S) : X·(H − S·X/2)), Ncd = floor(L/X),
 //     S = (inv_US − inv_DS)/L. Incomplete wedge geometry → DOEE value.
 //   Wet Swale: permanent pool + extended-detention volume (template AG = AE + AF).
+//   Grass Channel: the design-storm volume (template CX; SWMP-BMP Calc
+//     '3.9 O-1' D22, Guidebook Eq. 3.22), only with a PARAMS row (AO gate).
 const PP_TF_DAYS = 0.083;
 
-// BMP types whose design values come from PARAMS_BMP (template J/S/Z/AP).
-const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale']);
+// BMP types whose design values come from PARAMS_BMP / PARAMS_BMP2
+// (template J/S/Z/AP).
+const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
+  'Grass Channel']);
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -1663,6 +1671,9 @@ function bmpSv(bmp, parsed) {
       if (wedge != null) return mediaGravel + wedge;
     }
     return mediaGravel + pondDoee;
+  }
+  if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
+    return _num(bmp.grassChannel.sv);
   }
   return null;
 }
@@ -2278,7 +2289,11 @@ function _bmpGroup(bmp) {
   }
   if (type === 'Dry Swale')             return 'Dry Swale';
   if (type === 'Wet Swale')             return 'Wet Swale';
-  if (type === 'Grass Channel')         return 'Grass Channel';
+  // 'BMP Types' C:D: Grass Channel 0.1, Grass Channel - Amended Soils 0.3
+  // (SWMP-BMP Calc '3.9 O-1' E22). Sub-Type "—" is the not-amended channel.
+  if (type === 'Grass Channel') {
+    return sub === 'Amended Soils' ? 'Grass Channel - Amended Soils' : 'Grass Channel';
+  }
   if (type === 'Filtering System')      return 'Filtering System';
   if (type === 'Infiltration')          return 'Infiltration';
   if (type === 'Green Roof')            return 'Green Roof';
@@ -2685,6 +2700,7 @@ const target_2 = (() => {
 //   • parsed `type="Dry Swale"` → Group "Open Channel", Type "Dry swale"
 //   • parsed `type="Wet Swale"` → Group "Open Channel", Type "Wet Swale"
 //   • parsed `type="Grass Channel"` → Group "Open Channel", Type "Grass channel"
+//     (Sub-Type "—", not amended) or "Grass channel - amended soils"
 //   • parsed `type="Green Roof"`    → Group "Green Roof", Type "Extensive green roof"
 //   • parsed `type="Rainwater Harvesting"` → Group "Rainwater Harvesting",
 //                                            Type "Rainwater harvesting"
@@ -2909,7 +2925,9 @@ function _bmpType(bmp) {
   }
   if (type === 'Dry Swale')            return 'Dry swale';
   if (type === 'Wet Swale')            return 'Wet Swale';
-  if (type === 'Grass Channel')        return 'Grass channel';
+  if (type === 'Grass Channel') {
+    return sub === 'Amended Soils' ? 'Grass channel - amended soils' : 'Grass channel';
+  }
   if (type === 'Filtering System')     return 'Non-structural sand filter';
   if (type === 'Infiltration')         return 'Infiltration trench';
   if (type === 'Green Roof')           return 'Extensive green roof';
@@ -2974,7 +2992,8 @@ const target_3 = (() => {
 // are plain .xlsx so enterprise endpoint protection does not block them.
 //
 // Each parsed BMP of a supported type (Permeable Pavement, Bioretention,
-// Dry Swale, Planted Trees, Preserve Trees) produces its own output file
+// Dry Swale, Wet Swale, Grass Channel, Planted Trees, Preserve Trees)
+// produces its own output file
 // via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsx per BMP.
 // Each output has only its one BMP's cells populated on its one type-
 // specific sheet; other sheets stay in the blank state.
@@ -3037,12 +3056,18 @@ const target_3 = (() => {
 //     C20 = permanent pool Spool (BMP col AE), D20 = 24-hr ED (BMP col AF).
 //     E/F/G are formulas (Sv = C + D, Rv = 0.1·Sv) — not written.
 //
+//   3.9 O-1 Grass Channel (row 22, the first of five channel rows):
+//     C22 = Amended? ("Yes" for Sub-Type "Amended Soils", else "No"),
+//     D22 = Sv, the design-storm volume (BMP col CX). E22 = IF(C22="Yes",
+//     D22*0.3, D22*0.1) and F22 (gal) are formulas — not written. A channel
+//     whose Sub-Type has no PARAMS row (template Sv = 0, no credit) gets no
+//     file, only the "not in PARAMS" warning.
+//
 // NOT populated — the template's BMP sheet has no type or inputs for these:
 //   3.2  Green Roof
 //   3.3  Rainwater Harvesting
 //   3.4  Impervious Surface Disconnection
 //   3.8  Infiltration
-//   3.9  O-1 Grass Channel
 //   3.10, 3.11  SW Ponds + Wetlands
 //
 // Sub-type normalization (fixture subType → blank dropdown string):
@@ -3082,7 +3107,7 @@ return {
   skipIf(parsed) {
     const SUPPORTED = new Set([
       'Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-      'Planted Trees', 'Preserve Trees',
+      'Grass Channel', 'Planted Trees', 'Preserve Trees',
     ]);
     const anySupported = (parsed.bmps ?? [])
       .some(b => SUPPORTED.has(b.type) || treeClassesOf(b).length > 0);
@@ -3103,6 +3128,7 @@ return {
       'Bioretention':       '3.6 Bioretention',
       'Dry Swale':          '3.9 O-2 Dry Swale',
       'Wet Swale':          '3.9 O-3 Wet Swale',
+      'Grass Channel':      '3.9 O-1 Grass Channel',
       'Planted Trees':      '3.14 Tree Planting Preservation',
       'Preserve Trees':     '3.14 Tree Planting Preservation',
     };
@@ -3189,6 +3215,17 @@ return {
           { sheet, ref: 'C20', value: bmp.wetSwale.poolVol },
           { sheet, ref: 'D20', value: bmp.wetSwale.edVol },
         );
+      } else if (bmp.type === 'Grass Channel') {
+        if (!bmp.grassChannel) { warnings.push(`${bmp.name}: missing grassChannel sub-object; skipped.`); continue; }
+        // No PARAMS row for the Sub-Type: the template gives no Sv / credit
+        // (bmpParamWarnings already says so), so no official file either.
+        const gcSv = bmpSv(bmp, parsed);
+        if (gcSv != null) {
+          cells.push(
+            { sheet, ref: 'C22', value: bmp.subType === 'Amended Soils' ? 'Yes' : 'No' },
+            { sheet, ref: 'D22', value: gcSv },
+          );
+        }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }
       }
