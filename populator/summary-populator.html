@@ -676,6 +676,18 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     // Template col CP: the receiving area SAp (official '3.4' C26:C29).
     // Blank stays null (template AV "✗ Disc SAp missing"); the credit reads 0.
     row.disc = { sap: opt('Disc SAp receiving area (SF)') };
+  } else if (type === 'Green Roof' && col('GR SA (SF)') != null) {
+    // Template cols CI..CM (official '3.2 Green Roof' C29..C33). SA / d /
+    // DL blank stay null (the deck flags a missing SA / d; DL counts 0).
+    // ŋ1 / ŋ2 are "AUTO + USER OK": null while the template's DOEE default
+    // formula is in place (CK 0.10 / CM 0.0), else the typed value.
+    row.greenRoof = {
+      sa:   opt('GR SA (SF)'),
+      d:    opt('GR media d (in)'),
+      eta1: typed('GR ŋ1 media MWR'),
+      dl:   opt('GR DL drainage layer (in)'),
+      eta2: typed('GR ŋ2 drainage MWR'),
+    };
   }
   // Tree counts: tree rows always; any other row only when it has counts
   // (the template adds col AN tree credit to every row's Rv).
@@ -1543,7 +1555,7 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
 
 
 // ─ src/mappings/bmp-sv.mjs ─
-const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, PARAM_BMP_TYPES, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
+const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, PARAM_BMP_TYPES, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
 // src/mappings/bmp-sv.mjs
 // DOEE storage volume (Sv, CF) for one parsed BMP — the value written to the
 // compliance cells General Retention '2. BMP Data'!S and SWDB 'BMPs'!V.
@@ -1569,6 +1581,9 @@ const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DIS
 //   Impervious Surface Disconnection: the Rv rate·SAp/100 held as its Sv
 //     (template CQ; SWMP-BMP Calc '3.4 Impervious Surface Discon.' D26:D29),
 //     only with a PARAMS row.
+//   Green Roof: SA·((d·ŋ1) + (DL·ŋ2))/12, × 0.5 on Intensive Irrigated
+//     (template CN; SWMP-BMP Calc '3.2 Green Roof' C35, Guidebook Eq. 3.1),
+//     only with a PARAMS row.
 const PP_TF_DAYS = 0.083;
 
 // One spec per BMP type the populator handles:
@@ -1586,6 +1601,7 @@ const BMP_TYPE_SPECS = {
   // separate RWH calculator (rainwater-harvesting.mjs), so no SWMP file.
   'Rainwater Harvesting': { params: true, swmpSheet: null },
   'Impervious Surface Disconnection': { params: true, swmpSheet: '3.4 Impervious Surface Discon.' },
+  'Green Roof':         { params: true,  swmpSheet: '3.2 Green Roof' },
   'Planted Trees':      { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
   'Preserve Trees':     { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
 };
@@ -1617,6 +1633,48 @@ function discReceivingArea(bmp) {
   if (!(bmp.subType in DISC_RATE)) return null;
   const a = bmp.disc?.sap;
   return typeof a === 'number' && Number.isFinite(a) ? a : null;
+}
+
+// Green Roof: official SWMP-BMP Calc '3.2 Green Roof' baseline MWR defaults
+// (E31 ŋ1 0.10, E33 ŋ2 0.0; template CK / CM), the C35 irrigation factor,
+// the template sub-type that is irrigated (only intensive roofs may be,
+// Guidebook §3.2.5), and the SWDB 'BMP Types' type names.
+const GR_ETA1_DEFAULT = 0.1;
+const GR_ETA2_DEFAULT = 0;
+const GR_IRRIGATED_FACTOR = 0.5;
+const GR_IRRIGATED_SUBTYPE = 'Intensive Irrigated';
+const GR_SWDB_TYPE = Object.freeze({
+  'Extensive':           'Extensive green roof',
+  'Intensive':           'Intensive green roof',
+  'Intensive Irrigated': 'Intensive green roof',
+});
+
+// The values the template's CN uses: ŋ1 / ŋ2 typed, else the DOEE default
+// (parse gives null while the template's default formula is in place);
+// a blank DL is 0. SA / d stay null when blank.
+function greenRoofInputs(bmp) {
+  const g = bmp.greenRoof || {};
+  return {
+    sa:   _isNum(g.sa) ? g.sa : null,
+    d:    _isNum(g.d) ? g.d : null,
+    eta1: g.eta1 == null ? GR_ETA1_DEFAULT : _num(g.eta1),
+    dl:   _num(g.dl),
+    eta2: g.eta2 == null ? GR_ETA2_DEFAULT : _num(g.eta2),
+  };
+}
+
+// Informational warning when a green roof's Sv rests on DOEE's baseline MWR
+// defaults (ŋ2 only matters with a drainage layer); null otherwise.
+function greenRoofMwrWarning(bmp) {
+  if (bmp.type !== 'Green Roof' || !bmp.greenRoof) return null;
+  const g = bmp.greenRoof;
+  const used = [];
+  if (g.eta1 == null) used.push(`ŋ1 = ${GR_ETA1_DEFAULT} (C31)`);
+  if (g.eta2 == null && _num(g.dl) > 0) used.push(`ŋ2 = ${GR_ETA2_DEFAULT} (C33)`);
+  if (!used.length) return null;
+  return `${bmp.name}: MWR defaults used (SWMP-BMP Calc '3.2' C31 / C33 baseline): ${used.join(', ')} ` +
+    'is DOEE’s value for an unknown maximum water retention — replace with the tested value of the ' +
+    'specified media / drainage layer in the official calc.';
 }
 const PARAM_BMP_TYPES = new Set(
   Object.keys(BMP_TYPE_SPECS).filter(t => BMP_TYPE_SPECS[t].params));
@@ -1744,10 +1802,15 @@ function bmpSv(bmp, parsed) {
   if (bmp.type === 'Impervious Surface Disconnection' && bmp.disc) {
     return (DISC_RATE[bmp.subType] ?? 0) * _num(bmp.disc.sap) / 100;
   }
+  if (bmp.type === 'Green Roof' && bmp.greenRoof) {
+    const g = greenRoofInputs(bmp);
+    const f = bmp.subType === GR_IRRIGATED_SUBTYPE ? GR_IRRIGATED_FACTOR : 1;
+    return _num(g.sa) * ((_num(g.d) * g.eta1) + (g.dl * g.eta2)) / 12 * f;
+  }
   return null;
 }
 
-return { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, PARAM_BMP_TYPES, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
+return { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, PARAM_BMP_TYPES, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
 })();
 
 // ─ src/mappings/tree-rows.mjs ─
@@ -2805,6 +2868,7 @@ const target_2 = (() => {
 //   • parsed `type="Grass Channel"` → Group "Open Channel", Type "Grass channel"
 //     (Sub-Type "—", not amended) or "Grass channel - amended soils"
 //   • parsed `type="Green Roof"`    → Group "Green Roof", Type "Extensive green roof"
+//     (Sub-Type Extensive) or "Intensive green roof" (Intensive, Intensive Irrigated)
 //   • parsed `type="Rainwater Harvesting"` → Group "Rainwater Harvesting",
 //                                            Type "Rainwater harvesting"
 //   • parsed `type="Impervious Surface Disconnection"` → Group "Impervious
@@ -3041,7 +3105,9 @@ function _bmpType(bmp) {
   }
   if (type === 'Filtering System')     return 'Non-structural sand filter';
   if (type === 'Infiltration')         return 'Infiltration trench';
-  if (type === 'Green Roof')           return 'Extensive green roof';
+  // Extensive → "Extensive green roof"; both intensive sub-types →
+  // "Intensive green roof". An unknown sub-type (no PARAMS row) → blank.
+  if (type === 'Green Roof')           return GR_SWDB_TYPE[sub] ?? null;
   if (type === 'Rainwater Harvesting') return 'Rainwater harvesting';
   if (type === 'Impervious Surface Disconnection') return DISC_SWDB_TYPE[sub] ?? null;
   // Tree rows with no counts (no tree class) default to the small (≤ 40 ft) type.
@@ -3105,7 +3171,7 @@ const target_3 = (() => {
 //
 // Each parsed BMP of a supported type (Permeable Pavement, Bioretention,
 // Dry Swale, Wet Swale, Grass Channel, Impervious Surface Disconnection,
-// Planted Trees, Preserve Trees)
+// Green Roof, Planted Trees, Preserve Trees)
 // produces its own output file
 // via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsx per BMP.
 // Each output has only its one BMP's cells populated on its one type-
@@ -3182,13 +3248,23 @@ const target_3 = (() => {
 //     An unknown Sub-Type (no PARAMS row) gets no file; a blank SAp gets no
 //     file and a warning.
 //
+//   3.2 Green Roof (input block rows 28-37):
+//     C29 = SA (BMP col CI), C30 = media depth d in inches (CJ),
+//     C31 = ŋ1 (CK; DOEE's 0.10 default when the template default is in place),
+//     C32 = DL in inches (CL; 0 when blank, as the sheet's note says for a
+//     drainage layer combined with the media), C33 = ŋ2 (CM; default 0.0),
+//     C34 = Irrigation, from the list in I4:I5: "Irrigated" for Sub-Type
+//     "Intensive Irrigated", else "Non-irrigated". C35 Sv / C36 Rv / C37 are
+//     formulas — not written. A blank SA or d gets no file and a warning;
+//     an unknown Sub-Type gets no file. MWR defaults used → an informational
+//     warning to replace them with the tested values.
+//
 // NOT populated:
 //   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
 //        comes from DOEE's separate RWH calculator (rainwater-harvesting.mjs),
 //        so an RWH BMP gets no file here (a tree count on its row still
 //        gives it a tree-sheet file).
 // NOT populated — the template's BMP sheet has no type or inputs for these:
-//   3.2  Green Roof
 //   3.8  Infiltration
 //   3.10, 3.11  SW Ponds + Wetlands
 //
@@ -3335,6 +3411,28 @@ return {
           const sap = discReceivingArea(bmp);
           if (sap == null) warnings.push(`${bmp.name}: SAp (BMP col CP) blank — no SWMP-BMP Calc file.`);
           else cells.push({ sheet, ref: `C${row}`, value: sap });
+        }
+      } else if (bmp.type === 'Green Roof') {
+        if (!bmp.greenRoof) { warnings.push(`${bmp.name}: missing greenRoof sub-object; skipped.`); continue; }
+        // Unknown sub-type (no PARAMS row, no template credit): no file.
+        if (bmpSv(bmp, parsed) != null) {
+          const g = greenRoofInputs(bmp);
+          if (g.sa == null) {
+            warnings.push(`${bmp.name}: SA (BMP col CI) blank — no SWMP-BMP Calc file.`);
+          } else if (g.d == null) {
+            warnings.push(`${bmp.name}: media depth d (BMP col CJ) blank — no SWMP-BMP Calc file.`);
+          } else {
+            cells.push(
+              { sheet, ref: 'C29', value: g.sa },
+              { sheet, ref: 'C30', value: g.d },
+              { sheet, ref: 'C31', value: g.eta1 },
+              { sheet, ref: 'C32', value: g.dl },
+              { sheet, ref: 'C33', value: g.eta2 },
+              { sheet, ref: 'C34', value: bmp.subType === GR_IRRIGATED_SUBTYPE ? 'Irrigated' : 'Non-irrigated' },
+            );
+            const mwr = greenRoofMwrWarning(bmp);
+            if (mwr) warnings.push(mwr);
+          }
         }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }
