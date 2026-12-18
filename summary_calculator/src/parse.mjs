@@ -465,6 +465,18 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     // Blank stays null so the deck can flag it (template AV "✗ Disc SAp
     // missing"); the credit reads 0.
     row.disc = { sap: opt('Disc SAp receiving area (SF)') };
+  } else if (type === 'Green Roof' && col('GR SA (SF)') != null) {
+    // Template cols CI..CM (official '3.2 Green Roof' C29..C33). SA / d /
+    // DL blank stay null (the deck flags a missing SA / d; DL counts 0).
+    // ŋ1 / ŋ2 are "AUTO + USER OK": null while the template's DOEE default
+    // formula is in place (CK 0.10 / CM 0.0), else the typed value.
+    row.greenRoof = {
+      sa:   opt('GR SA (SF)'),
+      d:    opt('GR media d (in)'),
+      eta1: typed('GR ŋ1 media MWR'),
+      dl:   opt('GR DL drainage layer (in)'),
+      eta2: typed('GR ŋ2 drainage MWR'),
+    };
   }
   // Tree counts: tree rows always; any other row only when it has counts
   // (the template adds col AN tree credit to every row's Rv).

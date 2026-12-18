@@ -17,6 +17,7 @@ import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED,
   bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT, disconnectionRv, DISC_RATE, DISC_SWMP_ROW,
+  greenRoofSv, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_MIN_MEDIA_IN, GR_IRRIGATED_SUBTYPE,
 } from './calc.mjs';
 import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 
@@ -249,6 +250,23 @@ const DISC_DESC = {
 const DISC_COVER_NOTE = 'DOEE counts the receiving area as land cover in the CDA: compacted cover for ' +
   'D-1 and D-3, natural cover for D-2 (Guidebook §3.4.8; SWMP-BMP Calc ‘3.4’ text box). The DOEE ' +
   'spreadsheet is the authoritative compliance source.';
+const GR_FOOTER = 'DOEE Guidebook §3.2 Green Roof; SWMP-BMP Calc ‘3.2 Green Roof’ C35';
+// The template Sizing Check (BMP col AV, via Type Checks CY / CZ) messages, verbatim.
+export const GR_SA_MISSING = '✗ GR SA missing';
+export const GR_D_MISSING = '✗ GR media d missing';
+export const GR_D_MIN = '✗ GR media d < 3 in (Eq. 3.1)';
+export const GR_CDA_RATIO = '⚠ CDA impervious > GR SA (1:1, §3.2.1)';
+export const GR_NO_BMP_COVER = '⚠ No BMP land cover in CDA';
+export const GR_FOOTPRINT = '⚠ CDA BMP area ≠ GR SA';
+// Informational (deck and populator only; not a template Sizing Check).
+export const GR_MWR_DEFAULT = 'ⓘ MWR defaults used (SWMP-BMP Calc ‘3.2’ C31 / C33 baseline)';
+// The CDA land uses the 1:1 check sums (the template's "Impervious*").
+const GR_IMPERVIOUS_LAND_USES = DISC_IMPERVIOUS_LAND_USES;
+const GR_IRRIGATION_NOTE = 'Only intensive roofs may be irrigated (§3.2.5); extensive roofs must not have ' +
+  'permanent irrigation. The official C34 Irrigation choice is “Irrigated” for Sub-Type Intensive ' +
+  'Irrigated and “Non-irrigated” otherwise; an irrigated roof keeps half the storage (C35 × 0.5).';
+const GR_AUTH_NOTE = 'Rv = Sv (Guidebook §3.2.8; official C36 = C35). The DOEE spreadsheet is the ' +
+  'authoritative compliance source.';
 const TREE_FOOTER = 'DOEE Guidebook §3.14 · Tree Credits';
 
 const SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
@@ -802,6 +820,83 @@ function _renderDisc(project, bmp, cda, params, link = null) {
   });
 }
 
+// Template Sizing Check rules of a green roof (✗ in CY, ⚠ in CZ), plus the
+// informational MWR-default flag (ŋ2 only matters with a drainage layer).
+function _grWarnings(bmp, cda) {
+  const g = bmp.greenRoof;
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const out = [];
+  if (!isNum(g.sa)) out.push(`${GR_SA_MISSING} — enter the green roof area SA (BMP col CI); no credit until then.`);
+  if (!isNum(g.d)) out.push(`${GR_D_MISSING} — enter the media depth d in inches (BMP col CJ); no credit until then.`);
+  else if (g.d < GR_MIN_MEDIA_IN) {
+    out.push(`${GR_D_MIN} — the media must be at least ${GR_MIN_MEDIA_IN} in deep (SWMP-BMP Calc ‘3.2’ E30).`);
+  }
+  if (isNum(g.sa)) {
+    const cover = (cda && cda.cover) || {};
+    const imp = GR_IMPERVIOUS_LAND_USES.reduce((s, lu) => s + (cover[lu] || 0), 0);
+    if (imp > g.sa) {
+      out.push(`${GR_CDA_RATIO} — the CDA has ${fmtN(imp)} SF impervious draining onto ${fmtN(g.sa)} SF of ` +
+        'green roof; Guidebook §3.2.1 allows at most 1:1. Warning only: the Max BMP Credit is not reduced.');
+    }
+    const bmpArea = cover.BMP || 0;
+    if (bmpArea === 0) {
+      out.push(`${GR_NO_BMP_COVER} — the green roof should be the CDA’s “BMP” land cover (${fmtN(g.sa)} SF).`);
+    } else if (Math.abs(bmpArea - g.sa) > 1) {
+      out.push(`${GR_FOOTPRINT} — the CDA has ${fmtN(bmpArea)} SF of “BMP” land cover; the green roof SA is ${fmtN(g.sa)} SF.`);
+    }
+  }
+  const defaults = [];
+  if (g.eta1 == null) defaults.push(`ŋ1 = ${GR_ETA1_DEFAULT} (C31)`);
+  if (g.eta2 == null && isNum(g.dl) && g.dl > 0) defaults.push(`ŋ2 = ${GR_ETA2_DEFAULT} (C33)`);
+  if (defaults.length) {
+    out.push(`${GR_MWR_DEFAULT}: ${defaults.join(', ')} is DOEE’s baseline for an unknown ` +
+      'maximum water retention — replace with the tested value of the specified media / drainage layer (BMP col CK / CM).');
+  }
+  return out;
+}
+
+// Green Roof — official '3.2 Green Roof' C35: Sv = SA·((d·ŋ1) + (DL·ŋ2))/12,
+// × 0.5 when irrigated (Guidebook Eq. 3.1); C36 Rv = Sv. General Retention
+// '2. BMP Data' F "Green Roof", S = Sv, T = MIN(1·S, R).
+function _renderGreenRoof(project, bmp, cda, params, link = null) {
+  const design = bmpDesignFor(bmp, params);
+  const g = bmp.greenRoof;
+  const official = greenRoofSv(g, bmp.subType);
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const rvTrace = rvFromSv(official.value, mult);
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const shown = (v, unit) => (isNum(v) ? `${fmtN(v, 2)}${unit}` : '— (not entered)');
+  const eta = (v, def, cell) => (v == null ? `${def} (DOEE baseline default, ${cell})` : `${v}`);
+  const n = (v) => (isNum(v) ? v : 0);
+  const tail = official.irrigated ? ` × ${GR_IRRIGATED_FACTOR}` : '';
+  const warns = _grWarnings(bmp, cda).map(w => renderWarn(w)).join('');
+  return renderSheetShell({
+    title: `${bmp.name} — Green Roof`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Sub-Type', `${bmp.subType} (official C34 = “${official.irrigated ? 'Irrigated' : 'Non-irrigated'}”)`],
+        ['Green roof area SA', shown(g.sa, ' SF')],
+        ['Media depth d', shown(g.d, ' in')],
+        ['Media MWR ŋ1', eta(g.eta1, GR_ETA1_DEFAULT, 'C31')],
+        ['Drainage layer DL', isNum(g.dl) ? `${fmtN(g.dl, 2)} in` : '0 in (blank: combined with the media)'],
+        ['Drainage layer MWR ŋ2', eta(g.eta2, GR_ETA2_DEFAULT, 'C33')],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('OFFICIAL STORAGE VOLUME (Guidebook Eq. 3.1)',
+        _scLine(`Sv = SA × ((d × ŋ1) + (DL × ŋ2)) / 12${official.irrigated ? ' × 0.5 (irrigated)' : ''}`) +
+        _scLine(`Sv = ${fmtN(n(g.sa))} × ((${n(g.d)} × ${official.eta1}) + (${n(g.dl)} × ${official.eta2})) / 12${tail} = ` +
+          `${_scF(official.value)} cf   [SWMP-BMP Calc ‘3.2’ C35; General Retention S]`, true) +
+        renderNote(GR_IRRIGATION_NOTE) + renderNote(GR_AUTH_NOTE) + warns +
+        paramsMultiplierWarning(design.retMultiplier, 1, official.value)) +
+      _scRvBlock('Retention Volume (Rv) applied', rvTrace, bmp, cda, params, link),
+    footer: GR_FOOTER,
+  });
+}
+
 function _renderTrees(project, bmp, params) {
   const trace = treeRetentionCredit(bmp.trees, params.treeCredits);
   const counts = renderKvTable([
@@ -860,6 +955,7 @@ const BMP_PAGE_RENDERERS = {
   'Grass Channel':      { sub: 'grassChannel', render: _renderGrassChannel },
   'Rainwater Harvesting': { sub: 'rwh',        render: _renderRwh },
   'Impervious Surface Disconnection': { sub: 'disc', render: _renderDisc },
+  'Green Roof':         { sub: 'greenRoof',    render: _renderGreenRoof },
 };
 
 // `allBmps`: the full BMP list, so treatment-train volume routed between

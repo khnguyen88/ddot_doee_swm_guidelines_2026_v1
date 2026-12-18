@@ -180,8 +180,27 @@ test('deck: D-1 (A/B) on C/D soils and a CDA with no soil group', async () => {
   assert.ok(!render(cd, noHsg).includes(DISC_SOIL));
 });
 
+// The CDA_Proposed land-use dropdown (col C list validation) of the template.
+async function cdaProposedLandUses() {
+  const JSZip = new Function((await readFile(join(__dirname, '..', '..', 'populator', 'lib', 'jszip.min.js'), 'utf8')) +
+    '; return JSZip;')();
+  const zip = await JSZip.loadAsync(await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438.xlsx')));
+  const wbXml = await zip.file('xl/workbook.xml').async('string');
+  const rels = await zip.file('xl/_rels/workbook.xml.rels').async('string');
+  const rid = /<sheet [^>]*name="CDA_Proposed"[^>]*r:id="([^"]+)"/.exec(wbXml)[1];
+  const target = new RegExp(`<Relationship [^>]*Id="${rid}"[^>]*Target="([^"]+)"`).exec(rels)
+    ?? new RegExp(`<Relationship [^>]*Target="([^"]+)"[^>]*Id="${rid}"`).exec(rels);
+  const path = target[1].replace(/^\/?(xl\/)?/, 'xl/');
+  const xml = await zip.file(path).async('string');
+  const dv = [...xml.matchAll(/<dataValidation [^>]*sqref="([^"]+)"[^>]*>\s*<formula1>([^<]*)<\/formula1>/g)]
+    .find(m => /^C4:/.test(m[1]));
+  return dv[2].replace(/&quot;/g, '"').replace(/^"|"$/g, '').split(',');
+}
+
 test('deck: the rooftop check sums both impervious land uses, like the template’s "Impervious*"', async () => {
-  assert.deepEqual([...DISC_IMPERVIOUS_LAND_USES].sort(), ['Impervious Non-Vehicular', 'Impervious Vehicular']);
+  const impervious = (await cdaProposedLandUses()).filter(lu => lu.startsWith('Impervious'));
+  assert.ok(impervious.length >= 2, impervious.join(', '));
+  assert.deepEqual([...DISC_IMPERVIOUS_LAND_USES].sort(), impervious.sort());
   const d = await parseRootSample('BmpTypes');
   const base = discOf(d, 'BMP-04-DISC-D1AB');
   // 900 SF roof + 200 SF vehicular = 1,100 SF impervious.

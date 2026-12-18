@@ -3,7 +3,7 @@
 // so Rv-applied is computed in exactly one place.
 
 import {
-  ppSizingSv, ppRetentionValue, bioSizingSv, drySwaleSizingSv, rvFromSv, disconnectionRv,
+  ppSizingSv, ppRetentionValue, bioSizingSv, drySwaleSizingSv, rvFromSv, disconnectionRv, greenRoofSv,
   maxBmpCredit, treeRetentionCredit, defaultKsat,
   compositeCn, scsRunoffDepth, tr55UnitPeakDischarge, tr55PeakDischargeCfs, tcFinalMin,
   LAND_USE_TO_DETENTION_KEY, SQFT_PER_SQMI, DEFAULT_TC_HR,
@@ -18,7 +18,7 @@ const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 // (template J/S/Z/AP) — exactly the types of the template's BMP_PARAM_ROWS
 // (tests/param-types-sync.test.mjs).
 export const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-  'Grass Channel', 'Rainwater Harvesting', 'Impervious Surface Disconnection']);
+  'Grass Channel', 'Rainwater Harvesting', 'Impervious Surface Disconnection', 'Green Roof']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
 // exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
@@ -97,6 +97,11 @@ function _svForBmp(bmp, params, cdaRows = []) {
   // AO's CQ term, official '3.4' D26:D29); blank SAp → 0.
   if (bmp.type === 'Impervious Surface Disconnection' && bmp.disc) {
     return disconnectionRv(bmp.subType, bmp.disc.sap).value;
+  }
+  // Green Roof: Sv = '3.2' C35 (Eq. 3.1, × 0.5 on Intensive Irrigated) —
+  // template AO's CN term.
+  if (bmp.type === 'Green Roof' && bmp.greenRoof) {
+    return greenRoofSv(bmp.greenRoof, bmp.subType).value;
   }
   return 0;
 }

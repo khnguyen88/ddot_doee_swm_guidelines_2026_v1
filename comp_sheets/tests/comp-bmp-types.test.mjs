@@ -56,3 +56,19 @@ test('BmpTypes: the Impervious Surface Disconnection rows are listed as unsuppor
   assert.match(html, /BMP-07-DISC-D3/);
   assert.doesNotMatch(html, /undefined|NaN/);
 });
+
+test('BmpTypes: the Green Roof rows are listed as unsupported', () => {
+  const GR = 'Green Roof';
+  const { supported, unsupported } = listCompSheetBmps(bt);
+  const gr = unsupported.filter(u => u.type === GR);
+  assert.deepEqual(gr.map(u => [u.name, u.reason]), [
+    ['BMP-08-GR-EXT', `No comp sheet for ${GR}`],
+    ['BMP-09-GR-INT', `No comp sheet for ${GR}`],
+    ['BMP-10-GR-IRR', `No comp sheet for ${GR}`],
+  ]);
+  assert.ok(supported.every(b => b.type !== GR));
+  const { models, unsupported: un } = buildCompModels(bt);
+  const html = renderCompPackage(models, { unsupported: un, project: bt.project, sourceName: 'BmpTypes' });
+  assert.match(html, /BMP-10-GR-IRR/);
+  assert.doesNotMatch(html, /undefined|NaN/);
+});

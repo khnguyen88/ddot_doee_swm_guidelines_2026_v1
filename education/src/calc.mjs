@@ -487,6 +487,45 @@ export function disconnectionRv(subType, sap) {
   };
 }
 
+// Green Roof — official SWMP-BMP Calc '3.2 Green Roof' C35 (Guidebook
+// §3.2.4 Eq. 3.1; §3.2.8 Rv = Sv):
+//   Sv = SA·((d·ŋ1) + (DL·ŋ2))/12, × 0.5 when irrigated (C34 = "Irrigated")
+// SA = roof area (ft², C29), d = media depth (in, C30, min. 3 in per E30),
+// ŋ1 = media maximum water retention (C31; E31 baseline default 0.10),
+// DL = drainage layer depth (in, C32; 0 when combined with the media),
+// ŋ2 = drainage layer MWR (C33; E33 baseline default 0.0). Only intensive
+// roofs may be irrigated (§3.2.5): the template's irrigated sub-type is
+// "Intensive Irrigated". Template col CN; ŋ1 / ŋ2 null = the template's
+// default formula (CK / CM) left in place; blank SA / d / DL count 0.
+export const GR_ETA1_DEFAULT = 0.1;
+export const GR_ETA2_DEFAULT = 0;
+export const GR_IRRIGATED_FACTOR = 0.5;
+export const GR_MIN_MEDIA_IN = 3;
+export const GR_IRRIGATED_SUBTYPE = 'Intensive Irrigated';
+export function greenRoofSv(g, subType) {
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const sa = n(g?.sa), d = n(g?.d), dl = n(g?.dl);
+  const eta1 = g?.eta1 == null ? GR_ETA1_DEFAULT : n(g.eta1);
+  const eta2 = g?.eta2 == null ? GR_ETA2_DEFAULT : n(g.eta2);
+  const irrigated = subType === GR_IRRIGATED_SUBTYPE;
+  const f = irrigated ? GR_IRRIGATED_FACTOR : 1;
+  const value = sa * ((d * eta1) + (dl * eta2)) / 12 * f;
+  const tail = irrigated ? ` × ${GR_IRRIGATED_FACTOR}` : '';
+  return {
+    value,
+    units: 'cf',
+    irrigated,
+    eta1,
+    eta2,
+    steps: [
+      { expr:   `Sv = SA × ((d × ŋ1) + (DL × ŋ2)) / 12${tail}`,
+        sub:    `${sa} × ((${d} × ${eta1}) + (${dl} × ${eta2})) / 12${tail}`,
+        eval:   `${sa} × ${d * eta1 + dl * eta2} / 12${tail}`,
+        result: value },
+    ],
+  };
+}
+
 // Official General Retention Compliance Calculator, '2. BMP Data' col P:
 //   P = 1.7/12 × (0·J + 0.25·K + 0.95·SUM(L:M))
 // J/K/L/M = natural / compacted / impervious / BMP cover of the BMP's CDA.

@@ -70,8 +70,9 @@ test('Excel parity: BmpTypes SITE TOTAL SWRv required / Rv provided', async () =
   const { siteTotal } = swrvComplianceTableRows(rows);
   // + the RWH cistern's 5,000 SF roof (tests/rainwater-harvesting.test.mjs)
   // + the four disconnections' roofs and receiving areas (tests/disconnection.test.mjs)
-  approx(siteTotal.swrvReqCf, 4127.5);
-  approx(siteTotal.rvProvidedCf, 753.41);
+  // + the three green roofs and the roofs draining onto them (tests/green-roof.test.mjs)
+  approx(siteTotal.swrvReqCf, 5267.5);
+  approx(siteTotal.rvProvidedCf, 1307.57667);
   assert.equal(siteTotal.status, '✗ FAIL');
 });
 
