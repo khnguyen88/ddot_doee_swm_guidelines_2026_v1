@@ -547,6 +547,11 @@ function parseBmp(sheet, canon) {
 // PARAMS_BMP rows (template defined name PARAMS_BMP = PARAMS!A36:G43;
 // tests/params-range.test.mjs keeps these bounds in step with it).
 export const PARAMS_BMP_ROWS = [36, 43];
+// PARAMS_BMP2 rows (PARAMS Section 12, defined name PARAMS_BMP2 =
+// PARAMS!A95:G106): the newer DOEE types (Green Roof, Rainwater Harvesting,
+// Impervious Surface Disconnection, Infiltration, Grass Channel), same seven
+// columns as PARAMS_BMP. Empty in older workbooks.
+export const PARAMS_BMP2_ROWS = [95, 106];
 
 function parseParams(sheet) {
   // PARAMS layout (from workbook/builders/params.py):
@@ -554,6 +559,8 @@ function parseParams(sheet) {
   //   CN table: rows 15-18 cols A-E (A=land use label, B-E = HSG A-D)
   //   BMP design: rows 36-43 cols A-G (A=type, B=subtype, F=ret multiplier).
   //     Row 43 (Permeable Pavement / Standard) is blank in older workbooks.
+  //     Rows 95-106 (PARAMS_BMP2, same columns) continue it; blank in older
+  //     workbooks.
   //   Tree credits: rows 46-51 cols A-C (A=code, C=credit CF)
   //   Detention storm depths: rows 55-57 cols A-B (A=label, B=inches)
   //   Detention CN defaults: rows 61-64 cols A-B (A=label, B=cn)
@@ -585,7 +592,11 @@ function parseParams(sheet) {
   }
 
   const bmpDesign = {};
-  for (let r = PARAMS_BMP_ROWS[0]; r <= PARAMS_BMP_ROWS[1]; r++) {
+  const bmpRows = [];
+  for (const [r0, r1] of [PARAMS_BMP_ROWS, PARAMS_BMP2_ROWS]) {
+    for (let r = r0; r <= r1; r++) bmpRows.push(r);
+  }
+  for (const r of bmpRows) {
     const type = cell(sheet, r, 1);
     const subType = cell(sheet, r, 2);
     if (!type) continue;
@@ -797,7 +808,7 @@ export function parseWorkbook(wb) {
     sdas: _mergeSdaCompat(sdaExisting, sdaProposed),
     cdas: _mergeCdaCompat(cdaExisting, cdaProposed),
     bmps: parseBmp(requireSheet(wb, 'BMP'), canon),
-    // 'current' = header row 4 + data from row 6 (the 81/86-col layouts);
+    // 'current' = header row 4 + data from row 6 (the 81/86/102-col layouts);
     // 'legacy' = the old 57/66-col layout (data from row 4).
     bmpSchema: _detectBmpFirstRow(requireSheet(wb, 'BMP')) === 6 ? 'current' : 'legacy',
     params,
