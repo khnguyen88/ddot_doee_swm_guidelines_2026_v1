@@ -1422,6 +1422,7 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
     // maxRows: the official table's fixed data-row count. A row past it would
     // land outside the workbook's formulas (or on a total row), so it is not
     // written at all and one warning names what was dropped.
+    // A missing or non-integer maxRows means no cap.
     if (Number.isInteger(table.maxRows) && rows.length > table.maxRows) {
       const dropped = rows.slice(table.maxRows);
       rows = rows.slice(0, table.maxRows);
@@ -1447,15 +1448,16 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
 }
 
 // "General Retention '2. BMP Data' holds 49 BMP rows (rows 7–55); 1 row not
-// written: BMP-49". `limitLabel` / `rowNoun` / `rowName` come from the table.
+// written: BMP-49" (at most 10 names, then "… and N more"). `limitLabel` / `rowNoun` / `rowName` come from the table.
 function rowLimitWarning(table, dropped) {
   const last = table.firstDataRow + table.maxRows - 1;
   const label = table.limitLabel ?? `'${table.sheet}'`;
   const noun = table.rowNoun ?? 'rows';
   const nameOf = table.rowName ?? ((r) => r?.name ?? r?.sdaId ?? '?');
   const n = dropped.length;
+  const names = dropped.slice(0, 10).map(nameOf).join(', ');   // at most 10 names
   return `${label} holds ${table.maxRows} ${noun} (rows ${table.firstDataRow}–${last}); ` +
-    `${n} row${n === 1 ? '' : 's'} not written: ${dropped.map(nameOf).join(', ')}`;
+    `${n} row${n === 1 ? '' : 's'} not written: ${names}${n > 10 ? ` … and ${n - 10} more` : ''}`;
 }
 
 // The .xlsx output, plus — for mappings that offer it (SWMP-BMP Calc) and only
@@ -1746,6 +1748,126 @@ function _treeRow(host, c, bmpNumber) {
 return { TREE_CLASSES, isTreeType, treeClassesOf, bmpSuffix, bmpRowsWithTreeRows };
 })();
 
+// ─ src/mappings/train.mjs ─
+const { TRAIN, SHARED_CDA_WARNING, trainChecks, sharedCdaBmps, trainWarnings, officialBmpId, officialDownstreamId } = (() => {
+// src/mappings/train.mjs
+// Treatment trains and the one-CDA-per-structural-BMP rule, as the template
+// computes them (BMP cols CD..CH and the Sizing Check, col AV). Same rules as
+// summary_calculator/src/aggregate.mjs trainChecks / sharedCdaBmps.
+//
+// The official General Retention Compliance Calculator routes a BMP's
+// "Potential Retention Volume Remaining" (col U) to its "Downstream BMP"
+// (col X, a dropdown of the col B BMP IDs, B = SDA number & "-" & BMP
+// number). The populator writes X only for rows whose template Train Check
+// is ✓, so the official sheet routes exactly what the template routes.
+const TRAIN = {
+  OK:          '✓',
+  SELF:        '⚠ Downstream BMP is itself',
+  NOT_FOUND:   '⚠ Downstream BMP not found',
+  NOT_UNIQUE:  '⚠ Downstream BMP name not unique',
+  LOOP:        '⚠ Treatment-train loop',
+  TREE_SENDER: '⚠ Tree rows do not route downstream',
+  TREE_TARGET: '⚠ Downstream BMP is a tree row',
+};
+const SHARED_CDA_WARNING = '⚠ CDA shared with another BMP';
+
+const TREE_TYPES = new Set(['Planted Trees', 'Preserve Trees']);
+const key = (v) => (v == null ? '' : String(v).toLowerCase());
+
+// Template col CH for each parsed BMP row ('' = no Downstream BMP).
+function trainChecks(bmps) {
+  const list = bmps || [];
+  const firstIdx = new Map();
+  const count = new Map();
+  list.forEach((b, i) => {
+    const k = key(b.name);
+    if (!firstIdx.has(k)) firstIdx.set(k, i);
+    count.set(k, (count.get(k) || 0) + 1);
+  });
+  const next = (i) => {
+    const d = list[i].downstream;
+    if (d == null || d === '') return -1;
+    const j = firstIdx.get(key(d));
+    return j == null ? -1 : j;
+  };
+  const inLoop = (i) => {
+    let j = next(i);
+    for (let n = 0; n < list.length && j >= 0; n++) {
+      if (j === i) return true;
+      j = next(j);
+    }
+    return false;
+  };
+  return list.map((b, i) => {
+    const d = b.downstream;
+    if (!b.name || d == null || d === '') return '';
+    if (TREE_TYPES.has(b.type)) return TRAIN.TREE_SENDER;
+    const k = key(d);
+    if (k === key(b.name)) return TRAIN.SELF;
+    const n = count.get(k) || 0;
+    if (n === 0) return TRAIN.NOT_FOUND;
+    if (n > 1) return TRAIN.NOT_UNIQUE;
+    if (TREE_TYPES.has(list[firstIdx.get(k)].type)) return TRAIN.TREE_TARGET;
+    if (inLoop(i)) return TRAIN.LOOP;
+    return TRAIN.OK;
+  });
+}
+
+// Structural rows (type set, not a tree type) sharing a CDA_ID.
+function sharedCdaBmps(bmps) {
+  const structural = (bmps || []).filter(b => b.type && !TREE_TYPES.has(b.type) && b.cdaId);
+  const n = new Map();
+  for (const b of structural) n.set(key(b.cdaId), (n.get(key(b.cdaId)) || 0) + 1);
+  return structural.filter(b => n.get(key(b.cdaId)) > 1);
+}
+
+// Plain-text warnings, one per affected BMP row.
+function trainWarnings(parsed) {
+  const list = parsed?.bmps ?? [];
+  const shared = new Set(sharedCdaBmps(list));
+  const checks = trainChecks(list);
+  const out = [];
+  list.forEach((b, i) => {
+    if (shared.has(b)) out.push(`${b.name}: ${SHARED_CDA_WARNING} (${b.cdaId})`);
+    if (checks[i] && checks[i] !== TRAIN.OK) {
+      out.push(`${b.name}: ${checks[i]} (Downstream BMP = "${b.downstream}") — not routed`);
+    }
+  });
+  return out;
+}
+
+const _sdaInt = (sdaId) => {
+  if (sdaId == null) return null;
+  const m = /(\d+)/.exec(String(sdaId));
+  return m ? Number(m[1]) : null;
+};
+
+// Official BMP ID ('2. BMP Data'!B = CONCATENATE(C, "-", D)) of a BMP row:
+// C = SDA number, D = BMP number (bmpNumber for inserted tree rows, else
+// the name suffix), exactly as general-retention.mjs writes C and D.
+function officialBmpId(bmp) {
+  const sda = _sdaInt(bmp.sdaId);
+  const num = bmp.bmpNumber ?? bmpSuffix(bmp.name);
+  return sda == null || num == null ? null : `${sda}-${num}`;
+}
+
+// Official col X for a row of bmpRowsWithTreeRows(parsed): the official ID
+// of the downstream BMP's own row when the template routes this row (✓),
+// else null. Inserted tree rows (treeHost) never route.
+function officialDownstreamId(row, parsed) {
+  if (row?.treeHost) return null;
+  const list = parsed?.bmps ?? [];
+  let i = list.indexOf(row);
+  if (i < 0) i = list.findIndex(b => b.name === row?.name);
+  if (i < 0) return null;
+  if (trainChecks(list)[i] !== TRAIN.OK) return null;
+  const target = list.find(b => key(b.name) === key(list[i].downstream));
+  return target ? officialBmpId(target) : null;
+}
+
+return { TRAIN, SHARED_CDA_WARNING, trainChecks, sharedCdaBmps, trainWarnings, officialBmpId, officialDownstreamId };
+})();
+
 // ─ src/mappings/general-retention.mjs ─
 
 const target_0 = (() => {
@@ -1830,6 +1952,11 @@ const HEADER_CELLS = [
   { sheet: '1. Site Drainage Areas', ref: 'B4', from: 'project.name' },
   { sheet: '1. Site Drainage Areas', ref: 'C4', from: 'project.awdz' },
 ];
+// Official table sizes: '1. Site Drainage Areas' rows 9..25, '2. BMP Data'
+// rows 7..55, '3. Detention' rows 8..24; O7's SDA VLOOKUP reaches 13 SDAs.
+const GR_SDA_ROWS = 17;
+const GR_BMP_ROWS = 49;
+const VLOOKUP_SDA_ROWS = 13;
 // (Top-level consts sit above `target`: build.js turns `export const target =`
 // into the IIFE's return, so anything declared below it is never initialized.)
 
@@ -1848,7 +1975,7 @@ return {
     ], warnings: [
       ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
-      ...sdaLookupRangeWarnings(parsed, ms4),
+      ...sdaLookupRangeWarnings(parsed, ms4), ...droppedSdaBmpWarnings(parsed),
     ] };
   },
   // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
@@ -1874,7 +2001,7 @@ return {
     {
       sheet: '1. Site Drainage Areas',
       firstDataRow: 9,
-      maxRows: 17,   // rows 9..25
+      maxRows: GR_SDA_ROWS,   // rows 9..25
       limitLabel: "General Retention '1. Site Drainage Areas'",
       rowNoun: 'SDAs',
       rowName: (r) => r.sdaId,
@@ -1913,7 +2040,7 @@ return {
     {
       sheet: '2. BMP Data',
       firstDataRow: 7,
-      maxRows: 49,   // rows 7..55; each tree class is its own row
+      maxRows: GR_BMP_ROWS,   // rows 7..55; each tree class is its own row
       limitLabel: "General Retention '2. BMP Data'",
       rowNoun: 'BMP rows',
       rowName: (r) => r.name,
@@ -1946,7 +2073,7 @@ return {
     {
       sheet: '3. Detention',
       firstDataRow: 8,
-      maxRows: 17,   // rows 8..24
+      maxRows: GR_SDA_ROWS,   // rows 8..24
       limitLabel: "General Retention '3. Detention'",
       rowNoun: 'SDAs',
       rowName: (r) => r.sdaId,
@@ -2076,16 +2203,38 @@ function ms4Warnings(parsed) {
 // DOEE quirk: '2. BMP Data' O7 (the BMP's ½·0.95·P/12·N minimum-requirement
 // volume) finds the BMP's SDA with VLOOKUP(C7,'1. Site Drainage Areas'!$D$5:$E$21,
 // 2,FALSE): only SDA rows 9..21 (the first 13 SDAs) are in range, so under an
-// MS4 sewer system a BMP in the 14th–17th SDA gets #N/A. Warn only.
-const VLOOKUP_SDA_ROWS = 13;
+// MS4 sewer system a BMP in the 14th–17th SDA gets #N/A. Warn only, naming
+// the BMP rows (tree rows included) that sit in those SDAs.
 function sdaLookupRangeWarnings(parsed, ms4) {
   if (ms4 !== 'Tidal MS4' && ms4 !== 'Non-tidal MS4') return [];
-  const n = _uniqueSdaRows(parsed).length;
-  if (n <= VLOOKUP_SDA_ROWS) return [];
+  const late = new Set(_uniqueSdaRows(parsed).slice(VLOOKUP_SDA_ROWS, GR_SDA_ROWS).map(r => r.sdaId));
+  const hit = _writtenBmpRows(parsed).filter(r => late.has(r.sdaId));
+  if (!hit.length) return [];
   return [`General Retention '2. BMP Data' O7 looks up each BMP's SDA in ` +
-    `'1. Site Drainage Areas'!$D$5:$E$21, which reaches only the first ${VLOOKUP_SDA_ROWS} SDA rows (9–21): ` +
-    `this ${ms4} project has ${n} SDAs, so DOEE's minimum-requirement columns show #N/A for BMPs ` +
-    `in SDA rows 22–25 — DOEE calculator limitation, check those BMPs by hand`];
+    `'1. Site Drainage Areas'!$D$5:$E$21, which reaches only the first ${VLOOKUP_SDA_ROWS} SDAs (rows 9–21): ` +
+    `under ${ms4} DOEE's minimum-requirement columns show #N/A for ${_nameList(hit, r => `${r.name} (${r.sdaId})`)} ` +
+    `— DOEE calculator limitation, check those BMPs by hand`];
+}
+
+// BMP rows written to '2. BMP Data' whose SDA is past the 17 SDA rows of
+// '1. Site Drainage Areas' (and so was not written there).
+function droppedSdaBmpWarnings(parsed) {
+  const dropped = new Set(_uniqueSdaRows(parsed).slice(GR_SDA_ROWS).map(r => r.sdaId));
+  const hit = _writtenBmpRows(parsed).filter(r => dropped.has(r.sdaId));
+  if (!hit.length) return [];
+  return [`${_nameList(hit, r => `${r.name} (${r.sdaId})`)} still listed on '2. BMP Data' ` +
+    `but get no SDA credit: their SDA was not written to '1. Site Drainage Areas'`];
+}
+
+// The '2. BMP Data' rows that fit the table (populate.mjs drops the rest).
+function _writtenBmpRows(parsed) {
+  return bmpRowsWithTreeRows(parsed).slice(0, GR_BMP_ROWS);
+}
+
+// "a, b, c" — at most 10 names, then "… and N more".
+function _nameList(rows, nameOf) {
+  const names = rows.slice(0, 10).map(nameOf).join(', ');
+  return rows.length > 10 ? `${names} … and ${rows.length - 10} more` : names;
 }
 
 // Strip "SDA-" prefix and return an integer.  "SDA-7" → 7, "7" → 7.

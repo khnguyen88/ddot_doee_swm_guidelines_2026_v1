@@ -81,6 +81,11 @@ const HEADER_CELLS = [
   { sheet: '1. Site Drainage Areas', ref: 'B4', from: 'project.name' },
   { sheet: '1. Site Drainage Areas', ref: 'C4', from: 'project.awdz' },
 ];
+// Official table sizes: '1. Site Drainage Areas' rows 9..25, '2. BMP Data'
+// rows 7..55, '3. Detention' rows 8..24; O7's SDA VLOOKUP reaches 13 SDAs.
+const GR_SDA_ROWS = 17;
+const GR_BMP_ROWS = 49;
+const VLOOKUP_SDA_ROWS = 13;
 // (Top-level consts sit above `target`: build.js turns `export const target =`
 // into the IIFE's return, so anything declared below it is never initialized.)
 
@@ -99,7 +104,7 @@ export const target = {
     ], warnings: [
       ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
-      ...sdaLookupRangeWarnings(parsed, ms4),
+      ...sdaLookupRangeWarnings(parsed, ms4), ...droppedSdaBmpWarnings(parsed),
     ] };
   },
   // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
@@ -125,7 +130,7 @@ export const target = {
     {
       sheet: '1. Site Drainage Areas',
       firstDataRow: 9,
-      maxRows: 17,   // rows 9..25
+      maxRows: GR_SDA_ROWS,   // rows 9..25
       limitLabel: "General Retention '1. Site Drainage Areas'",
       rowNoun: 'SDAs',
       rowName: (r) => r.sdaId,
@@ -164,7 +169,7 @@ export const target = {
     {
       sheet: '2. BMP Data',
       firstDataRow: 7,
-      maxRows: 49,   // rows 7..55; each tree class is its own row
+      maxRows: GR_BMP_ROWS,   // rows 7..55; each tree class is its own row
       limitLabel: "General Retention '2. BMP Data'",
       rowNoun: 'BMP rows',
       rowName: (r) => r.name,
@@ -197,7 +202,7 @@ export const target = {
     {
       sheet: '3. Detention',
       firstDataRow: 8,
-      maxRows: 17,   // rows 8..24
+      maxRows: GR_SDA_ROWS,   // rows 8..24
       limitLabel: "General Retention '3. Detention'",
       rowNoun: 'SDAs',
       rowName: (r) => r.sdaId,
@@ -327,16 +332,38 @@ function ms4Warnings(parsed) {
 // DOEE quirk: '2. BMP Data' O7 (the BMP's ½·0.95·P/12·N minimum-requirement
 // volume) finds the BMP's SDA with VLOOKUP(C7,'1. Site Drainage Areas'!$D$5:$E$21,
 // 2,FALSE): only SDA rows 9..21 (the first 13 SDAs) are in range, so under an
-// MS4 sewer system a BMP in the 14th–17th SDA gets #N/A. Warn only.
-const VLOOKUP_SDA_ROWS = 13;
+// MS4 sewer system a BMP in the 14th–17th SDA gets #N/A. Warn only, naming
+// the BMP rows (tree rows included) that sit in those SDAs.
 function sdaLookupRangeWarnings(parsed, ms4) {
   if (ms4 !== 'Tidal MS4' && ms4 !== 'Non-tidal MS4') return [];
-  const n = _uniqueSdaRows(parsed).length;
-  if (n <= VLOOKUP_SDA_ROWS) return [];
+  const late = new Set(_uniqueSdaRows(parsed).slice(VLOOKUP_SDA_ROWS, GR_SDA_ROWS).map(r => r.sdaId));
+  const hit = _writtenBmpRows(parsed).filter(r => late.has(r.sdaId));
+  if (!hit.length) return [];
   return [`General Retention '2. BMP Data' O7 looks up each BMP's SDA in ` +
-    `'1. Site Drainage Areas'!$D$5:$E$21, which reaches only the first ${VLOOKUP_SDA_ROWS} SDA rows (9–21): ` +
-    `this ${ms4} project has ${n} SDAs, so DOEE's minimum-requirement columns show #N/A for BMPs ` +
-    `in SDA rows 22–25 — DOEE calculator limitation, check those BMPs by hand`];
+    `'1. Site Drainage Areas'!$D$5:$E$21, which reaches only the first ${VLOOKUP_SDA_ROWS} SDAs (rows 9–21): ` +
+    `under ${ms4} DOEE's minimum-requirement columns show #N/A for ${_nameList(hit, r => `${r.name} (${r.sdaId})`)} ` +
+    `— DOEE calculator limitation, check those BMPs by hand`];
+}
+
+// BMP rows written to '2. BMP Data' whose SDA is past the 17 SDA rows of
+// '1. Site Drainage Areas' (and so was not written there).
+function droppedSdaBmpWarnings(parsed) {
+  const dropped = new Set(_uniqueSdaRows(parsed).slice(GR_SDA_ROWS).map(r => r.sdaId));
+  const hit = _writtenBmpRows(parsed).filter(r => dropped.has(r.sdaId));
+  if (!hit.length) return [];
+  return [`${_nameList(hit, r => `${r.name} (${r.sdaId})`)} still listed on '2. BMP Data' ` +
+    `but get no SDA credit: their SDA was not written to '1. Site Drainage Areas'`];
+}
+
+// The '2. BMP Data' rows that fit the table (populate.mjs drops the rest).
+function _writtenBmpRows(parsed) {
+  return bmpRowsWithTreeRows(parsed).slice(0, GR_BMP_ROWS);
+}
+
+// "a, b, c" — at most 10 names, then "… and N more".
+function _nameList(rows, nameOf) {
+  const names = rows.slice(0, 10).map(nameOf).join(', ');
+  return rows.length > 10 ? `${names} … and ${rows.length - 10} more` : names;
 }
 
 // Strip "SDA-" prefix and return an integer.  "SDA-7" → 7, "7" → 7.

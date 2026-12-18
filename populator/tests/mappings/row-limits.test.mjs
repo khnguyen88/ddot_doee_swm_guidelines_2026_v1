@@ -49,7 +49,7 @@ const bmp0 = base.bmps.find(b => b.type === 'Bioretention');
 // A synthetic project: `nSda` SDAs (each with impervious + natural cover) and
 // `nBmp` bioretention BMPs, the first carrying one planted small tree (one
 // extra General Retention / SWDB tree row right after it).
-function project({ nSda, nBmp, ms4 = base.project.ms4, firstHasTree = false }) {
+function project({ nSda, nBmp, ms4 = base.project.ms4, firstHasTree = false, bmpSda = () => 'SDA-1' }) {
   const sdas = [];
   for (let i = 1; i <= nSda; i++) {
     sdas.push({ sdaId: `SDA-${i}`, inProw: 'Yes', landUse: 'Impervious Vehicular', hsg: 'D',
@@ -59,7 +59,7 @@ function project({ nSda, nBmp, ms4 = base.project.ms4, firstHasTree = false }) {
   }
   const bmps = [];
   for (let i = 1; i <= nBmp; i++) {
-    const b = { ...bmp0, name: `BMP-${i}`, sdaId: 'SDA-1', cdaId: null, downstream: null };
+    const b = { ...bmp0, name: `BMP-${i}`, sdaId: bmpSda(i), cdaId: null, downstream: null };
     if (i === 1 && firstHasTree) b.trees = { plantedSmall: 1 };
     bmps.push(b);
   }
@@ -98,20 +98,46 @@ test('General Retention: exactly 17 SDAs + 49 BMP rows → no limit warning', as
   assert.deepEqual(limitWarnings(res.warnings), []);
 });
 
-test('General Retention: MS4 + 14 SDAs → O7 VLOOKUP range warning, file still produced', async () => {
+test('General Retention: MS4 + a BMP in SDA-14 → O7 VLOOKUP range warning naming it, file still produced', async () => {
   for (const ms4 of ['Tidal MS4', 'Non-tidal MS4']) {
-    const res = await applyMapping(genRet, project({ nSda: 14, nBmp: 1, ms4 }), await blank('general-retention.xlsx'));
+    const p = project({ nSda: 14, nBmp: 2, ms4, bmpSda: (i) => (i === 2 ? 'SDA-14' : 'SDA-1') });
+    const res = await applyMapping(genRet, p, await blank('general-retention.xlsx'));
     const v = vlookupWarnings(res.warnings);
     assert.equal(v.length, 1, `${ms4}: ${res.warnings.join('\n')}`);
-    assert.match(v[0], /14 SDAs/);
+    assert.match(v[0], /BMP-2\b/);
+    assert.doesNotMatch(v[0], /BMP-1\b/);
     assert.ok(res.blob, 'file still produced');
   }
 });
 
-test('General Retention: VLOOKUP warning only for MS4 projects with more than 13 SDAs', async () => {
+test('General Retention: MS4 + 14 SDAs with every BMP in SDA-1 → no VLOOKUP warning', async () => {
+  const res = await applyMapping(genRet, project({ nSda: 14, nBmp: 3, ms4: 'Tidal MS4' }), await blank('general-retention.xlsx'));
+  assert.deepEqual(vlookupWarnings(res.warnings), []);
+});
+
+test('General Retention: BMPs in a dropped SDA are named', async () => {
+  const p = project({ nSda: 18, nBmp: 3, ms4: 'CSS w/ GI', bmpSda: (i) => (i === 3 ? 'SDA-18' : 'SDA-1') });
+  const res = await applyMapping(genRet, p, await blank('general-retention.xlsx'));
+  const w = res.warnings.filter(x => typeof x === 'string' && x.includes('no SDA credit'));
+  assert.equal(w.length, 1, res.warnings.join('\n'));
+  assert.match(w[0], /BMP-3\b/);
+  assert.match(w[0], /SDA-18/);
+  assert.doesNotMatch(w[0], /BMP-1\b/);
+});
+
+test('row-limit warning lists at most 10 names, then "… and N more"', async () => {
+  const res = await applyMapping(genRet, project({ nSda: 30, nBmp: 1, ms4: 'CSS w/ GI' }), await blank('general-retention.xlsx'));
+  const w = limitWarnings(res.warnings).find(x => x.includes("'1. Site Drainage Areas'"));
+  assert.ok(w, res.warnings.join('\n'));
+  assert.match(w, /13 rows not written: SDA-18, SDA-19, .*SDA-27 … and 3 more$/);
+  assert.doesNotMatch(w, /SDA-28/);
+});
+
+test('General Retention: VLOOKUP warning only for MS4 projects with a BMP past the 13th SDA', async () => {
   const b = await blank('general-retention.xlsx');
-  assert.deepEqual(vlookupWarnings((await applyMapping(genRet, project({ nSda: 13, nBmp: 1, ms4: 'Tidal MS4' }), b)).warnings), []);
-  assert.deepEqual(vlookupWarnings((await applyMapping(genRet, project({ nSda: 14, nBmp: 1, ms4: 'CSS w/ GI' }), b)).warnings), []);
+  const inSda = (n) => () => `SDA-${n}`;
+  assert.deepEqual(vlookupWarnings((await applyMapping(genRet, project({ nSda: 13, nBmp: 1, ms4: 'Tidal MS4', bmpSda: inSda(13) }), b)).warnings), []);
+  assert.deepEqual(vlookupWarnings((await applyMapping(genRet, project({ nSda: 14, nBmp: 1, ms4: 'CSS w/ GI', bmpSda: inSda(14) }), b)).warnings), []);
 });
 
 test('DDOT MEP: 34 DAs leave the DATOTAL row 45 intact on every phase', async () => {
@@ -154,4 +180,25 @@ test('root samples: no row-limit or VLOOKUP-range warnings', async () => {
       assert.deepEqual([...limitWarnings(res.warnings), ...vlookupWarnings(res.warnings)], [], `${name} ${m.id}`);
     }
   }
+});
+
+// Each maxRows must end on the blank's last formula row (the next row has no
+// formula in the auto column), so the cap matches what DOEE's formulas cover.
+const hasFormula = (x, sheet, ref) =>
+  new RegExp(`<c r="${ref}"[^>]*>(?:(?!</c>).)*<f[ >/]`, 's').test(x.sheetXml[sheet]);
+
+test('maxRows matches the last formula row of each official blank', async () => {
+  const gr = await openXlsx(await blank('general-retention.xlsx'));
+  const sw = await openXlsx(await blank('swdb-prow.xlsx'));
+  const check = (x, mapping, sheet, col) => {
+    const t = mapping.tables.find(tb => tb.sheet === sheet);
+    const last = t.firstDataRow + t.maxRows - 1;
+    assert.ok(hasFormula(x, sheet, `${col}${last}`), `${sheet} ${col}${last} should hold a formula`);
+    assert.ok(!hasFormula(x, sheet, `${col}${last + 1}`), `${sheet} ${col}${last + 1} should hold no formula`);
+  };
+  check(gr, genRet, '2. BMP Data', 'B');
+  check(gr, genRet, '1. Site Drainage Areas', 'U');
+  check(gr, genRet, '3. Detention', 'B');
+  check(sw, swdb, 'Drainage Areas', 'B');
+  check(sw, swdb, 'BMPs', 'B');
 });
