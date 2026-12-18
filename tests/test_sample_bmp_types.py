@@ -70,9 +70,9 @@ def test_existing_and_proposed_totals_match(sample):
             if k and isinstance(ws.cell(r, 5).value, (int, float)):
                 out[k] = out.get(k, 0) + ws.cell(r, 5).value
         return out
-    assert totals(sample["SDA_Existing"], 1) == totals(sample["SDA_Proposed"], 1) == {"SDA-1": 72300}
+    assert totals(sample["SDA_Existing"], 1) == totals(sample["SDA_Proposed"], 1) == {"SDA-1": 87300}
     assert totals(sample["CDA_Existing"], 1) == totals(sample["CDA_Proposed"], 1)
-    assert sample["PROJECT"]["B8"].value == 72300
+    assert sample["PROJECT"]["B8"].value == 87300
 
 
 def test_grass_channel_cdas_are_under_2_5_acres():
@@ -163,3 +163,51 @@ def test_green_roof_cdas_pass_the_sizing_checks():
         assert sum(a for lu, _h, a in cover if lu == "BMP") == sa
         assert sum(a for lu, _h, a in cover if lu.startswith("Impervious")) <= sa
         assert b["cells"]["CJ"] >= 3
+
+
+INF = "Infiltration"
+
+
+def test_infiltration_rows(sample):
+    """One practice per sub-type, each on its own CDA: CR SA, CS d, CT Ksat
+    (the template's HSG default formula unless entered), CU ηr (default)."""
+    ws = sample["BMP"]
+    rows = [r for r in _bmp_rows(ws) if ws.cell(r, 4).value == INF]
+    got = [(ws.cell(r, 1).value, ws.cell(r, 3).value, ws.cell(r, 5).value,
+            ws.cell(r, 96).value, ws.cell(r, 97).value) for r in rows]
+    assert got == [
+        ("BMP-11-INF-TR", "CDA-INF-1", "Trench", 600, 4),
+        ("BMP-12-INF-BA", "CDA-INF-2", "Basin", 1000, 1.2),
+    ]
+    assert str(ws.cell(rows[0], 98).value).startswith("=")   # HSG default Ksat
+    assert ws.cell(rows[1], 98).value == 0.5                 # field Ksat
+    for r in rows:
+        assert "PARAMS_BMP2" in ws.cell(r, 99).value          # default ηr
+
+
+def test_infiltration_cdas_pass_the_sizing_checks():
+    """BMP cover = SA (footprint), CDA < 2 ac (§3.8.1), d ≤ dmax (C48),
+    basin ponding ≤ 2 ft (§3.8.4); Ksat ≥ 0.1 (E43)."""
+    prop = {c: p for c, _s, _e, p in bt.CDA_ROWS}
+    ksat_by_hsg = {"A": 4.8, "B": 1.0, "C": 0.2, "D": 0.06}
+    for b in (b for b in bt.BMPS if b["type"] == INF):
+        cover = prop[b["cda"]]
+        c = b["cells"]
+        assert sum(a for lu, _h, a in cover if lu == "BMP") == c["CR"]
+        assert sum(a for _lu, _h, a in cover) < 2 * 43560
+        hsg = max((h for _lu, h, _a in cover if h), key="ABCD".index)
+        ksat = c.get("CT", ksat_by_hsg[hsg])
+        assert ksat >= 0.1
+        dmax = ksat * 3 if b["sub"] == "Basin" else ksat * 3 / 0.4
+        assert c["CS"] <= dmax
+        if b["sub"] == "Basin":
+            assert c["CS"] <= 2
+
+
+def test_grass_channel_routes_to_the_infiltration_trench(sample):
+    """BMP-01-GC's Downstream BMP (CD) is the trench: a ✓ treatment train."""
+    ws = sample["BMP"]
+    by_name = {ws.cell(r, 1).value: r for r in _bmp_rows(ws)}
+    assert ws.cell(by_name["BMP-01-GC"], 82).value == "BMP-11-INF-TR"
+    others = [n for n, r in by_name.items() if n != "BMP-01-GC" and ws.cell(r, 82).value]
+    assert others == []

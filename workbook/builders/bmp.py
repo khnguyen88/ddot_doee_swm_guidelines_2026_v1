@@ -81,6 +81,7 @@ BMP_TYPES = [
     "Rainwater Harvesting",
     "Impervious Surface Disconnection",
     "Green Roof",
+    "Infiltration",
 ]
 
 # (BMP Type, Sub-Type) → (1-based row index within the named range, range).
@@ -146,6 +147,21 @@ GR_ETA2_DEFAULT = 0.0      # '3.2' E33: "If unknown, enter 0.0 as a baseline def
 GR_IRRIGATED_FACTOR = 0.5  # '3.2' C35: Sv × 0.5 when C34 = "Irrigated"
 GR_MIN_MEDIA_IN = 3        # '3.2' E30: "Minimum of 3 inches" (Eq. 3.1)
 BMP_PARAM_ROWS += [bmp2_entry(GR_TYPE, sub) for sub in GR_SUBTYPES]
+
+# Infiltration (SWMP-BMP Calc '3.8 Infiltration' C40:C50; Guidebook §3.8.4
+# Eqs. 3.11-3.16, §3.8.8 Rv = Sv). Trench: dmax = Ksat·td/ηr, Sv =
+# SA·(ηr·d + Ksat·tf); Basin (surface ponding, no stone): dmax = Ksat·td,
+# Sv = SA·(d + Ksat·tf) (C47 / C49). DOEE's C46 blank counts as a trench,
+# but the template needs a sub-type for any PARAMS credit. PARAMS_BMP2 rows
+# 103 / 104: n_reservoir 0.40 (C41), multiplier 1.0 (Rv = Sv), td 3 (C45).
+INF_TYPE = "Infiltration"
+INF_SUBTYPES = ("Trench", "Basin")
+INF_BASIN_SUBTYPE = "Basin"
+INF_TF_DAYS = 0.083        # '3.8' C44: time to fill (days)
+INF_TD_DAYS = 3            # '3.8' C45: maximum drawdown (days)
+INF_MIN_KSAT = 0.1         # '3.8' E43: "Must exceed 0.1 ft/day"
+INF_BASIN_MAX_POND_FT = 2  # Guidebook §3.8.4: basin ponding ≤ 24 in
+BMP_PARAM_ROWS += [bmp2_entry(INF_TYPE, sub) for sub in INF_SUBTYPES]
 
 
 # J (n_reservoir), S (n_media) and Z (n_gravel) read only PARAMS_BMP, so they
@@ -454,11 +470,13 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
 #   Impervious Surface Disconnection: CQ, the Rv rate·SAp/100 ('3.4' D26:D29),
 #   held as its Sv (the official sheet has no Sv).
 #   Green Roof: CN, the Sv of '3.2 Green Roof' C35 (Eq. 3.1).
+#   Infiltration: CW, the Sv of '3.8 Infiltration' C49 (Eqs. 3.12 / 3.16).
 NEW_TYPE_SV_TERMS = [
     ("Grass Channel", "N(CX{r})"),
     ("Rainwater Harvesting", "N(CO{r})"),
     (DISC_TYPE, "N(CQ{r})"),
     (GR_TYPE, "N(CN{r})"),
+    (INF_TYPE, "N(CW{r})"),
 ]
 
 
@@ -489,6 +507,49 @@ def _populate_green_roof(ws, r: int) -> None:
         styles.inp(ws, r, c)
         ws.cell(row=r, column=c).value = f'=IF(D{r}="{GR_TYPE}",{default:g},"")'
     styles.calc_c(ws, r, 92, _gr_sv_formula(r))
+
+
+def _inf_ksat_formula(r: int) -> str:
+    """CT default: as PP col I, PARAMS_Ksat of the CDA's most restrictive HSG
+    on an Infiltration Trench / Basin row (0 with no HSG or another
+    sub-type); "" on other types. The designer overwrites it with the field
+    Ksat (Guidebook §3.8.1, Appendix P)."""
+    subs = ",".join(f'E{r}="{s}"' for s in INF_SUBTYPES)
+    return (f'=IFERROR(IF(D{r}<>"{INF_TYPE}","",'
+            f'IF(OR({subs}),'
+            f'VLOOKUP({_cda_dominant_hsg_formula(f"C{r}")},PARAMS_Ksat,2,FALSE),0)),0)')
+
+
+def _inf_dmax_formula(r: int) -> str:
+    """CV: '3.8' C47 dmax = Ksat·td (Basin) or Ksat·td/ηr (Trench)."""
+    return (f'=IFERROR(IF(D{r}<>"{INF_TYPE}","",'
+            f'IF(E{r}="{INF_BASIN_SUBTYPE}",CT{r}*{INF_TD_DAYS},'
+            f'CT{r}*{INF_TD_DAYS}/CU{r})),"")')
+
+
+def _inf_sv_formula(r: int) -> str:
+    """CW: '3.8' C49 Sv = SA·(d + Ksat·tf) (Basin) or SA·(ηr·d + Ksat·tf)
+    (Trench)."""
+    return (f'=IFERROR(IF(D{r}<>"{INF_TYPE}","",'
+            f'IF(E{r}="{INF_BASIN_SUBTYPE}",CR{r}*(CS{r}+CT{r}*{INF_TF_DAYS}),'
+            f'CR{r}*(CU{r}*CS{r}+CT{r}*{INF_TF_DAYS}))),"")')
+
+
+def _populate_infiltration(ws, r: int) -> None:
+    """CR-CW (96-101): Infiltration inputs, defaults, dmax and Sv
+    ('3.8 Infiltration' C40:C49)."""
+    for c in (96, 97):                # CR SA, CS d — USER
+        styles.inp(ws, r, c)
+    # CT Ksat / CU ηr — AUTO + USER OK: the HSG default Ksat and the
+    # PARAMS_BMP2 n_reservoir (0.40, '3.8' C41), overwritten by the
+    # designer's values.
+    styles.inp(ws, r, 98)
+    ws.cell(row=r, column=98).value = _inf_ksat_formula(r)
+    styles.inp(ws, r, 99)
+    ws.cell(row=r, column=99).value = _ifs_bmp_param(
+        f"D{r}", f"E{r}", 5, rows=[e for e in BMP_PARAM_ROWS if e[0] == INF_TYPE])
+    styles.calc_c(ws, r, 100, _inf_dmax_formula(r))
+    styles.calc_c(ws, r, 101, _inf_sv_formula(r))
 
 
 def _populate_outputs(ws, r: int) -> None:
@@ -719,6 +780,39 @@ NO_SIZING_PARAMS_RULES += [
     *footprint_rules(GR_TYPE, "CI", "GR SA"),
     (GR_TYPE, lambda r: f"AND(OR(ISNUMBER(CK{r}),ISBLANK(CK{r})),N(CK{r})<=0)",
      GR_ETA1_ZERO_MSG, "warn"),
+]
+
+# Infiltration (SWMP-BMP Calc '3.8 Infiltration'; Guidebook §3.8). The
+# sheet's own checks are ✗: a missing SA or d leaves no Sv; text in Ksat
+# (or a trench ηr that is not a positive number) makes C47 / C49 an error;
+# E43 Ksat must exceed 0.1 ft/d; C48 "Out of Range" (d > dmax, the 72-hour
+# drawdown). The rules read CT / CV, never re-inline the HSG lookup. The
+# Guidebook-only limits are ⚠: basin ponding ≤ 24 in (§3.8.4), CDA < 2 ac
+# (§3.8.1), and the footprint convention with the infiltration area CR.
+INF_SA_MISSING_MSG = "✗ Infil SA missing"
+INF_D_MISSING_MSG = "✗ Infil d missing"
+INF_KSAT_TEXT_MSG = "✗ Infil Ksat not a number"
+INF_ETA_MSG = "✗ Infil ηr ≤ 0 or not a number"
+INF_KSAT_MIN_MSG = "✗ Infil Ksat < 0.1 ft/d"
+INF_DMAX_MSG = "✗ Infil d > dmax (72-hour)"
+INF_BASIN_POND_MSG = "⚠ Basin ponding > 2 ft (§3.8.4)"
+INF_CDA_MAX_SF = 2 * SQFT_PER_ACRE
+INF_CDA_MSG = "⚠ CDA ≥ 2 ac (§3.8.1)"
+INF_FOOTPRINT_MSG = FOOTPRINT_MSG_FMT.format(sa="Infil SA")
+
+NO_SIZING_PARAMS_TYPES += (INF_TYPE,)
+NO_SIZING_PARAMS_RULES += [
+    (INF_TYPE, lambda r: f"NOT(ISNUMBER(CR{r}))", INF_SA_MISSING_MSG, "fail"),
+    (INF_TYPE, lambda r: f"NOT(ISNUMBER(CS{r}))", INF_D_MISSING_MSG, "fail"),
+    (INF_TYPE, lambda r: f'AND(CT{r}<>"",NOT(ISNUMBER(CT{r})))', INF_KSAT_TEXT_MSG, "fail"),
+    (INF_TYPE, lambda r: f'AND(E{r}="Trench",NOT(N(CU{r})>0))', INF_ETA_MSG, "fail"),
+    (INF_TYPE, lambda r: f"AND(OR(ISNUMBER(CT{r}),ISBLANK(CT{r})),N(CT{r})<{INF_MIN_KSAT:g})",
+     INF_KSAT_MIN_MSG, "fail"),
+    (INF_TYPE, lambda r: f"AND(ISNUMBER(CS{r}),ISNUMBER(CV{r}),CS{r}>CV{r})", INF_DMAX_MSG, "fail"),
+    (INF_TYPE, lambda r: (f'AND(E{r}="{INF_BASIN_SUBTYPE}",ISNUMBER(CS{r}),'
+                          f'CS{r}>{INF_BASIN_MAX_POND_FT})'), INF_BASIN_POND_MSG, "warn"),
+    (INF_TYPE, lambda r: f"{_cda_total(r)}>={INF_CDA_MAX_SF:g}", INF_CDA_MSG, "warn"),
+    *footprint_rules(INF_TYPE, "CR", "Infil SA"),
 ]
 
 _check_rules(NO_SIZING_PARAMS_RULES)
@@ -1266,6 +1360,8 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
         # CP-CQ (94-95): Disconnection SAp — USER; Rv = rate·SAp/100
         styles.inp(ws, r, 94)
         styles.calc_c(ws, r, 95, _disc_rv_formula(r))
+        # CR-CW (96-101): Infiltration inputs, Ksat / ηr defaults, dmax, Sv
+        _populate_infiltration(ws, r)
         # CX (102): Grass Channel design-storm Sv — USER, no default
         styles.inp(ws, r, 102)
         # CY-CZ (103-104): Type Check helpers for the Sizing Check (AV)

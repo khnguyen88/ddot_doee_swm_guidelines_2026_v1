@@ -156,7 +156,8 @@ def test_new_column_header_and_tag(wb, letter, header, tag):
 
 
 # AUTO columns that a type task has filled with a formula.
-FORMULA_COLS = {89, 91, 92, 95, 103, 104}   # CK / CM GR ŋ defaults, CN GR Sv; CQ Disconnection Rv; CY / CZ Type Checks
+FORMULA_COLS = {89, 91, 92, 95, 98, 99, 100, 101, 103, 104}   # CK / CM GR ŋ defaults, CN GR Sv; CQ Disconnection Rv;
+# CT / CU Infiltration Ksat / ηr defaults, CV dmax, CW Sv; CY / CZ Type Checks
 
 
 def test_new_columns_data_cells_blank(wb):

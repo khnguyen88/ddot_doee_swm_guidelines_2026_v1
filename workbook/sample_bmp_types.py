@@ -79,6 +79,33 @@ irrigated roof has deep media with a tested ŋ1 of 0.2 (no flag).
 Each Rv is under its CDA's P (e.g. CDA-GR-1: 1.7/12 * 0.95 * 3,000 =
 403.75 CF), so T = Rv, and the Sizing Check reads "—".
 
+Infiltration (Guidebook §3.8; SWMP-BMP Calc '3.8 Infiltration' C47 / C49,
+Eqs. 3.11-3.16): trench dmax = Ksat * 3 / ηr, Sv = SA * (ηr * d + Ksat *
+0.083); basin dmax = Ksat * 3, Sv = SA * (d + Ksat * 0.083); Rv = Sv. One
+per sub-type, each on its own CDA with the infiltration area as the CDA's
+"BMP" land cover (equal to SA, the footprint check), CDAs under 2 ac
+(§3.8.1). The trench keeps the template defaults: Ksat from the CDA's HSG B
+(1.0 ft/d, so the deck and the populator flag it as not field-verified)
+and ηr 0.40; the basin has a field-tested Ksat of 0.5 ft/d on HSG C soil
+and ponds 1.2 ft (≤ 2 ft, §3.8.4).
+
+    CDA-INF-1  Trench  600 SF trench + 2,400 SF parking (B)
+               SA 600, d 4 ft, Ksat 1.0, ηr 0.40   dmax = 1.0*3/0.4 = 7.50 ft
+                                       Sv = 600*(0.4*4 + 1.0*0.083) = 1,009.80 CF
+    CDA-INF-2  Basin   1,000 SF basin + 9,000 SF roof/walks (C)
+                       + 2,000 SF compacted (C)
+               SA 1,000, d 1.2 ft, Ksat 0.5       dmax = 0.5*3     = 1.50 ft
+                                       Sv = 1,000*(1.2 + 0.5*0.083) = 1,241.50 CF
+
+The trench is a treatment train: the not-amended grass channel BMP-01-GC
+routes to it (BMP col CD; official General Retention '2. BMP Data' X). The
+channel's U = R - T = 2,904.17 - 205 = 2,699.17 CF, so the trench's R =
+P + Q = 1.7/12 * 0.95 * 3,000 + 2,699.17 = 403.75 + 2,699.17 = 3,102.92 CF
+and T = MIN(1,009.80, 3,102.92) = 1,009.80 CF (on its own CDA it would be
+capped at 403.75 CF). The basin's Rv is under its CDA's P = 1.7/12 *
+(0.95 * 10,000 + 0.25 * 2,000) = 1,416.67 CF, so T = Rv. Both Sizing
+Checks read "—".
+
 Run with:
 
     python -m workbook.sample_bmp_types
@@ -114,19 +141,22 @@ PROJECT = {
 
 # SDA land cover. Tuple: (sda_id, in_prow, land_use, hsg, pre_in, post_in)
 # Pre-development the CDAs were compacted open space; the 8,000 SF of woods
-# is kept. The 5,000 SF roof of the cistern's CDA, the 3,500 SF of
-# disconnected roofs and the 4,500 SF of roofs draining onto the green roofs
-# are in the non-vehicular row (25,000 = 12,000 + 5,000 + 3,500 + 4,500);
-# the disconnections' receiving areas add 400 SF compacted B, 800 SF
-# compacted C and 600 SF natural C; the 7,500 SF of green roofs are BMP
-# cover. Totals: 72,300 SF pre and post.
+# is kept. The trench CDA's 2,400 SF of parking joins the vehicular row
+# (22,400 = 20,000 + 2,400). The 5,000 SF roof of the cistern's CDA, the
+# 3,500 SF of disconnected roofs, the 4,500 SF of roofs draining onto the
+# green roofs and the basin CDA's 9,000 SF of roofs / walks are in the
+# non-vehicular row (34,000 = 12,000 + 5,000 + 3,500 + 4,500 + 9,000); the
+# disconnections' receiving areas add 400 SF compacted B, 800 SF compacted
+# C and 600 SF natural C, the basin CDA 2,000 SF compacted C; the 7,500 SF
+# of green roofs and the 1,600 SF of infiltration practices are BMP cover.
+# Totals: 87,300 SF pre and post.
 SDA_ROWS = [
-    ("SDA-1", "No", "Impervious Vehicular",     "",      0, 20000),
-    ("SDA-1", "No", "Impervious Non-Vehicular", "",      0, 25000),
-    ("SDA-1", "No", "Compacted (Open Space)",   "B", 27300,  6400),
-    ("SDA-1", "No", "Compacted (Open Space)",   "C", 36400,  4800),
+    ("SDA-1", "No", "Impervious Vehicular",     "",      0, 22400),
+    ("SDA-1", "No", "Impervious Non-Vehicular", "",      0, 34000),
+    ("SDA-1", "No", "Compacted (Open Space)",   "B", 30300,  6400),
+    ("SDA-1", "No", "Compacted (Open Space)",   "C", 48400,  6800),
     ("SDA-1", "No", "Natural (Woods)",          "C",  8600,  8600),
-    ("SDA-1", "No", "BMP",                      "",      0,  7500),
+    ("SDA-1", "No", "BMP",                      "",      0,  9100),
 ]
 PROJECT["TotalLOD"] = sum(row[5] for row in SDA_ROWS)
 assert PROJECT["TotalLOD"] == sum(row[4] for row in SDA_ROWS), "pre / post LOD differ"
@@ -167,6 +197,13 @@ CDA_ROWS = [
     ("CDA-GR-3", "SDA-1",
      [("Compacted (Open Space)", "C", 4000)],
      [("BMP", "", 2500), ("Impervious Non-Vehicular", "C", 1500)]),
+    ("CDA-INF-1", "SDA-1",
+     [("Compacted (Open Space)", "B", 3000)],
+     [("BMP", "", 600), ("Impervious Vehicular", "B", 2400)]),
+    ("CDA-INF-2", "SDA-1",
+     [("Compacted (Open Space)", "C", 12000)],
+     [("BMP", "", 1000), ("Impervious Non-Vehicular", "C", 9000),
+      ("Compacted (Open Space)", "C", 2000)]),
 ]
 
 
@@ -175,7 +212,8 @@ CDA_ROWS = [
 BMPS = [
     {"name": "BMP-01-GC",    "sda": "SDA-1", "cda": "CDA-GC-1",
      "type": "Grass Channel", "sub": "—",
-     "cells": {"CX": 2050}},          # GC Design-storm Sv (CF)
+     # GC Design-storm Sv (CF); routes to the infiltration trench (CD).
+     "cells": {"CX": 2050, "CD": "BMP-11-INF-TR"}},
     {"name": "BMP-02-GC-AM", "sda": "SDA-1", "cda": "CDA-GC-2",
      "type": "Grass Channel", "sub": "Amended Soils",
      "cells": {"CX": 1240}},
@@ -205,6 +243,14 @@ BMPS = [
     {"name": "BMP-10-GR-IRR", "sda": "SDA-1", "cda": "CDA-GR-3",
      "type": "Green Roof", "sub": "Intensive Irrigated",
      "cells": {"CI": 2500, "CJ": 12, "CK": 0.2}},
+    # Infiltration: CR SA (SF), CS d (ft), CT Ksat (ft/d). CT / CU not given
+    # keep the template's defaults (HSG Ksat, PARAMS_BMP2 ηr 0.40).
+    {"name": "BMP-11-INF-TR", "sda": "SDA-1", "cda": "CDA-INF-1",
+     "type": "Infiltration", "sub": "Trench",
+     "cells": {"CR": 600, "CS": 4}},
+    {"name": "BMP-12-INF-BA", "sda": "SDA-1", "cda": "CDA-INF-2",
+     "type": "Infiltration", "sub": "Basin",
+     "cells": {"CR": 1000, "CS": 1.2, "CT": 0.5}},
 ]
 
 

@@ -160,7 +160,7 @@ def test_sv_total_adds_cn_only_on_a_credited_green_roof_row(wb, r):
     """Gated by ISNUMBER(AP): an unknown sub-type gets AO 0."""
     f = _f(wb, 41, r)
     assert (f'IF(D{r}="{bmp.DISC_TYPE}",N(CQ{r}),'
-            f'IF(D{r}="{GR}",N(CN{r}),0))))') in f
+            f'IF(D{r}="{GR}",N(CN{r}),') in f
     assert f'+IF(ISNUMBER(AP{r}),IF(D{r}="Grass Channel"' in f
 
 
