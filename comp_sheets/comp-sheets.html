@@ -1234,7 +1234,7 @@ const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 // (template J/S/Z/AP) — exactly the types of the template's BMP_PARAM_ROWS
 // (tests/param-types-sync.test.mjs).
 const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-  'Grass Channel']);
+  'Grass Channel', 'Rainwater Harvesting']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
 // exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
@@ -1301,6 +1301,12 @@ function _svForBmp(bmp, params, cdaRows = []) {
   // gated on a PARAMS row like every other term).
   if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
     const v = bmp.grassChannel.sv;
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  }
+  // Rainwater Harvesting: Sv = the RWH calculator's Sv (template AO's CO
+  // term); blank → 0.
+  if (bmp.type === 'Rainwater Harvesting' && bmp.rwh) {
+    const v = bmp.rwh.sv;
     return typeof v === 'number' && Number.isFinite(v) ? v : 0;
   }
   return 0;
@@ -2443,6 +2449,11 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     // Template col CX: the design-storm volume (official '3.9 O-1' D22).
     // Workbooks without the column get no grassChannel sub-object.
     row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
+  } else if (type === 'Rainwater Harvesting' && col('RWH Sv (CF)') != null) {
+    // Template col CO: the Sv from DOEE's Rainwater Harvesting calculator
+    // ('Storage Volume Results (in ft3)' row 20). Blank stays null so the
+    // deck can flag it (template AV "✗ RWH Sv missing"); the credit reads 0.
+    row.rwh = { sv: opt('RWH Sv (CF)') };
   }
   // Tree counts: tree rows always; any other row only when it has counts
   // (the template adds col AN tree credit to every row's Rv).
