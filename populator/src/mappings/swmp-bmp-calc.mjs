@@ -92,7 +92,7 @@
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
 
-import { ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv } from './bmp-sv.mjs';
+import { ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
 
 const TREE_SHEET = '3.14 Tree Planting Preservation';
@@ -119,12 +119,9 @@ export const target = {
   // pristine blank SWMP-BMP Calc download with no indication that nothing
   // was populated.
   skipIf(parsed) {
-    const SUPPORTED = new Set([
-      'Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-      'Grass Channel', 'Planted Trees', 'Preserve Trees',
-    ]);
+    // Supported types: those with a SWMP-BMP Calc sheet in BMP_TYPE_SPECS.
     const anySupported = (parsed.bmps ?? [])
-      .some(b => SUPPORTED.has(b.type) || treeClassesOf(b).length > 0);
+      .some(b => BMP_TYPE_SPECS[b.type]?.swmpSheet || treeClassesOf(b).length > 0);
     if (!anySupported) {
       return 'no supported-type BMPs in template';
     }
@@ -137,15 +134,6 @@ export const target = {
     const warnings = [...bmpParamWarnings(parsed)];
     const fanOut = [];
 
-    const typeToSheet = {
-      'Permeable Pavement': '3.5 Permeable Pavement',
-      'Bioretention':       '3.6 Bioretention',
-      'Dry Swale':          '3.9 O-2 Dry Swale',
-      'Wet Swale':          '3.9 O-3 Wet Swale',
-      'Grass Channel':      '3.9 O-1 Grass Channel',
-      'Planted Trees':      '3.14 Tree Planting Preservation',
-      'Preserve Trees':     '3.14 Tree Planting Preservation',
-    };
 
     const sanitize = (name) =>
       String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
@@ -160,7 +148,7 @@ export const target = {
     };
 
     for (const bmp of (parsed.bmps ?? [])) {
-      const sheet = typeToSheet[bmp.type];
+      const sheet = BMP_TYPE_SPECS[bmp.type]?.swmpSheet;
       const treeClasses = treeClassesOf(bmp);
       if (!sheet && treeClasses.length === 0) continue;
 

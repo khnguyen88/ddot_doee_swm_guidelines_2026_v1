@@ -15,7 +15,7 @@ export const fmtN = (n, places = 0) => {
 
 import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
-  bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv,
+  bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED,
   bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT,
 } from './calc.mjs';
 import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
@@ -616,6 +616,17 @@ function _renderWetSwale(project, bmp, cda, params, link = null) {
   });
 }
 
+// Warning when the PARAMS Ret. Multiplier the template credits differs from
+// the factor hard-coded in the official SWMP-BMP Calc sheet (PARAMS is
+// locked and validate_doee_calc_parity.py pins them, so normally silent).
+export function paramsMultiplierWarning(paramsMult, officialFactor, sv) {
+  const ok = typeof paramsMult === 'number' && Math.abs(paramsMult - officialFactor) < 1e-9;
+  if (ok) return '';
+  const shown = typeof paramsMult === 'number' ? String(paramsMult) : '—';
+  return renderWarn(`⚠ PARAMS Ret. Multiplier ${shown} differs from the official SWMP-BMP Calc ` +
+    `factor ${officialFactor}; the official calculator will report ${_scF((sv || 0) * officialFactor)} cf.`);
+}
+
 // Grass Channel — SWMP-BMP Calc '3.9 O-1': D22 Sv = design-storm volume
 // (entered, template col CX), E22 Rv = 0.3·Sv amended / 0.1·Sv not amended.
 function _renderGrassChannel(project, bmp, cda, params, link = null) {
@@ -624,7 +635,7 @@ function _renderGrassChannel(project, bmp, cda, params, link = null) {
   const sv = bmp.grassChannel.sv || 0;
   const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
   const official = grassChannelRv(sv, amended);
-  const f = amended ? 0.3 : 0.1;
+  const f = amended ? GC_RV_FACTOR_AMENDED : GC_RV_FACTOR;
   const rvTrace = rvFromSv(sv, mult);
   const cdaWarn = cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE
     ? renderWarn(`⚠ CDA ${bmp.cdaId} is ${fmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`)
@@ -645,7 +656,8 @@ function _renderGrassChannel(project, bmp, cda, params, link = null) {
         _scLine(`Sv = design-storm volume (Guidebook Eq. 3.22, SWRv or other design storm) = ${_scF(sv)} cf   [official D22]`, true) +
         cdaWarn) +
       renderBlock('OFFICIAL RETENTION VALUE',
-        _scLine(`Rv = IF(amended, 0.3 × Sv, 0.1 × Sv) = ${f} × ${_scF(sv)} = ${_scF(official.value)} cf   [official E22, ${amended ? 'amended soils' : 'not amended'}]`, true)) +
+        _scLine(`Rv = IF(amended, ${GC_RV_FACTOR_AMENDED} × Sv, ${GC_RV_FACTOR} × Sv) = ${f} × ${_scF(sv)} = ${_scF(official.value)} cf   [official E22, ${amended ? 'amended soils' : 'not amended'}]`, true) +
+        paramsMultiplierWarning(design.retMultiplier, f, sv)) +
       _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link) +
       renderNote(GC_TSS_NOTE),
     footer: GRASS_CHANNEL_FOOTER,
@@ -700,6 +712,16 @@ function _renderNoParams(project, bmp, cdas, params, link = null) {
   });
 }
 
+// Per-BMP calc page by BMP Type: the parsed sub-object it needs and its
+// renderer. Each newer type adds its row here.
+const BMP_PAGE_RENDERERS = {
+  'Permeable Pavement': { sub: 'pp',           render: _renderPp },
+  'Bioretention':       { sub: 'bio',          render: _renderBio },
+  'Dry Swale':          { sub: 'swale',        render: _renderDrySwale },
+  'Wet Swale':          { sub: 'wetSwale',     render: _renderWetSwale },
+  'Grass Channel':      { sub: 'grassChannel', render: _renderGrassChannel },
+};
+
 // `allBmps`: the full BMP list, so treatment-train volume routed between
 // BMPs is counted even when only some pages are rendered.
 export function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
@@ -713,23 +735,14 @@ export function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
   };
   for (const bmp of bmps) {
     const link = linkFor(bmp);
+    const page = BMP_PAGE_RENDERERS[bmp.type];
     if (bmpParamWarning(bmp, params)) {
-      if (bmp.pp || bmp.bio || bmp.swale || bmp.wetSwale || bmp.grassChannel) pages.push(_renderNoParams(project, bmp, cdas, params, link));
-    } else if (bmp.type === 'Permeable Pavement') {
-      pages.push(_renderPp(project, bmp, _cdaFor(bmp, cdas), params, link));
-    } else if (bmp.type === 'Bioretention') {
-      pages.push(_renderBio(project, bmp, _cdaFor(bmp, cdas), params, link));
-    } else if (bmp.type === 'Dry Swale') {
-      pages.push(_renderDrySwale(project, bmp, _cdaFor(bmp, cdas), params, link));
-    } else if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
-      pages.push(_renderWetSwale(project, bmp, _cdaFor(bmp, cdas), params, link));
-    } else if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
-      pages.push(_renderGrassChannel(project, bmp, _cdaFor(bmp, cdas), params, link));
+      if (page && bmp[page.sub]) pages.push(_renderNoParams(project, bmp, cdas, params, link));
+    } else if (page && bmp[page.sub]) {
+      pages.push(page.render(project, bmp, _cdaFor(bmp, cdas), params, link));
     } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
       pages.push(_renderTrees(project, bmp, params));
     }
-    // Green Roofs / Rainwater Harvesting / Impervious Disconnection /
-    // Infiltration get their pages as each type is added to the template.
   }
   return pages;
 }

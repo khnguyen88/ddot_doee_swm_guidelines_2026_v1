@@ -21,10 +21,23 @@
 
 export const PP_TF_DAYS = 0.083;
 
-// BMP types whose design values come from PARAMS_BMP / PARAMS_BMP2
-// (template J/S/Z/AP).
-const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-  'Grass Channel']);
+// One spec per BMP type the populator handles:
+//   params    — credited through PARAMS_BMP / PARAMS_BMP2 (template J/S/Z/AP):
+//               exactly the template's BMP_PARAM_ROWS types
+//               (summary_calculator/tests/param-types-sync.test.mjs);
+//   swmpSheet — the SWMP-BMP Calc sheet its file fills (swmp-bmp-calc.mjs).
+export const BMP_TYPE_SPECS = {
+  'Permeable Pavement': { params: true,  swmpSheet: '3.5 Permeable Pavement' },
+  'Bioretention':       { params: true,  swmpSheet: '3.6 Bioretention' },
+  'Dry Swale':          { params: true,  swmpSheet: '3.9 O-2 Dry Swale' },
+  'Wet Swale':          { params: true,  swmpSheet: '3.9 O-3 Wet Swale' },
+  'Grass Channel':      { params: true,  swmpSheet: '3.9 O-1 Grass Channel' },
+  'Planted Trees':      { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
+  'Preserve Trees':     { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
+};
+
+export const PARAM_BMP_TYPES = new Set(
+  Object.keys(BMP_TYPE_SPECS).filter(t => BMP_TYPE_SPECS[t].params));
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);

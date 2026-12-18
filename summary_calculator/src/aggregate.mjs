@@ -15,8 +15,9 @@ import {
 const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 
 // BMP types whose design values come from PARAMS_BMP / PARAMS_BMP2
-// (template J/S/Z/AP).
-const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
+// (template J/S/Z/AP) — exactly the types of the template's BMP_PARAM_ROWS
+// (tests/param-types-sync.test.mjs).
+export const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
   'Grass Channel']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match

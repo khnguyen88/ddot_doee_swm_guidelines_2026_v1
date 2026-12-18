@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED } from '../src/calc.mjs';
 import { rvProvidedPerBmp, bmpParamWarning, swrvComplianceRows, swrvComplianceTableRows } from '../src/aggregate.mjs';
 import { parseWorkbook } from '../src/parse.mjs';
-import { renderBmpSheets } from '../src/render.mjs';
+import { renderBmpSheets, paramsMultiplierWarning } from '../src/render.mjs';
 
 const approx = (a, b, tol = 1e-3) =>
   assert.ok(Math.abs(a - b) < tol, `${a} !≈ ${b} (tol ${tol})`);
@@ -99,4 +99,35 @@ test('deck: one Grass Channel page per channel with Sv, Rv and the TSS note', as
     assert.match(p, /authoritative/);
     assert.doesNotMatch(p, /null|undefined|NaN/);
   }
+});
+
+test('paramsMultiplierWarning: silent when PARAMS matches the official factor, else names both', () => {
+  assert.equal(paramsMultiplierWarning(0.1, 0.1, 2050), '');
+  assert.equal(paramsMultiplierWarning(0.1 + 1e-12, 0.1, 2050), '');
+  const w = paramsMultiplierWarning(0.2, 0.1, 2050);
+  assert.match(w, /cs-warn/);
+  assert.ok(w.includes('⚠ PARAMS Ret. Multiplier 0.2 differs from the official SWMP-BMP Calc ' +
+    'factor 0.1; the official calculator will report 205.00 cf.'), w);
+  assert.match(paramsMultiplierWarning(null, 0.3, 1000), /Multiplier — differs.*300\.00 cf/);
+});
+
+test('deck: a grass channel page warns when the PARAMS multiplier is not the official factor', async () => {
+  const d = await parseRootSample('BmpTypes');
+  const key = 'Grass Channel / Amended Soils';
+  const params = { ...d.params, bmpDesign: { ...d.params.bmpDesign,
+    [key]: { ...d.params.bmpDesign[key], retMultiplier: 0.25 } } };
+  const pages = renderBmpSheets(d.project, d.bmps, d.cdas, params).filter(p => p.includes('Grass Channel'));
+  assert.doesNotMatch(pages[0], /differs from the official/);
+  assert.match(pages[1], /Multiplier 0\.25 differs from the official SWMP-BMP Calc factor 0\.3; the official calculator will report 372\.00 cf/);
+});
+
+test('deck: a grass channel CDA over 2.5 ac (108,900 SF) gets the §3.9.1 warning', async () => {
+  const d = await parseRootSample('BmpTypes');
+  const bmp = { ...d.bmps[0], cdaId: 'CDA-BIG' };
+  const cdas = [...d.cdas, { cdaId: 'CDA-BIG', sdaId: 'SDA-1', landUse: 'Compacted (Open Space)', postIn: 108901 }];
+  const [page] = renderBmpSheets(d.project, [bmp], cdas, d.params);
+  assert.match(page, /⚠ CDA CDA-BIG is 2\.50 ac, over the 2\.5 ac limit \(Guidebook §3\.9\.1\)/);
+  const [ok] = renderBmpSheets(d.project, [{ ...bmp }],
+    [...d.cdas, { cdaId: 'CDA-BIG', sdaId: 'SDA-1', landUse: 'Compacted (Open Space)', postIn: 108900 }], d.params);
+  assert.doesNotMatch(ok, /over the 2\.5 ac limit/);
 });

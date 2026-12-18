@@ -440,7 +440,9 @@ export function rvFromSv(sv, retMultiplier) {
 // Grass Channel — official SWMP-BMP Calc '3.9 O-1 Grass Channel' E22:
 //   Rv = IF(C22="Yes", D22·0.3, D22·0.1)
 // D22 Sv = the design-storm volume (Guidebook Eq. 3.22, template BMP col CX).
-// The template reaches the same Rv through PARAMS_BMP2 (AQ = AO·AP).
+// The value the official calculator reports, for display next to the
+// credited Rv. The credit itself follows the template (AQ = AO·AP with the
+// PARAMS_BMP2 multiplier); the deck warns if the two factors ever differ.
 export const GC_RV_FACTOR = 0.1;
 export const GC_RV_FACTOR_AMENDED = 0.3;
 export function grassChannelRv(sv, amended) {
