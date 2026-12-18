@@ -1,0 +1,163 @@
+"""Generate a sample that exercises the newer DOEE BMP types.
+
+Purpose: one row per newer BMP type / sub-type, each on its own CDA, so the
+apps, the populator and the real-Excel cross-check see every type the
+template credits. Each type's task appends its land cover and BMP rows to
+the lists below (SDA_ROWS / CDA_ROWS / BMPS); nothing else needs to change.
+
+The site is an anonymous federal campus (EISA applies), not in the public
+right-of-way, in the Non-tidal MS4 (so DOEE's minimum requirements apply).
+
+Grass Channel (SWMP-BMP Calc '3.9 O-1 Grass Channel', Guidebook §3.9 O-1):
+the template's CX is the design-storm volume Sv (Eq. 3.22: SWRv or other
+design storm). Here each channel is sized for its own CDA's SWRv at 1.2":
+
+    CDA-GC-1: 20,000 SF impervious vehicular (parking) + 6,000 SF compacted (B)
+    CDA-GC-2: 12,000 SF impervious non-vehicular (roof/walks) + 4,000 SF compacted (C)
+
+    Sv  GC-1 = 1.2/12 * (0.95*20,000 + 0.25*6,000) = 2,050 CF
+    Sv  GC-2 = 1.2/12 * (0.95*12,000 + 0.25*4,000) = 1,240 CF
+    Rv  GC-1 ("—", not amended)  = 0.1 * 2,050 = 205 CF
+    Rv  GC-2 (Amended Soils)     = 0.3 * 1,240 = 372 CF
+    P   GC-1 = 1.7/12 * (0.25*6,000 + 0.95*20,000) = 2,904.1667 CF
+    P   GC-2 = 1.7/12 * (0.25*4,000 + 0.95*12,000) = 1,756.6667 CF
+    T (Rv applied) = MIN(Rv, P) = 205 / 372 CF
+    DOEE '2. BMP Data' V = MIN(R, S) - T = 1,845 / 868 CF ("treated")
+
+Both CDAs are well under the §3.9.1 limit of 2.5 ac, so the Sizing Check
+(BMP col AV) reads "—".
+
+Run with:
+
+    python -m workbook.sample_bmp_types
+
+Output file:
+
+    SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx
+"""
+from __future__ import annotations
+from pathlib import Path
+
+from openpyxl.utils import column_index_from_string
+
+from workbook.__main__ import build_workbook, PROJECT_ROOT
+
+
+OUTPUT = PROJECT_ROOT / "SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx"
+
+
+PROJECT = {
+    "Name":            "BMP Types Test Case",
+    "Number":          "DTA-BT01",
+    "MS4":             "Non-tidal MS4",
+    "AWDZ":            "No",
+    "DOEEReview":      "N/A (sample)",
+    "TotalLOD":        50000,
+    "RainfallRetention": 1.2,
+    "RainfallEisa":      1.7,
+    "Trigger":         "MLD",
+    "EISA":            "Yes",
+}
+
+
+# SDA land cover. Tuple: (sda_id, in_prow, land_use, hsg, pre_in, post_in)
+# Pre-development the CDAs were compacted open space; the 8,000 SF of woods
+# is kept. Totals: 50,000 SF pre and post.
+SDA_ROWS = [
+    ("SDA-1", "No", "Impervious Vehicular",     "",      0, 20000),
+    ("SDA-1", "No", "Impervious Non-Vehicular", "",      0, 12000),
+    ("SDA-1", "No", "Compacted (Open Space)",   "B", 26000,  6000),
+    ("SDA-1", "No", "Compacted (Open Space)",   "C", 16000,  4000),
+    ("SDA-1", "No", "Natural (Woods)",          "C",  8000,  8000),
+]
+
+
+# CDA land cover, one CDA per structural BMP. Tuple:
+#   (cda_id, sda_id, existing [(land_use, hsg, area)], proposed [...])
+# Impervious rows carry the underlying soil so the template's HSG lookups
+# see it. Existing and proposed totals match per CDA.
+CDA_ROWS = [
+    ("CDA-GC-1", "SDA-1",
+     [("Compacted (Open Space)", "B", 26000)],
+     [("Impervious Vehicular", "B", 20000), ("Compacted (Open Space)", "B", 6000)]),
+    ("CDA-GC-2", "SDA-1",
+     [("Compacted (Open Space)", "C", 16000)],
+     [("Impervious Non-Vehicular", "C", 12000), ("Compacted (Open Space)", "C", 4000)]),
+]
+
+
+# BMP rows: name, SDA, CDA, type, sub-type, then the type's input cells by
+# BMP column letter (see workbook/builders/bmp.py HEADERS).
+BMPS = [
+    {"name": "BMP-01-GC",    "sda": "SDA-1", "cda": "CDA-GC-1",
+     "type": "Grass Channel", "sub": "—",
+     "cells": {"CX": 2050}},          # GC Design-storm Sv (CF)
+    {"name": "BMP-02-GC-AM", "sda": "SDA-1", "cda": "CDA-GC-2",
+     "type": "Grass Channel", "sub": "Amended Soils",
+     "cells": {"CX": 1240}},
+]
+
+
+def _fill_project(ws) -> None:
+    for row, key in enumerate(
+        ["Name", "Number", "MS4", "AWDZ", "DOEEReview", "TotalLOD",
+         "RainfallRetention", "RainfallEisa", "Trigger", "EISA"], start=3):
+        ws.cell(row=row, column=2).value = PROJECT[key]
+
+
+_NO_HSG = ("Impervious Vehicular", "Impervious Non-Vehicular", "BMP")
+
+
+def _fill_sda(ws, proposed: bool) -> None:
+    row = 4
+    for sda_id, in_prow, land_use, hsg, pre_in, post_in in SDA_ROWS:
+        area = post_in if proposed else pre_in
+        if not area:
+            continue
+        ws.cell(row=row, column=1).value = sda_id
+        ws.cell(row=row, column=2).value = in_prow
+        ws.cell(row=row, column=3).value = land_use
+        if land_use not in _NO_HSG and hsg:
+            ws.cell(row=row, column=4).value = hsg
+        ws.cell(row=row, column=5).value = area
+        ws.cell(row=row, column=6).value = 0
+        row += 1
+
+
+def _fill_cda(ws, proposed: bool) -> None:
+    row = 4
+    for cda_id, sda_id, existing, prop in CDA_ROWS:
+        for land_use, hsg, area in (prop if proposed else existing):
+            ws.cell(row=row, column=1).value = cda_id
+            ws.cell(row=row, column=2).value = sda_id
+            ws.cell(row=row, column=3).value = land_use
+            if hsg:
+                ws.cell(row=row, column=4).value = hsg
+            ws.cell(row=row, column=5).value = area
+            row += 1
+
+
+def _fill_bmp(ws) -> None:
+    for i, b in enumerate(BMPS):
+        row = 6 + i
+        for col, key in ((1, "name"), (2, "sda"), (3, "cda"), (4, "type"), (5, "sub")):
+            ws.cell(row=row, column=col).value = b[key]
+        for letter, value in b.get("cells", {}).items():
+            ws.cell(row=row, column=column_index_from_string(letter)).value = value
+
+
+def build_sample() -> Path:
+    wb = build_workbook()
+    _fill_project(wb["PROJECT"])
+    _fill_sda(wb["SDA_Existing"], proposed=False)
+    _fill_sda(wb["SDA_Proposed"], proposed=True)
+    _fill_cda(wb["CDA_Existing"], proposed=False)
+    _fill_cda(wb["CDA_Proposed"], proposed=True)
+    _fill_bmp(wb["BMP"])
+    wb.save(OUTPUT)
+    return OUTPUT
+
+
+if __name__ == "__main__":
+    out = build_sample()
+    print(f"Saved sample: {out}")

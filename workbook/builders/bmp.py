@@ -72,6 +72,7 @@ BMP_TYPES = [
     "Wet Swale",
     "Planted Trees",
     "Preserve Trees",
+    "Grass Channel",
 ]
 
 # (BMP Type, Sub-Type) → (1-based row index within the named range, range).
@@ -101,6 +102,14 @@ def bmp2_entry(bmp_type: str, sub_type: str) -> tuple:
         if (row[0], row[1]) == (bmp_type, sub_type):
             return (bmp_type, sub_type, i + 1, "PARAMS_BMP2")
     raise KeyError((bmp_type, sub_type))
+
+
+# Grass Channel (SWMP-BMP Calc '3.9 O-1 Grass Channel' E22): "—" is the
+# not-amended channel (Rv = 0.1·Sv), "Amended Soils" the amended one (0.3·Sv).
+BMP_PARAM_ROWS += [
+    bmp2_entry("Grass Channel", "—"),
+    bmp2_entry("Grass Channel", "Amended Soils"),
+]
 
 
 # J (n_reservoir), S (n_media) and Z (n_gravel) read only PARAMS_BMP, so they
@@ -424,10 +433,14 @@ def _populate_outputs(ws, r: int) -> None:
     # add (CC - CB).  Default "DOEE" mode adds nothing.  ISNUMBER(AP): a
     # Type/Sub-Type with no PARAMS_BMP row leaves AC at 0 (IFERROR), so the
     # swap must not add CC - CB on its own — the row gets no credit.
+    # Grass Channel: Sv = CX, the design-storm volume (SWMP-BMP Calc
+    # '3.9 O-1' D22, Guidebook Eq. 3.22), on a Grass Channel row only and,
+    # by the same rule, only when its Sub-Type has a PARAMS row.
     ao_formula = (
         f'=IFERROR(K{r}+AC{r}+AG{r}'
         f'+IF(AND(D{r}="Dry Swale",CA{r}="Actual",ISNUMBER(AP{r}),ISNUMBER(CC{r})),'
-        f'CC{r}-CB{r},0),0)'
+        f'CC{r}-CB{r},0)'
+        f'+IF(ISNUMBER(AP{r}),IF(D{r}="Grass Channel",N(CX{r}),0),0),0)'
     )
     styles.calc_c(ws, r, 41, ao_formula)
 
@@ -485,6 +498,12 @@ SHARED_CDA_MSG = "⚠ CDA shared with another BMP"
 NO_CDA_MSG = "⚠ No CDA: no retention credit"
 CDA_NOT_LISTED_MSG = "⚠ CDA not listed on Area_Summary: no retention credit"
 TREE_TYPES = ("Planted Trees", "Preserve Trees")
+
+# Guidebook §3.9.1: a grass channel's CDA should not exceed 2.5 ac. A
+# Guidebook-only limit (the SWMP-BMP Calc has no check), so a warning.
+SQFT_PER_ACRE = 43560
+GC_CDA_MAX_SF = 2.5 * SQFT_PER_ACRE
+GC_CDA_MSG = "⚠ CDA > 2.5 ac (§3.9.1)"
 
 
 def first_tree_credit(ref) -> str:
@@ -621,6 +640,13 @@ def _sizing_check_formula(r: int) -> str:
     # earns no retention (DOEE R = 0) — flagged first: C blank → no CDA;
     # C filled but not listed on Area_Summary (AR = "") → "not listed". Then pick the branch
     # by BMP Type; Wet Swale and Trees → "—".
+    # Grass Channel: shared CDA, then the §3.9.1 CDA area warning (total CDA
+    # post area, Area_Summary CDA col D), else "—" (the official sheet has
+    # no check; flow depth / residence time are out of scope).
+    cda_total = (f"IFERROR(VLOOKUP(C{r},"
+                 f"'{AREA_SHEET}'!$A${AREA_CDA_FIRST}:$D${AREA_CDA_LAST},4,FALSE),0)")
+    gc_check = (f'IF({shared},"{SHARED_CDA_MSG}",'
+                f'IF({cda_total}>{GC_CDA_MAX_SF:g},"{GC_CDA_MSG}","—"))')
     top = (
         f'=IFERROR('
         f'IF(D{r}="","",'
@@ -629,7 +655,8 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(D{r}="Bioretention",{bio_check},'
         f'IF(D{r}="Dry Swale",{swale_check},'
         f'IF(D{r}="Permeable Pavement",{pp_check},'
-        f'IF(D{r}="Wet Swale",IF({shared},"{SHARED_CDA_MSG}","—"),"—"))))))'
+        f'IF(D{r}="Wet Swale",IF({shared},"{SHARED_CDA_MSG}","—"),'
+        f'IF(D{r}="Grass Channel",{gc_check},"—")))))))'
         f',"—")'
     )
     return top
@@ -981,6 +1008,8 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
         _populate_swale_method(ws, r)
         # CD-CH (82-86): Treatment train
         _populate_treatment_train(ws, r)
+        # CX (102): Grass Channel design-storm Sv — USER, no default
+        styles.inp(ws, r, 102)
 
     # ── Data Validations ──
     # SDA_ID column B — named range SDA_IDs
@@ -995,7 +1024,7 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     ws.add_data_validation(dv_cda)
     dv_cda.sqref = f"C{data_start}:C{data_end}"
 
-    # BMP Type column D — explicit list (6 types)
+    # BMP Type column D — explicit list (BMP_TYPES)
     dv_type = DataValidation(
         type="list",
         formula1='"' + ",".join(BMP_TYPES) + '"',

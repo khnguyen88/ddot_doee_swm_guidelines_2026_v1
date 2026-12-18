@@ -1,8 +1,9 @@
 """Shared groundwork for the five new BMP types (plan 2026-12-18, Task 1).
 
 PARAMS Section 12 (PARAMS_BMP2, rows 95-106) and the BMP input columns CI..CX
-are added, but no new type is credited yet: every existing formula stays
-byte-identical, and the D / E dropdowns keep their current names.
+are added. Every existing formula stays byte-identical; the type tasks
+(tests/test_bmp_grass_channel.py, ...) append their own arms and dropdown
+names after the existing ones.
 """
 import pytest
 from openpyxl.utils import get_column_letter
@@ -83,11 +84,18 @@ def _legacy_ifs_bmp_param(cell_type, cell_sub, param_col):
 
 @pytest.mark.parametrize("col", [10, 19, 26, 42])  # J, S, Z, AP
 def test_param_lookup_columns_byte_identical(wb, col):
+    """J / S / Z stay byte-identical. AP keeps the legacy arms verbatim; each
+    activated PARAMS_BMP2 type nests its arms in place of the "" tail."""
     ws = wb["BMP"]
     param_col = {10: 5, 19: 3, 26: 4, 42: 6}[col]
+    new_rows = [e for e in bmp.BMP_PARAM_ROWS if e[3] == "PARAMS_BMP2"]
     for r in (6, 30, 55):
-        assert ws.cell(r, col).value == _legacy_ifs_bmp_param(
-            f"D{r}", f"E{r}", param_col)
+        want = _legacy_ifs_bmp_param(f"D{r}", f"E{r}", param_col)
+        if col == 42 and new_rows:
+            inner = bmp._ifs_bmp_param(f"D{r}", f"E{r}", param_col, rows=new_rows)
+            inner = inner[len("=IFERROR("):-len(',"")')]
+            want = want.replace('""', inner, 1)
+        assert ws.cell(r, col).value == want
 
 
 def test_bmp_param_rows_carry_range_names():
@@ -146,6 +154,7 @@ def test_new_column_header_and_tag(wb, letter, header, tag):
 
 
 def test_new_columns_data_cells_blank(wb):
+    # Input columns (CX) carry input styling but no value or default.
     ws = wb["BMP"]
     for r in range(6, 56):
         for c in range(87, 103):
@@ -186,13 +195,14 @@ def test_inline_list_formula1_within_excel_limit(wb, col):
     assert len(dv.formula1) <= 255, f"{col}: {len(dv.formula1)} chars"
 
 
-def test_type_and_subtype_dropdowns_unchanged(wb):
+def test_type_and_subtype_dropdowns_keep_existing_names_first(wb):
+    """Each type task appends its names; the existing ones keep their order."""
     ws = wb["BMP"]
-    assert _dv_for(ws, "D").formula1 == (
+    assert _dv_for(ws, "D").formula1.startswith(
         '"Permeable Pavement,Bioretention,Dry Swale,Wet Swale,'
-        'Planted Trees,Preserve Trees"')
-    assert _dv_for(ws, "E").formula1 == (
-        '"Enhanced,Underdrained Enhanced,Standard,Enhanced w/ Underdrain,—"')
+        'Planted Trees,Preserve Trees')
+    assert _dv_for(ws, "E").formula1.startswith(
+        '"Enhanced,Underdrained Enhanced,Standard,Enhanced w/ Underdrain,—')
 
 
 # ── Review follow-ups: index safety, J/S/Z isolation, single row source ───

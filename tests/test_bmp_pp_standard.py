@@ -96,12 +96,13 @@ def test_sizing_check_pp_standard_uses_pp_reservoir_rules(wb):
 
 
 def test_sub_type_dropdown_unchanged(wb):
+    """The existing sub-types keep their order; newer types append theirs."""
     ws = wb["BMP"]
     dvs = [dv for dv in ws.data_validations.dataValidation
            if "E6" in str(dv.sqref)]
     assert len(dvs) == 1
-    assert dvs[0].formula1 == ('"Enhanced,Underdrained Enhanced,Standard,'
-                               'Enhanced w/ Underdrain,—"')
+    assert dvs[0].formula1.startswith('"Enhanced,Underdrained Enhanced,Standard,'
+                                      'Enhanced w/ Underdrain,—')
 
 
 def test_sizing_rules_label_names_pp_standard(wb):

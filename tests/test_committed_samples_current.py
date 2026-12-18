@@ -12,13 +12,14 @@ If this fails, regenerate and commit:
     python -m workbook.sample
     python -m workbook.sample_trail
     python -m workbook.sample_two_methods
+    python -m workbook.sample_bmp_types
 """
 from pathlib import Path
 
 import pytest
 from openpyxl import load_workbook
 
-from workbook import sample, sample_trail, sample_two_methods
+from workbook import sample, sample_trail, sample_two_methods, sample_bmp_types
 from workbook.__main__ import DEFAULT_OUTPUT, build_workbook
 
 
@@ -60,8 +61,8 @@ def _build_sample(mod, tmp_path):
         mod.OUTPUT = original
 
 
-@pytest.mark.parametrize("mod", [sample, sample_trail, sample_two_methods],
-                         ids=["MinnesotaAve", "Trail", "TwoMethods"])
+@pytest.mark.parametrize("mod", [sample, sample_trail, sample_two_methods, sample_bmp_types],
+                         ids=["MinnesotaAve", "Trail", "TwoMethods", "BmpTypes"])
 def test_committed_sample_matches_generator(mod, tmp_path):
     fresh, committed_path = _build_sample(mod, tmp_path)
     assert committed_path.exists(), f"missing {committed_path.name}"

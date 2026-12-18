@@ -1,0 +1,81 @@
+"""Input-cell checks for the BmpTypes sample (one row per newer BMP type)."""
+import pytest
+from openpyxl import load_workbook
+
+from workbook import sample_bmp_types as bt
+
+
+@pytest.fixture(scope="module")
+def sample(tmp_path_factory):
+    original = bt.OUTPUT
+    bt.OUTPUT = tmp_path_factory.mktemp("bt") / "bt.xlsx"
+    try:
+        return load_workbook(bt.build_sample())
+    finally:
+        bt.OUTPUT = original
+
+
+def _bmp_rows(ws):
+    return [r for r in range(6, 56) if ws.cell(r, 1).value]
+
+
+def test_project_is_anonymous_federal_mld(sample):
+    ws = sample["PROJECT"]
+    assert ws["B3"].value == "BMP Types Test Case"
+    assert ws["B11"].value == "MLD"
+    assert ws["B12"].value == "Yes"
+
+
+def test_grass_channel_rows(sample):
+    ws = sample["BMP"]
+    gc = {ws.cell(r, 1).value: (ws.cell(r, 4).value, ws.cell(r, 5).value, ws.cell(r, 102).value)
+          for r in _bmp_rows(ws) if ws.cell(r, 4).value == "Grass Channel"}
+    assert gc == {
+        "BMP-01-GC":    ("Grass Channel", "—",             2050),
+        "BMP-02-GC-AM": ("Grass Channel", "Amended Soils", 1240),
+    }
+
+
+def test_grass_channel_sv_is_its_cda_swrv_at_1_2_in(sample):
+    """CX = 1.2/12 · (0.95·impervious + 0.25·compacted) of the BMP's CDA."""
+    cda = sample["CDA_Proposed"]
+    cover = {}
+    for r in range(4, 104):
+        cid = cda.cell(r, 1).value
+        if cid:
+            cover.setdefault(cid, {}).setdefault(cda.cell(r, 3).value, 0)
+            cover[cid][cda.cell(r, 3).value] += cda.cell(r, 5).value
+    rv = {"Impervious Vehicular": 0.95, "Impervious Non-Vehicular": 0.95,
+          "Compacted (Open Space)": 0.25, "Natural (Woods)": 0.0}
+    ws = sample["BMP"]
+    for r in _bmp_rows(ws):
+        if ws.cell(r, 4).value != "Grass Channel":
+            continue
+        c = cover[ws.cell(r, 3).value]
+        swrv = 1.2 / 12 * sum(rv[k] * a for k, a in c.items())
+        assert ws.cell(r, 102).value == pytest.approx(swrv)
+
+
+def test_each_structural_bmp_has_its_own_cda(sample):
+    ws = sample["BMP"]
+    cdas = [ws.cell(r, 3).value.lower() for r in _bmp_rows(ws)]
+    assert len(cdas) == len(set(cdas))
+
+
+def test_existing_and_proposed_totals_match(sample):
+    def totals(ws, key_col):
+        out = {}
+        for r in range(4, 104):
+            k = ws.cell(r, key_col).value
+            if k and isinstance(ws.cell(r, 5).value, (int, float)):
+                out[k] = out.get(k, 0) + ws.cell(r, 5).value
+        return out
+    assert totals(sample["SDA_Existing"], 1) == totals(sample["SDA_Proposed"], 1) == {"SDA-1": 50000}
+    assert totals(sample["CDA_Existing"], 1) == totals(sample["CDA_Proposed"], 1)
+    assert sample["PROJECT"]["B8"].value == 50000
+
+
+def test_grass_channel_cdas_are_under_2_5_acres():
+    for cda_id, _sda, _ex, prop in bt.CDA_ROWS:
+        if cda_id.startswith("CDA-GC"):
+            assert sum(a for _lu, _h, a in prop) <= 2.5 * 43560
