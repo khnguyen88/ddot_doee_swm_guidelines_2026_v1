@@ -538,17 +538,30 @@ def _cda_total(r: int) -> str:
 RWH_SV_MISSING_MSG = "✗ RWH Sv missing (DOEE RWH calculator)"
 
 # Structural types with no PARAMS_BMPSizingRules checks share one Sizing
-# Check branch: their ✗ rules first, then the shared CDA, then their ⚠
-# rules, else "—". A rule is (BMP Type, condition(r), message); a message
-# starting with "✗" is a ✗ rule. Each type task appends its rules. Each
-# condition is wrapped in IFERROR(...,FALSE) so a rule that errors cannot
-# blank the check on every row of the branch.
-WARN_ONLY_TYPES = ("Wet Swale", "Grass Channel", "Rainwater Harvesting")
-WARN_ONLY_RULES = [
-    ("Grass Channel", lambda r: f"{_cda_total(r)}>{GC_CDA_MAX_SF:g}", GC_CDA_MSG),
-    ("Rainwater Harvesting", lambda r: f"NOT(ISNUMBER(CO{r}))", RWH_SV_MISSING_MSG),
+# Check branch: their "fail" (✗) rules first, then the shared CDA, then
+# their "warn" (⚠) rules, else "—". A rule is (BMP Type, condition(r),
+# message, severity). Each type task appends its rules. Each condition is
+# wrapped in IFERROR(...,FALSE) so a rule that errors cannot blank the
+# check on every row of the branch. IFERROR catches errors, not blanks: a
+# blank input compares as 0 / "" without error, so a condition on an input
+# cell must guard blanks itself (e.g. ISNUMBER).
+NO_SIZING_PARAMS_TYPES = ("Wet Swale", "Grass Channel", "Rainwater Harvesting")
+NO_SIZING_PARAMS_RULES = [
+    ("Grass Channel", lambda r: f"{_cda_total(r)}>{GC_CDA_MAX_SF:g}", GC_CDA_MSG, "warn"),
+    ("Rainwater Harvesting", lambda r: f"NOT(ISNUMBER(CO{r}))", RWH_SV_MISSING_MSG, "fail"),
 ]
-assert {t for t, _c, _m in WARN_ONLY_RULES} <= set(WARN_ONLY_TYPES)
+_SEVERITY_MARK = {"fail": "✗", "warn": "⚠"}
+
+
+def _check_rules(rules) -> None:
+    """Each rule names a NO_SIZING_PARAMS_TYPES type, and its message starts
+    with its severity's mark (✗ fail, ⚠ warn)."""
+    for bmp_type, _cond, msg, severity in rules:
+        assert bmp_type in NO_SIZING_PARAMS_TYPES, bmp_type
+        assert msg[:1] == _SEVERITY_MARK[severity], (msg, severity)
+
+
+_check_rules(NO_SIZING_PARAMS_RULES)
 
 
 def first_tree_credit(ref) -> str:
@@ -685,19 +698,19 @@ def _sizing_check_formula(r: int) -> str:
     # earns no retention (DOEE R = 0) — flagged first: C blank → no CDA;
     # C filled but not listed on Area_Summary (AR = "") → "not listed". Then pick the branch
     # by BMP Type; Wet Swale and Trees → "—".
-    # Types without PARAMS sizing rules (WARN_ONLY_TYPES): each ✗ rule, the
+    # Types without PARAMS sizing rules (NO_SIZING_PARAMS_TYPES): each ✗ rule, the
     # shared CDA, then each ⚠ rule, else "—". Rainwater Harvesting: ✗ when
     # the RWH calculator Sv (CO) is missing. Grass Channel: §3.9.1 CDA area
     # (the official sheet has no check; flow depth / residence time are out
     # of scope).
     def chain(rules, tail):
-        for bmp_type, cond, msg in reversed(rules):
+        for bmp_type, cond, msg, _sev in reversed(rules):
             tail = (f'IF(AND(D{r}="{bmp_type}",IFERROR({cond(r)},FALSE)),'
                     f'"{msg}",{tail})')
         return tail
-    hard = [x for x in WARN_ONLY_RULES if x[2].startswith("✗")]
-    soft = [x for x in WARN_ONLY_RULES if not x[2].startswith("✗")]
-    warn_types = ",".join(f'D{r}="{t}"' for t in WARN_ONLY_TYPES)
+    hard = [x for x in NO_SIZING_PARAMS_RULES if x[3] == "fail"]
+    soft = [x for x in NO_SIZING_PARAMS_RULES if x[3] == "warn"]
+    warn_types = ",".join(f'D{r}="{t}"' for t in NO_SIZING_PARAMS_TYPES)
     warn_check = chain(hard, f'IF({shared},"{SHARED_CDA_MSG}",{chain(soft, chr(34) + "—" + chr(34))})')
     top = (
         f'=IFERROR('

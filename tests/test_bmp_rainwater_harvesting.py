@@ -93,13 +93,55 @@ def test_rwh_sv_missing_message():
 
 
 def test_rwh_shares_the_branch_of_types_without_params_sizing_rules():
-    assert RWH in bmp.WARN_ONLY_TYPES
+    assert RWH in bmp.NO_SIZING_PARAMS_TYPES
     assert any(t == RWH and m == bmp.RWH_SV_MISSING_MSG
-               for t, _c, m in bmp.WARN_ONLY_RULES)
+               for t, _c, m, _s in bmp.NO_SIZING_PARAMS_RULES)
 
 
 def test_every_rule_type_is_a_warn_only_type():
-    assert {t for t, _c, _m in bmp.WARN_ONLY_RULES} <= set(bmp.WARN_ONLY_TYPES)
+    assert {t for t, _c, _m, _s in bmp.NO_SIZING_PARAMS_RULES} <= set(bmp.NO_SIZING_PARAMS_TYPES)
+
+
+def test_every_rule_has_an_explicit_severity_matching_its_message():
+    """(type, cond, msg, severity): "fail" rules read ✗, "warn" rules ⚠."""
+    sev = {(t, m): s for t, _c, m, s in bmp.NO_SIZING_PARAMS_RULES}
+    assert sev == {("Grass Channel", bmp.GC_CDA_MSG): "warn",
+                   (RWH, bmp.RWH_SV_MISSING_MSG): "fail"}
+    for _t, _c, m, s in bmp.NO_SIZING_PARAMS_RULES:
+        assert m[0] == {"fail": "✗", "warn": "⚠"}[s], m
+
+
+def test_rule_severity_mismatch_is_rejected():
+    with pytest.raises(AssertionError):
+        bmp._check_rules([("Grass Channel", lambda r: "TRUE", "⚠ x", "fail")])
+    with pytest.raises(AssertionError):
+        bmp._check_rules([("Grass Channel", lambda r: "TRUE", "✗ x", "warn")])
+    with pytest.raises(AssertionError):
+        bmp._check_rules([("Bioretention", lambda r: "TRUE", "⚠ x", "warn")])
+    bmp._check_rules(bmp.NO_SIZING_PARAMS_RULES)
+
+
+def _max_paren_depth(f):
+    depth = best = 0
+    in_str = False
+    for ch in f:
+        if ch == '"':
+            in_str = not in_str
+        elif not in_str and ch == "(":
+            depth += 1
+            best = max(best, depth)
+        elif not in_str and ch == ")":
+            depth -= 1
+    assert depth == 0
+    return best
+
+
+AV_MAX_NESTING = 40   # Excel allows 64 nested levels; keep a margin
+
+
+@pytest.mark.parametrize("r", [6, 55])
+def test_sizing_check_nesting_depth_is_bounded(wb, r):
+    assert _max_paren_depth(_f(wb, 48, r)) <= AV_MAX_NESTING
 
 
 def test_rwh_branch_sv_missing_first_then_shared_cda_then_dash(wb):
@@ -107,7 +149,7 @@ def test_rwh_branch_sv_missing_first_then_shared_cda_then_dash(wb):
     rule's condition is wrapped in IFERROR(...,FALSE)."""
     f = _f(wb, 48)
     shared = bmp.shared_cda_condition(6)
-    types = ",".join(f'D6="{t}"' for t in bmp.WARN_ONLY_TYPES)
+    types = ",".join(f'D6="{t}"' for t in bmp.NO_SIZING_PARAMS_TYPES)
     want = (
         f'IF(OR({types}),'
         f'IF(AND(D6="{RWH}",IFERROR(NOT(ISNUMBER(CO6)),FALSE)),"{bmp.RWH_SV_MISSING_MSG}",'

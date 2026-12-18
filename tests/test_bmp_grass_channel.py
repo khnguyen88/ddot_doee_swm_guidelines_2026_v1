@@ -144,15 +144,15 @@ def test_grass_channel_cda_limit_is_a_warning_on_total_cda_area(wb):
     assert bmp.GC_CDA_MSG == "⚠ CDA > 2.5 ac (§3.9.1)"
     assert bmp.GC_CDA_MAX_SF == GC_CDA_MAX_SF
     body = _warn_branch(_f(wb, 48))
-    gc = [m for t, _c, m in bmp.WARN_ONLY_RULES if t == "Grass Channel"]
+    gc = [m for t, _c, m, _s in bmp.NO_SIZING_PARAMS_RULES if t == "Grass Channel"]
     assert gc == [bmp.GC_CDA_MSG] and "✗" not in gc[0]
 
 
 def test_wet_swale_result_unchanged(wb):
     """Wet Swale still reads shared-CDA or "—": its only ⚠ rule is the
-    shared CDA (no rule in WARN_ONLY_RULES names it)."""
-    assert "Wet Swale" in bmp.WARN_ONLY_TYPES
-    assert all(t != "Wet Swale" for t, _c, _m in bmp.WARN_ONLY_RULES)
+    shared CDA (no rule in NO_SIZING_PARAMS_RULES names it)."""
+    assert "Wet Swale" in bmp.NO_SIZING_PARAMS_TYPES
+    assert all(t != "Wet Swale" for t, _c, _m, _s in bmp.NO_SIZING_PARAMS_RULES)
 
 
 # AV budget: the 86-col AV (before the newer types) was 3,788 characters at

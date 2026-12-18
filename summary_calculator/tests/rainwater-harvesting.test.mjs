@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { rvProvidedPerBmp, bmpParamWarning, swrvComplianceRows, swrvComplianceTableRows } from '../src/aggregate.mjs';
 import { parseWorkbook } from '../src/parse.mjs';
-import { renderBmpSheets } from '../src/render.mjs';
+import { renderBmpSheets, RWH_SV_MISSING } from '../src/render.mjs';
 
 const approx = (a, b, tol = 1e-3) =>
   assert.ok(Math.abs(a - b) < tol, `${a} !≈ ${b} (tol ${tol})`);
@@ -98,4 +98,13 @@ test('deck: a missing RWH Sv puts a warning on the page', async () => {
   assert.match(p, /cs-warn/);
   assert.match(p, /✗ RWH Sv missing/);
   assert.doesNotMatch(p, /null|undefined|NaN/);
+});
+
+test('deck RWH_SV_MISSING is the message in the template Sizing Check (BMP!AV)', async () => {
+  const wb = XLSX.read(await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438.xlsx')),
+    { type: 'buffer', sheetStubs: true, cellFormula: true });
+  for (const ref of ['AV6', 'AV55']) {
+    const f = wb.Sheets.BMP[ref].f;
+    assert.ok(f.includes(`IFERROR(NOT(ISNUMBER(CO${ref.slice(2)})),FALSE)),"${RWH_SV_MISSING}"`), ref);
+  }
 });

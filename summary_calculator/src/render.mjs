@@ -215,7 +215,8 @@ const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of th
 const RWH_FOOTER = 'DOEE Guidebook §3.3 Rainwater Harvesting; DOEE Rainwater Harvesting calculator v3.1';
 // General Retention 'BMP Types': Rainwater Harvesting factor 1.
 const RWH_RV_FACTOR = 1;
-const RWH_SV_MISSING = '✗ RWH Sv missing (DOEE RWH calculator)';
+// = template BMP!AV's RWH message (tests/rainwater-harvesting.test.mjs).
+export const RWH_SV_MISSING = '✗ RWH Sv missing (DOEE RWH calculator)';
 const RWH_SV_NOTE = 'The Sv must equal the value in DOEE’s Rainwater Harvesting calculator, sheet ' +
   '‘Storage Volume Results (in ft3)’ row 20 (Daily Average Available Storage Volume, Sv), in the ' +
   'column of the chosen cistern size. Guidebook §3.3.4: that Sv is entered in the General Retention ' +
