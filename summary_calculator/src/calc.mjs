@@ -496,7 +496,9 @@ export function disconnectionRv(subType, sap) {
 // ŋ2 = drainage layer MWR (C33; E33 baseline default 0.0). Only intensive
 // roofs may be irrigated (§3.2.5): the template's irrigated sub-type is
 // "Intensive Irrigated". Template col CN; ŋ1 / ŋ2 null = the template's
-// default formula (CK / CM) left in place; blank SA / d / DL count 0.
+// default formula (CK / CM) left in place; blank SA / d / DL count 0. A
+// non-numeric ŋ1 (parse's invalid marker) makes CN #VALUE! → no Sv; a
+// non-numeric ŋ2 reads 0 (CN takes N(CM)).
 export const GR_ETA1_DEFAULT = 0.1;
 export const GR_ETA2_DEFAULT = 0;
 export const GR_IRRIGATED_FACTOR = 0.5;
@@ -504,12 +506,15 @@ export const GR_MIN_MEDIA_IN = 3;
 export const GR_IRRIGATED_SUBTYPE = 'Intensive Irrigated';
 export function greenRoofSv(g, subType) {
   const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const fx = (v) => +Number(v).toFixed(6);
+  const invalid = (v) => v != null && typeof v !== 'number';
   const sa = n(g?.sa), d = n(g?.d), dl = n(g?.dl);
+  const eta1Invalid = invalid(g?.eta1), eta2Invalid = invalid(g?.eta2);
   const eta1 = g?.eta1 == null ? GR_ETA1_DEFAULT : n(g.eta1);
   const eta2 = g?.eta2 == null ? GR_ETA2_DEFAULT : n(g.eta2);
   const irrigated = subType === GR_IRRIGATED_SUBTYPE;
   const f = irrigated ? GR_IRRIGATED_FACTOR : 1;
-  const value = sa * ((d * eta1) + (dl * eta2)) / 12 * f;
+  const value = eta1Invalid ? 0 : sa * ((d * eta1) + (dl * eta2)) / 12 * f;
   const tail = irrigated ? ` × ${GR_IRRIGATED_FACTOR}` : '';
   return {
     value,
@@ -517,10 +522,13 @@ export function greenRoofSv(g, subType) {
     irrigated,
     eta1,
     eta2,
+    eta1Invalid,
+    eta2Invalid,
     steps: [
       { expr:   `Sv = SA × ((d × ŋ1) + (DL × ŋ2)) / 12${tail}`,
-        sub:    `${sa} × ((${d} × ${eta1}) + (${dl} × ${eta2})) / 12${tail}`,
-        eval:   `${sa} × ${d * eta1 + dl * eta2} / 12${tail}`,
+        sub:    `${fx(sa)} × ((${fx(d)} × ${eta1Invalid ? 'not a number' : fx(eta1)}) + (${fx(dl)} × ${fx(eta2)})) / 12${tail}`,
+        eval:   eta1Invalid ? 'ŋ1 not a number → #VALUE! → no Sv'
+          : `${fx(sa)} × ${fx(d * eta1 + dl * eta2)} / 12${tail}`,
         result: value },
     ],
   };

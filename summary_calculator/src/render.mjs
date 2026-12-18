@@ -17,8 +17,9 @@ import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED,
   bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT, disconnectionRv, DISC_RATE, DISC_SWMP_ROW,
-  greenRoofSv, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_MIN_MEDIA_IN, GR_IRRIGATED_SUBTYPE,
+  greenRoofSv, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_MIN_MEDIA_IN,
 } from './calc.mjs';
+import { isInvalidNumber } from './parse.mjs';
 import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
@@ -256,8 +257,14 @@ export const GR_SA_MISSING = '✗ GR SA missing';
 export const GR_D_MISSING = '✗ GR media d missing';
 export const GR_D_MIN = '✗ GR media d < 3 in (Eq. 3.1)';
 export const GR_CDA_RATIO = '⚠ CDA impervious > GR SA (1:1, §3.2.1)';
-export const GR_NO_BMP_COVER = '⚠ No BMP land cover in CDA';
-export const GR_FOOTPRINT = '⚠ CDA BMP area ≠ GR SA';
+export const GR_ETA1_TEXT = '✗ GR ŋ1 not a number';
+export const GR_ETA2_TEXT = '✗ GR ŋ2 not a number';
+export const GR_ETA1_ZERO = '⚠ GR ŋ1 = 0: DOEE baseline is 0.10';
+// Footprint (template NO_BMP_COVER_MSG / FOOTPRINT_MSG_FMT): the CDA's
+// "BMP" land cover vs the BMP's plan area.
+export const NO_BMP_COVER = '⚠ No BMP land cover in CDA';
+export const FOOTPRINT_MSG_FMT = '⚠ CDA BMP area ≠ {sa}';
+export const GR_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'GR SA');
 // Informational (deck and populator only; not a template Sizing Check).
 export const GR_MWR_DEFAULT = 'ⓘ MWR defaults used (SWMP-BMP Calc ‘3.2’ C31 / C33 baseline)';
 // The CDA land uses the 1:1 check sums (the template's "Impervious*").
@@ -820,9 +827,33 @@ function _renderDisc(project, bmp, cda, params, link = null) {
   });
 }
 
+// Footprint warnings (template footprint_rules / the bioretention and dry
+// swale branches): the "BMP" land cover of the BMP's CDA within its own SDA
+// — CDA_Proposed SUMIFS on SDA + CDA, CDA_IDs compared case-insensitively
+// as Excel does — is 0, or differs from the plan area `sa` by more than
+// 1 SF. `saLabel` names the area in the message. `cdas`: CDA land-cover
+// rows ({cdaId, sdaId, landUse, postIn}).
+export function cdaFootprintWarnings(bmp, cdas, sa, saLabel) {
+  if (!(typeof sa === 'number' && Number.isFinite(sa))) return [];
+  const id = String(bmp.cdaId ?? '').toLowerCase();
+  const sda = String(bmp.sdaId ?? '').toLowerCase();
+  const area = (cdas || [])
+    .filter(c => c.landUse === 'BMP' && String(c.cdaId ?? '').toLowerCase() === id
+      && String(c.sdaId ?? '').toLowerCase() === sda)
+    .reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0);
+  if (area === 0) {
+    return [`${NO_BMP_COVER} — the BMP should be its CDA’s “BMP” land cover in ${bmp.sdaId} (${fmtN(sa)} SF).`];
+  }
+  if (Math.abs(area - sa) > 1) {
+    return [`${FOOTPRINT_MSG_FMT.replace('{sa}', saLabel)} — the CDA has ${fmtN(area)} SF of “BMP” land cover ` +
+      `in ${bmp.sdaId}; the ${saLabel} is ${fmtN(sa)} SF.`];
+  }
+  return [];
+}
+
 // Template Sizing Check rules of a green roof (✗ in CY, ⚠ in CZ), plus the
 // informational MWR-default flag (ŋ2 only matters with a drainage layer).
-function _grWarnings(bmp, cda) {
+function _grWarnings(bmp, cda, cdas) {
   const g = bmp.greenRoof;
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
   const out = [];
@@ -831,6 +862,12 @@ function _grWarnings(bmp, cda) {
   else if (g.d < GR_MIN_MEDIA_IN) {
     out.push(`${GR_D_MIN} — the media must be at least ${GR_MIN_MEDIA_IN} in deep (SWMP-BMP Calc ‘3.2’ E30).`);
   }
+  if (isInvalidNumber(g.eta1)) {
+    out.push(`${GR_ETA1_TEXT} — BMP col CK holds “${g.eta1.text}”; the official C35 is #VALUE!, so the roof gets no Sv.`);
+  }
+  if (isInvalidNumber(g.eta2)) {
+    out.push(`${GR_ETA2_TEXT} — BMP col CM holds “${g.eta2.text}”, which the template reads as 0.`);
+  }
   if (isNum(g.sa)) {
     const cover = (cda && cda.cover) || {};
     const imp = GR_IMPERVIOUS_LAND_USES.reduce((s, lu) => s + (cover[lu] || 0), 0);
@@ -838,12 +875,11 @@ function _grWarnings(bmp, cda) {
       out.push(`${GR_CDA_RATIO} — the CDA has ${fmtN(imp)} SF impervious draining onto ${fmtN(g.sa)} SF of ` +
         'green roof; Guidebook §3.2.1 allows at most 1:1. Warning only: the Max BMP Credit is not reduced.');
     }
-    const bmpArea = cover.BMP || 0;
-    if (bmpArea === 0) {
-      out.push(`${GR_NO_BMP_COVER} — the green roof should be the CDA’s “BMP” land cover (${fmtN(g.sa)} SF).`);
-    } else if (Math.abs(bmpArea - g.sa) > 1) {
-      out.push(`${GR_FOOTPRINT} — the CDA has ${fmtN(bmpArea)} SF of “BMP” land cover; the green roof SA is ${fmtN(g.sa)} SF.`);
-    }
+    out.push(...cdaFootprintWarnings(bmp, cdas, g.sa, 'GR SA'));
+  }
+  if (typeof g.eta1 === 'number' && g.eta1 <= 0) {
+    out.push(`${GR_ETA1_ZERO} — ŋ1 = ${g.eta1} gives the media no storage; enter the tested value, or ` +
+      `${GR_ETA1_DEFAULT} if unknown (SWMP-BMP Calc ‘3.2’ E31).`);
   }
   const defaults = [];
   if (g.eta1 == null) defaults.push(`ŋ1 = ${GR_ETA1_DEFAULT} (C31)`);
@@ -858,7 +894,7 @@ function _grWarnings(bmp, cda) {
 // Green Roof — official '3.2 Green Roof' C35: Sv = SA·((d·ŋ1) + (DL·ŋ2))/12,
 // × 0.5 when irrigated (Guidebook Eq. 3.1); C36 Rv = Sv. General Retention
 // '2. BMP Data' F "Green Roof", S = Sv, T = MIN(1·S, R).
-function _renderGreenRoof(project, bmp, cda, params, link = null) {
+function _renderGreenRoof(project, bmp, cda, params, link = null, cdas = []) {
   const design = bmpDesignFor(bmp, params);
   const g = bmp.greenRoof;
   const official = greenRoofSv(g, bmp.subType);
@@ -866,10 +902,11 @@ function _renderGreenRoof(project, bmp, cda, params, link = null) {
   const rvTrace = rvFromSv(official.value, mult);
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
   const shown = (v, unit) => (isNum(v) ? `${fmtN(v, 2)}${unit}` : '— (not entered)');
-  const eta = (v, def, cell) => (v == null ? `${def} (DOEE baseline default, ${cell})` : `${v}`);
+  const eta = (v, def, cell) => (v == null ? `${def} (DOEE baseline default, ${cell})`
+    : isInvalidNumber(v) ? `“${v.text}” — not a number` : `${v}`);
   const n = (v) => (isNum(v) ? v : 0);
   const tail = official.irrigated ? ` × ${GR_IRRIGATED_FACTOR}` : '';
-  const warns = _grWarnings(bmp, cda).map(w => renderWarn(w)).join('');
+  const warns = _grWarnings(bmp, cda, cdas).map(w => renderWarn(w)).join('');
   return renderSheetShell({
     title: `${bmp.name} — Green Roof`,
     sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
@@ -888,7 +925,8 @@ function _renderGreenRoof(project, bmp, cda, params, link = null) {
       ])) +
       renderBlock('OFFICIAL STORAGE VOLUME (Guidebook Eq. 3.1)',
         _scLine(`Sv = SA × ((d × ŋ1) + (DL × ŋ2)) / 12${official.irrigated ? ' × 0.5 (irrigated)' : ''}`) +
-        _scLine(`Sv = ${fmtN(n(g.sa))} × ((${n(g.d)} × ${official.eta1}) + (${n(g.dl)} × ${official.eta2})) / 12${tail} = ` +
+        _scLine(`Sv = ${fmtN(n(g.sa))} × ((${n(g.d)} × ${official.eta1Invalid ? 'not a number' : official.eta1}) + ` +
+          `(${n(g.dl)} × ${official.eta2})) / 12${tail} = ` +
           `${_scF(official.value)} cf   [SWMP-BMP Calc ‘3.2’ C35; General Retention S]`, true) +
         renderNote(GR_IRRIGATION_NOTE) + renderNote(GR_AUTH_NOTE) + warns +
         paramsMultiplierWarning(design.retMultiplier, 1, official.value)) +
@@ -975,7 +1013,7 @@ export function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
     if (bmpParamWarning(bmp, params)) {
       if (page && bmp[page.sub]) pages.push(_renderNoParams(project, bmp, cdas, params, link));
     } else if (page && bmp[page.sub]) {
-      pages.push(page.render(project, bmp, _cdaFor(bmp, cdas), params, link));
+      pages.push(page.render(project, bmp, _cdaFor(bmp, cdas), params, link, cdas));
     } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
       pages.push(_renderTrees(project, bmp, params));
     }
