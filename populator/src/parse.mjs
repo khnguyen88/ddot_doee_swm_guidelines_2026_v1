@@ -391,23 +391,54 @@ function _numOrNull(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-// A number the user typed into an "AUTO + USER OK" cell (Ksat):
-//   - cell absent, or holding a formula (an openpyxl formula stub, or a
-//     cached value after an Excel save) → null: the template default, which
-//     the engine recomputes;
-//   - cell present but blank with no formula (the user cleared it: a stub
-//     cell when read with sheetStubs: true, or an empty string) → 0, because
-//     Excel reads a blank cell as 0 in the Sv formula;
-//   - a typed number → that number.
+// A non-blank value in a typed numeric cell that is not a number (text, a
+// boolean or an error value). Excel's arithmetic on it is #VALUE! (or it
+// reads 0 under N()), so the engine credits it as 0 and the apps flag it.
+export function isInvalidNumber(v) {
+  return v != null && typeof v === 'object' && v.invalid === 'text';
+}
+function _invalidNumber(text) {
+  return Object.freeze({ invalid: 'text', text: String(text) });
+}
+
+// A number the user typed into an "AUTO + USER OK" cell (Ksat, green roof
+// ŋ1 / ŋ2):
+//   - cell absent → null: the template default, which the engine recomputes;
+//   - holding the template's own default formula (an openpyxl formula stub,
+//     or a cached value after an Excel save) → null. `isDefaultFormula(f)`
+//     tells the template's formula from one the user typed; without it
+//     every formula counts as the default;
+//   - holding the user's own formula → its cached value, as below (no
+//     cached value: null, the default, as nothing else is known);
+//   - blank with no formula (the user cleared it: a stub cell when read
+//     with sheetStubs: true, or an empty string) → 0, because Excel reads a
+//     blank cell as 0 in the Sv formula;
+//   - a number → that number;
+//   - anything else (text, boolean, error) → an invalid marker
+//     (isInvalidNumber), which the engine treats as Excel does.
 // The apps read with { sheetStubs: true }; without it a cleared cell is
 // indistinguishable from an absent one and falls back to the default.
-function _typedNumOrNull(sheet, r, c) {
+function _typedNumOrNull(sheet, r, c, isDefaultFormula = null) {
   if (c == null) return null;
   const x = sheet[`${colToLetters(c)}${r}`];
-  if (x == null || x.f != null) return null;
-  if (x.t === 'z') return 0;
-  if (typeof x.v === 'string' && x.v.trim() === '') return 0;
-  return _numOrNull(x.v);
+  if (x == null) return null;
+  if (x.f != null) {
+    if (!isDefaultFormula || isDefaultFormula(String(x.f))) return null;
+    if (x.t !== 'e' && x.v == null) return null;
+  }
+  if (x.t === 'e') return _invalidNumber(x.w ?? '#ERROR');
+  if (x.t === 'z' || x.v == null) return 0;
+  if (typeof x.v === 'string') return x.v.trim() === '' ? 0 : _invalidNumber(x.v);
+  if (typeof x.v === 'number') return Number.isFinite(x.v) ? x.v : _invalidNumber(x.v);
+  return _invalidNumber(x.v);
+}
+
+// isDefaultFormula for a template "AUTO + USER OK" default of the form
+// IF(D<r>="<type>",<value>,"") (green roof CK / CM), ignoring case, "$",
+// surrounding spaces and a leading "=".
+function _ifTypeDefault(r, type, value) {
+  const want = `IF(D${r}="${type}",${value},"")`.toUpperCase();
+  return (f) => f.trim().replace(/^=/, '').replace(/\$/g, '').toUpperCase() === want;
 }
 
 const _TREE_LABELS = [
@@ -424,7 +455,7 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
   const raw = (c) => (c == null ? null : cell(sheet, r, c));
   const opt = (label, nth) => _numOrNull(raw(col(label, nth)));
   const req = (label, nth) => opt(label, nth) ?? 0;
-  const typed = (label) => _typedNumOrNull(sheet, r, col(label));
+  const typed = (label, isDefaultFormula) => _typedNumOrNull(sheet, r, col(label), isDefaultFormula);
   // The swale's "15-yr head (ft)" is the occurrence AFTER "Swale L_s (ft)".
   const swaleStart = col('Swale L_s (ft)');
   const swaleHeadCol = (hdr.get('15-yr head (ft)') || [])
@@ -530,13 +561,14 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     // Template cols CI..CM (official '3.2 Green Roof' C29..C33). SA / d /
     // DL blank stay null (the deck flags a missing SA / d; DL counts 0).
     // ŋ1 / ŋ2 are "AUTO + USER OK": null while the template's DOEE default
-    // formula is in place (CK 0.10 / CM 0.0), else the typed value.
+    // formula is in place (CK 0.10 / CM 0.0), else the typed value (a
+    // user formula's cached value; text → an isInvalidNumber marker).
     row.greenRoof = {
       sa:   opt('GR SA (SF)'),
       d:    opt('GR media d (in)'),
-      eta1: typed('GR ŋ1 media MWR'),
+      eta1: typed('GR ŋ1 media MWR', _ifTypeDefault(r, 'Green Roof', '0.1')),
       dl:   opt('GR DL drainage layer (in)'),
-      eta2: typed('GR ŋ2 drainage MWR'),
+      eta2: typed('GR ŋ2 drainage MWR', _ifTypeDefault(r, 'Green Roof', '0')),
     };
   }
   // Tree counts: tree rows always; any other row only when it has counts

@@ -172,3 +172,63 @@ test('SWDB: K by sub-type is on the official blank’s BMP Types list; V = Sv', 
   assert.deepEqual(rows['BMP-10-GR-IRR'].slice(0, 2), [GR, 'Intensive green roof']);
   approx(rows['BMP-10-GR-IRR'][2], 250);
 });
+
+// ── Non-numeric MWR values ───────────────────────────────────────────────
+
+const { isInvalidNumber } = await import('../../src/parse.mjs');
+const BAD = Object.freeze({ invalid: 'text', text: 'n/a' });
+
+test('parse: text in CK reads as an invalid number; a user formula reads its cached value', () => {
+  const wb = XLSX.read(new Uint8Array(bytes), { type: 'array', sheetStubs: true });
+  wb.Sheets.BMP.CK13 = { t: 's', v: 'n/a' };
+  wb.Sheets.BMP.CK14 = { t: 'n', v: 0.3, f: '0.6/2' };
+  const p = parseWorkbook(wb);
+  const g = (n) => p.bmps.find(b => b.name === n).greenRoof;
+  assert.ok(isInvalidNumber(g('BMP-08-GR-EXT').eta1));
+  assert.equal(g('BMP-09-GR-INT').eta1, 0.3);
+  assert.equal(g('BMP-08-GR-EXT').eta2, null);   // the template default formula
+});
+
+test('bmpSv: a non-numeric ŋ1 gives Sv 0 (C35 #VALUE!); a non-numeric ŋ2 reads 0, as the template does', () => {
+  const b = roofs[1];   // intensive, DL 1 in, ŋ2 0.15
+  assert.equal(bmpSv({ ...b, greenRoof: { ...b.greenRoof, eta1: BAD } }, parsed), 0);
+  approx(bmpSv({ ...b, greenRoof: { ...b.greenRoof, eta2: BAD } }, parsed), 3000 * 0.8 / 12);
+  for (const gr of [{ eta1: BAD }, { eta2: BAD }]) {
+    const x = { ...b, greenRoof: { ...b.greenRoof, ...gr } };
+    approx(bmpSv(x, parsed), calc.greenRoofSv(x.greenRoof, x.subType).value);
+  }
+});
+
+test('SWMP-BMP Calc: a non-numeric ŋ1 / ŋ2 warns and writes no file', () => {
+  for (const [k, col] of [['eta1', 'ŋ1 (BMP col CK)'], ['eta2', 'ŋ2 (BMP col CM)']]) {
+    const b = { ...roofs[1], greenRoof: { ...roofs[1].greenRoof, [k]: BAD } };
+    const r = swmp.build({ ...parsed, bmps: [b] });
+    assert.equal(r.fanOut.length, 0, k);
+    assert.deepEqual(r.warnings, [`BMP-09-GR-INT: ${col} is not a number (“n/a”) — no SWMP-BMP Calc file.`]);
+  }
+});
+
+// ── MWR-default flag: the deck and the populator agree ───────────────────
+
+test('MWR-default flag: deck and populator fire for the same inputs', async () => {
+  const { renderBmpSheets, GR_MWR_DEFAULT } = await import('../../../summary_calculator/src/render.mjs');
+  const base = roofs[2];
+  for (const eta1 of [null, 0.2]) {
+    for (const eta2 of [null, 0.1]) {
+      for (const dl of [null, 0, 1]) {
+        const b = { ...base, greenRoof: { ...base.greenRoof, eta1, eta2, dl } };
+        const page = renderBmpSheets(parsed.project, [b], parsed.cdas, parsed.params)[0];
+        const deck = page.includes(GR_MWR_DEFAULT);
+        const pop = greenRoofMwrWarning(b);
+        const label = JSON.stringify({ eta1, eta2, dl });
+        assert.equal(deck, pop != null, label);
+        const deckEta2 = deck && /ŋ2 = 0 \(C33\)/.test(page);
+        assert.equal(deckEta2, pop != null && /ŋ2 = 0 \(C33\)/.test(pop), label);
+        assert.equal(deck && /ŋ1 = 0\.1 \(C31\)/.test(page), pop != null && /ŋ1 = 0\.1 \(C31\)/.test(pop), label);
+      }
+    }
+  }
+  // DL = 0 with the default ŋ2: neither flags ŋ2.
+  const b0 = { ...base, greenRoof: { ...base.greenRoof, eta2: null, dl: 0 } };
+  assert.equal(greenRoofMwrWarning(b0), null);
+});

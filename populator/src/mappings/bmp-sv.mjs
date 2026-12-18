@@ -94,15 +94,20 @@ export const GR_SWDB_TYPE = Object.freeze({
 
 // The values the template's CN uses: ŋ1 / ŋ2 typed, else the DOEE default
 // (parse gives null while the template's default formula is in place);
-// a blank DL is 0. SA / d stay null when blank.
+// a blank DL is 0. SA / d stay null when blank. A non-numeric ŋ1 / ŋ2
+// (parse's invalid marker) is reported in eta1Invalid / eta2Invalid and
+// counts 0 (ŋ1 makes CN #VALUE!, so bmpSv gives no Sv; CN reads ŋ2 with N()).
 export function greenRoofInputs(bmp) {
   const g = bmp.greenRoof || {};
+  const invalid = (v) => v != null && typeof v !== 'number';
   return {
     sa:   _isNum(g.sa) ? g.sa : null,
     d:    _isNum(g.d) ? g.d : null,
     eta1: g.eta1 == null ? GR_ETA1_DEFAULT : _num(g.eta1),
     dl:   _num(g.dl),
     eta2: g.eta2 == null ? GR_ETA2_DEFAULT : _num(g.eta2),
+    eta1Invalid: invalid(g.eta1) ? String(g.eta1.text ?? g.eta1) : null,
+    eta2Invalid: invalid(g.eta2) ? String(g.eta2.text ?? g.eta2) : null,
   };
 }
 
@@ -248,6 +253,7 @@ export function bmpSv(bmp, parsed) {
   }
   if (bmp.type === 'Green Roof' && bmp.greenRoof) {
     const g = greenRoofInputs(bmp);
+    if (g.eta1Invalid != null) return 0;
     const f = bmp.subType === GR_IRRIGATED_SUBTYPE ? GR_IRRIGATED_FACTOR : 1;
     return _num(g.sa) * ((_num(g.d) * g.eta1) + (g.dl * g.eta2)) / 12 * f;
   }

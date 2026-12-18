@@ -89,7 +89,8 @@
 //     drainage layer combined with the media), C33 = ŋ2 (CM; default 0.0),
 //     C34 = Irrigation, from the list in I4:I5: "Irrigated" for Sub-Type
 //     "Intensive Irrigated", else "Non-irrigated". C35 Sv / C36 Rv / C37 are
-//     formulas — not written. A blank SA or d gets no file and a warning;
+//     formulas — not written. A blank SA or d, or a ŋ1 / ŋ2 that is not a
+//     number, gets no file and a warning;
 //     an unknown Sub-Type gets no file. MWR defaults used → an informational
 //     warning to replace them with the tested values.
 //
@@ -260,6 +261,10 @@ export const target = {
             warnings.push(`${bmp.name}: SA (BMP col CI) blank — no SWMP-BMP Calc file.`);
           } else if (g.d == null) {
             warnings.push(`${bmp.name}: media depth d (BMP col CJ) blank — no SWMP-BMP Calc file.`);
+          } else if (g.eta1Invalid != null) {
+            warnings.push(`${bmp.name}: ŋ1 (BMP col CK) is not a number (“${g.eta1Invalid}”) — no SWMP-BMP Calc file.`);
+          } else if (g.eta2Invalid != null) {
+            warnings.push(`${bmp.name}: ŋ2 (BMP col CM) is not a number (“${g.eta2Invalid}”) — no SWMP-BMP Calc file.`);
           } else {
             cells.push(
               { sheet, ref: 'C29', value: g.sa },

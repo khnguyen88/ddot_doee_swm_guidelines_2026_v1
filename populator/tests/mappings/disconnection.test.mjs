@@ -95,7 +95,8 @@ test('General Retention: an unknown sub-type leaves F, G and S blank', async () 
 
 test('SWMP-BMP Calc: one file per disconnection with SAp in its type row', () => {
   assert.equal(swmp.skipIf(parsed), null);
-  const { fanOut, warnings } = swmp.build(parsed);
+  // Only this type's rows, so other types' warnings cannot leak in.
+  const { fanOut, warnings } = swmp.build({ ...parsed, bmps: parsed.bmps.filter(b => b.type === DISC) });
   const cellsOf = (name) => fanOut.find(f => f.bmpName === name)?.cells;
   assert.deepEqual(cellsOf('BMP-04-DISC-D1AB'), [{ sheet: SHEET, ref: 'C26', value: 400 }]);
   assert.deepEqual(cellsOf('BMP-05-DISC-D1CD'), [{ sheet: SHEET, ref: 'C27', value: 400 }]);
@@ -103,9 +104,7 @@ test('SWMP-BMP Calc: one file per disconnection with SAp in its type row', () =>
   assert.deepEqual(cellsOf('BMP-07-DISC-D3'), [{ sheet: SHEET, ref: 'C29', value: 400 }]);
   assert.equal(fanOut.find(f => f.bmpName === 'BMP-07-DISC-D3').filename,
     'SWMP-BMP Calc Spreadsheet - BMP-07-DISC-D3.xlsx');
-  // The sample's green roofs add their MWR-default notes (green-roof.test.mjs).
-  assert.deepEqual(warnings.filter(w => /DISC/.test(w)), []);
-  assert.ok(warnings.every(w => /GR-.*MWR defaults used/.test(w)), warnings.join(' | '));
+  assert.deepEqual(warnings, []);
 });
 
 test('SWMP-BMP Calc: the 3.4 rows exist on the official blank', async () => {

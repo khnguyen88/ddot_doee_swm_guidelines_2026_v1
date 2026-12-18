@@ -28,6 +28,6 @@ test('SWMP-BMP Calc skipIf follows BMP_TYPE_SPECS', () => {
     assert.equal(swmp.skipIf({ bmps: [{ name: 'X', type }] }),
       spec.swmpSheet ? null : 'no supported-type BMPs in template', type);
   }
-  assert.equal(swmp.skipIf({ bmps: [{ name: 'X', type: 'Infiltration' }] }),
+  assert.equal(swmp.skipIf({ bmps: [{ name: 'X', type: '__Unsupported__' }] }),
     'no supported-type BMPs in template');
 });
