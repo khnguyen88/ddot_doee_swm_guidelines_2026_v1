@@ -110,6 +110,7 @@
 //   • parsed `type="Dry Swale"` → Group "Open Channel", Type "Dry swale"
 //   • parsed `type="Wet Swale"` → Group "Open Channel", Type "Wet Swale"
 //   • parsed `type="Grass Channel"` → Group "Open Channel", Type "Grass channel"
+//     (Sub-Type "—", not amended) or "Grass channel - amended soils"
 //   • parsed `type="Green Roof"`    → Group "Green Roof", Type "Extensive green roof"
 //   • parsed `type="Rainwater Harvesting"` → Group "Rainwater Harvesting",
 //                                            Type "Rainwater harvesting"
@@ -336,7 +337,9 @@ function _bmpType(bmp) {
   }
   if (type === 'Dry Swale')            return 'Dry swale';
   if (type === 'Wet Swale')            return 'Wet Swale';
-  if (type === 'Grass Channel')        return 'Grass channel';
+  if (type === 'Grass Channel') {
+    return sub === 'Amended Soils' ? 'Grass channel - amended soils' : 'Grass channel';
+  }
   if (type === 'Filtering System')     return 'Non-structural sand filter';
   if (type === 'Infiltration')         return 'Infiltration trench';
   if (type === 'Green Roof')           return 'Extensive green roof';

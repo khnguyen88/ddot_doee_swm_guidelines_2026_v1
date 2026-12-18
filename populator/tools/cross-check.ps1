@@ -217,6 +217,7 @@ try {
           'Bioretention'       { @('3.6 Bioretention', 'C67', 'C74') }
           'Dry Swale'          { @('3.9 O-2 Dry Swale', 'C37', 'C38') }
           'Wet Swale'          { @('3.9 O-3 Wet Swale', 'E20', 'F20') }
+          'Grass Channel'      { @('3.9 O-1 Grass Channel', 'D22', 'E22') }
           default              { $null }
         }
         if ($null -eq $cells) { continue }   # tree-only rows: compared per SDA via General Retention

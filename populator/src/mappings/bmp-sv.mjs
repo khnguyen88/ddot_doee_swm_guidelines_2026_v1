@@ -16,11 +16,15 @@
 //     Ncd·w·(X ≥ H/S ? H²/(2S) : X·(H − S·X/2)), Ncd = floor(L/X),
 //     S = (inv_US − inv_DS)/L. Incomplete wedge geometry → DOEE value.
 //   Wet Swale: permanent pool + extended-detention volume (template AG = AE + AF).
+//   Grass Channel: the design-storm volume (template CX; SWMP-BMP Calc
+//     '3.9 O-1' D22, Guidebook Eq. 3.22), only with a PARAMS row (AO gate).
 
 export const PP_TF_DAYS = 0.083;
 
-// BMP types whose design values come from PARAMS_BMP (template J/S/Z/AP).
-const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale']);
+// BMP types whose design values come from PARAMS_BMP / PARAMS_BMP2
+// (template J/S/Z/AP).
+const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
+  'Grass Channel']);
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -135,6 +139,9 @@ export function bmpSv(bmp, parsed) {
       if (wedge != null) return mediaGravel + wedge;
     }
     return mediaGravel + pondDoee;
+  }
+  if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
+    return _num(bmp.grassChannel.sv);
   }
   return null;
 }

@@ -4,7 +4,8 @@
 // are plain .xlsx so enterprise endpoint protection does not block them.
 //
 // Each parsed BMP of a supported type (Permeable Pavement, Bioretention,
-// Dry Swale, Planted Trees, Preserve Trees) produces its own output file
+// Dry Swale, Wet Swale, Grass Channel, Planted Trees, Preserve Trees)
+// produces its own output file
 // via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsx per BMP.
 // Each output has only its one BMP's cells populated on its one type-
 // specific sheet; other sheets stay in the blank state.
@@ -67,12 +68,18 @@
 //     C20 = permanent pool Spool (BMP col AE), D20 = 24-hr ED (BMP col AF).
 //     E/F/G are formulas (Sv = C + D, Rv = 0.1·Sv) — not written.
 //
+//   3.9 O-1 Grass Channel (row 22, the first of five channel rows):
+//     C22 = Amended? ("Yes" for Sub-Type "Amended Soils", else "No"),
+//     D22 = Sv, the design-storm volume (BMP col CX). E22 = IF(C22="Yes",
+//     D22*0.3, D22*0.1) and F22 (gal) are formulas — not written. A channel
+//     whose Sub-Type has no PARAMS row (template Sv = 0, no credit) gets no
+//     file, only the "not in PARAMS" warning.
+//
 // NOT populated — the template's BMP sheet has no type or inputs for these:
 //   3.2  Green Roof
 //   3.3  Rainwater Harvesting
 //   3.4  Impervious Surface Disconnection
 //   3.8  Infiltration
-//   3.9  O-1 Grass Channel
 //   3.10, 3.11  SW Ponds + Wetlands
 //
 // Sub-type normalization (fixture subType → blank dropdown string):
@@ -85,7 +92,7 @@
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
 
-import { ksatFor, bmpParamWarnings, defaultKsatWarning } from './bmp-sv.mjs';
+import { ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
 
 const TREE_SHEET = '3.14 Tree Planting Preservation';
@@ -114,7 +121,7 @@ export const target = {
   skipIf(parsed) {
     const SUPPORTED = new Set([
       'Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-      'Planted Trees', 'Preserve Trees',
+      'Grass Channel', 'Planted Trees', 'Preserve Trees',
     ]);
     const anySupported = (parsed.bmps ?? [])
       .some(b => SUPPORTED.has(b.type) || treeClassesOf(b).length > 0);
@@ -135,6 +142,7 @@ export const target = {
       'Bioretention':       '3.6 Bioretention',
       'Dry Swale':          '3.9 O-2 Dry Swale',
       'Wet Swale':          '3.9 O-3 Wet Swale',
+      'Grass Channel':      '3.9 O-1 Grass Channel',
       'Planted Trees':      '3.14 Tree Planting Preservation',
       'Preserve Trees':     '3.14 Tree Planting Preservation',
     };
@@ -221,6 +229,17 @@ export const target = {
           { sheet, ref: 'C20', value: bmp.wetSwale.poolVol },
           { sheet, ref: 'D20', value: bmp.wetSwale.edVol },
         );
+      } else if (bmp.type === 'Grass Channel') {
+        if (!bmp.grassChannel) { warnings.push(`${bmp.name}: missing grassChannel sub-object; skipped.`); continue; }
+        // No PARAMS row for the Sub-Type: the template gives no Sv / credit
+        // (bmpParamWarnings already says so), so no official file either.
+        const gcSv = bmpSv(bmp, parsed);
+        if (gcSv != null) {
+          cells.push(
+            { sheet, ref: 'C22', value: bmp.subType === 'Amended Soils' ? 'Yes' : 'No' },
+            { sheet, ref: 'D22', value: gcSv },
+          );
+        }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }
       }

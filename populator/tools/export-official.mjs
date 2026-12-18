@@ -72,7 +72,7 @@ async function projectCopy(src, dest, edits) {
 }
 
 const variants = [];
-for (const name of ['MinnesotaAve', 'Trail', 'TwoMethods']) {
+for (const name of ['MinnesotaAve', 'Trail', 'TwoMethods', 'BmpTypes']) {
   const src = join(ROOT, `SW_Required_Provided_DOEE_EISA438_SAMPLE_${name}.xlsx`);
   variants.push({ sample: name, template: src });
   const msi = join(out, `SW_Required_Provided_DOEE_EISA438_SAMPLE_${name}-MSI.xlsx`);

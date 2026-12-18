@@ -172,7 +172,7 @@ test('SWDB: 501 drainage areas and 501 BMP rows → one warning per sheet', asyn
 });
 
 test('root samples: no row-limit or VLOOKUP-range warnings', async () => {
-  for (const name of ['MinnesotaAve', 'Trail', 'TwoMethods']) {
+  for (const name of ['MinnesotaAve', 'Trail', 'TwoMethods', 'BmpTypes']) {
     const p = await parseSample(name);
     for (const [m, f, opts] of [[genRet, 'general-retention.xlsx'], [swdb, 'swdb-prow.xlsx'],
       [mep, 'ddot-mep.xlsx', { phases: ['30% Phase', '65% Phase', '90% Phase'] }]]) {

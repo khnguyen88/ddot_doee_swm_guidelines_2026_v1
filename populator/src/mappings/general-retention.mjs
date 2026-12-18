@@ -392,7 +392,11 @@ function _bmpGroup(bmp) {
   }
   if (type === 'Dry Swale')             return 'Dry Swale';
   if (type === 'Wet Swale')             return 'Wet Swale';
-  if (type === 'Grass Channel')         return 'Grass Channel';
+  // 'BMP Types' C:D: Grass Channel 0.1, Grass Channel - Amended Soils 0.3
+  // (SWMP-BMP Calc '3.9 O-1' E22). Sub-Type "—" is the not-amended channel.
+  if (type === 'Grass Channel') {
+    return sub === 'Amended Soils' ? 'Grass Channel - Amended Soils' : 'Grass Channel';
+  }
   if (type === 'Filtering System')      return 'Filtering System';
   if (type === 'Infiltration')          return 'Infiltration';
   if (type === 'Green Roof')            return 'Green Roof';

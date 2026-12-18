@@ -154,7 +154,7 @@ test('warns when DOEE Site Data retention depth differs from PROJECT Retention T
   const w2 = (await populate(mld)).warnings.map(String);
   assert.ok(w2.some(w => /retention depth 1\.2″.*0\.8″/.test(w)), JSON.stringify(w2));
 
-  for (const s of ['MinnesotaAve', 'Trail', 'TwoMethods']) {
+  for (const s of ['MinnesotaAve', 'Trail', 'TwoMethods', 'BmpTypes']) {
     const w = (await populate(await parsedSample(s))).warnings.map(String);
     assert.ok(!w.some(x => /retention depth/.test(x)), `${s}: ${JSON.stringify(w)}`);
   }
@@ -163,7 +163,7 @@ test('warns when DOEE Site Data retention depth differs from PROJECT Retention T
 // DOEE's D4 dropdown: "Tidal MS4", "Non-tidal MS4", "CSS w/ GI", "CSS w/ tunnels".
 test("D4 gets the sample's DOEE sewer system and no MS4 warning", async () => {
   for (const [s, want] of [['MinnesotaAve', 'Tidal MS4'], ['Trail', 'CSS w/ GI'],
-                           ['TwoMethods', 'Non-tidal MS4']]) {
+                           ['TwoMethods', 'Non-tidal MS4'], ['BmpTypes', 'Non-tidal MS4']]) {
     const { pop, warnings } = await populate(await parsedSample(s));
     assert.equal(readCell(pop, SDA, 'D4'), want, s);
     const w = warnings.map(x => (typeof x === 'string' ? x : JSON.stringify(x)));
