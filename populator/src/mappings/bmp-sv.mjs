@@ -64,6 +64,16 @@ export const DISC_SWDB_TYPE = Object.freeze({
   'D-3':       'Simple disconnection to amended soils',
 });
 
+// The receiving area SAp (template col CP) of a disconnection row with a
+// known sub-type — General Retention '2. BMP Data' G and SWDB 'BMPs' W;
+// null on any other row (tree rows included) or when SAp is blank.
+export function discReceivingArea(bmp) {
+  if (bmp.treeClass || bmp.type !== 'Impervious Surface Disconnection') return null;
+  if (!(bmp.subType in DISC_RATE)) return null;
+  const a = bmp.disc?.sap;
+  return typeof a === 'number' && Number.isFinite(a) ? a : null;
+}
+
 export const PARAM_BMP_TYPES = new Set(
   Object.keys(BMP_TYPE_SPECS).filter(t => BMP_TYPE_SPECS[t].params));
 

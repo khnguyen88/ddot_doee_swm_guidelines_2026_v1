@@ -138,7 +138,7 @@
 //
 // Signature sheets pick up likely template drift indicators.
 
-import { bmpSv, bmpParamWarnings, DISC_SWDB_TYPE } from './bmp-sv.mjs';
+import { bmpSv, bmpParamWarnings, DISC_SWDB_TYPE, discReceivingArea } from './bmp-sv.mjs';
 import { trainWarnings, SHARED_CDA_WARNING } from './train.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix } from './tree-rows.mjs';
 
@@ -269,7 +269,7 @@ export const target = {
     bmpGroup:           (bmp) => _bmpGroup(bmp),
     bmpType:            (bmp) => _bmpType(bmp),
     treeCount:          (bmp) => _bmpTreeCount(bmp),
-    discArea:           (bmp) => _discArea(bmp),
+    discArea:           (bmp) => discReceivingArea(bmp),
 
     // Post CDA land cover (what drains to this BMP, post-construction)
     cdaPostNaturalSf:    (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Natural (Woods)'], 'postIn'),
@@ -357,15 +357,6 @@ function _bmpType(bmp) {
   if (type === 'Planted Trees') return 'Tree planting - Average spread < 40 feet';
   if (type === 'Preserve Trees') return 'Tree preservation - Average spread <40 feet';
   return null;
-}
-
-// W "Disconnection Receiving area": SAp (template col CP) on a disconnection
-// row with a known sub-type; blank otherwise.
-function _discArea(bmp) {
-  if (bmp.treeClass || bmp.type !== 'Impervious Surface Disconnection') return null;
-  if (!(bmp.subType in DISC_SWDB_TYPE)) return null;
-  const a = bmp.disc?.sap;
-  return typeof a === 'number' && Number.isFinite(a) ? a : null;
 }
 
 // AB "Number of trees": the row's one tree class count (bmpRowsWithTreeRows);

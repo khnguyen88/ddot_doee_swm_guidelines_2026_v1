@@ -16,7 +16,7 @@ export const fmtN = (n, places = 0) => {
 import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED,
-  bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT, disconnectionRv, DISC_RATE,
+  bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT, disconnectionRv, DISC_RATE, DISC_SWMP_ROW,
 } from './calc.mjs';
 import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 
@@ -233,8 +233,13 @@ export const DISC_SOIL = '⚠ D-1 soil ≠ CDA HSG';
 export const DISC_ROOF = '⚠ CDA impervious > 1,000 SF: rooftop max (Table 3-8)';
 const DISC_SAP_MIN_SF = 150;
 const DISC_ROOF_MAX_SF = 1000;
-// Official '3.4' row per disconnection type, and what each type drains to.
-const DISC_ROW = { 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 };
+// The CDA land uses the rooftop check sums: every "Impervious ..." land use,
+// as the template's Sizing Check matches CDA_Proposed land use "Impervious*".
+export const DISC_IMPERVIOUS_LAND_USES = Object.freeze(['Impervious Vehicular', 'Impervious Non-Vehicular']);
+const DISC_ROOF_NOTE = 'The template cannot tell a roof from other impervious cover in the CDA, so a ' +
+  'disconnection of non-roof impervious cover (e.g. a PROW sidewalk, limited by its 75 ft flow path ' +
+  'instead) may trigger this warning.';
+// What each disconnection type drains to.
 const DISC_DESC = {
   'D-1 (A/B)': 'simple disconnection to a pervious compacted cover area, HSG A/B soils',
   'D-1 (C/D)': 'simple disconnection to a pervious compacted cover area, HSG C/D soils',
@@ -751,10 +756,10 @@ function _discWarnings(bmp, cda) {
     out.push(`${DISC_SOIL} — sub-type ${bmp.subType} but the CDA's most restrictive HSG is ${hsg}.`);
   }
   const cover = (cda && cda.cover) || {};
-  const imp = (cover['Impervious Vehicular'] || 0) + (cover['Impervious Non-Vehicular'] || 0);
+  const imp = DISC_IMPERVIOUS_LAND_USES.reduce((s, lu) => s + (cover[lu] || 0), 0);
   if (imp > DISC_ROOF_MAX_SF) {
     out.push(`${DISC_ROOF} — the CDA has ${fmtN(imp)} SF impervious; a rooftop draining to one ` +
-      `disconnection may be at most ${fmtN(DISC_ROOF_MAX_SF)} SF.`);
+      `disconnection may be at most ${fmtN(DISC_ROOF_MAX_SF)} SF. ${DISC_ROOF_NOTE}`);
   }
   return out;
 }
@@ -770,7 +775,7 @@ function _renderDisc(project, bmp, cda, params, link = null) {
   const sapN = typeof sap === 'number' && Number.isFinite(sap) ? sap : 0;
   const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
   const rvTrace = rvFromSv(official.value, mult);
-  const row = DISC_ROW[bmp.subType];
+  const row = DISC_SWMP_ROW[bmp.subType];
   const rateTable = renderKvTable(Object.entries(DISC_RATE).map(([s, k]) =>
     [`${s} — ${DISC_DESC[s]}`, `${k} CF per 100 SF${s === bmp.subType ? '  ◀' : ''}`]));
   const warns = _discWarnings(bmp, cda).map(w => renderWarn(w)).join('');

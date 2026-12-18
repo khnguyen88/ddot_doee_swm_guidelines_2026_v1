@@ -826,7 +826,7 @@ export function parseWorkbook(wb) {
     sdas: _mergeSdaCompat(sdaExisting, sdaProposed),
     cdas: _mergeCdaCompat(cdaExisting, cdaProposed),
     bmps: parseBmp(requireSheet(wb, 'BMP'), canon),
-    // 'current' = header row 4 + data from row 6 (the 81/86/102-col layouts);
+    // 'current' = header row 4 + data from row 6 (the 81/86/102/104-col layouts);
     // 'legacy' = the old 57/66-col layout (data from row 4).
     bmpSchema: _detectBmpFirstRow(requireSheet(wb, 'BMP')) === 6 ? 'current' : 'legacy',
     params,

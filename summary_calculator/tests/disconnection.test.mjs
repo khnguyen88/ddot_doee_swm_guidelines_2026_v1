@@ -11,10 +11,10 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { rvProvidedPerBmp, bmpParamWarning, PARAM_BMP_TYPES } from '../src/aggregate.mjs';
-import { disconnectionRv, DISC_RATE } from '../src/calc.mjs';
+import { disconnectionRv, DISC_RATE, DISC_SWMP_ROW } from '../src/calc.mjs';
 import { parseWorkbook } from '../src/parse.mjs';
 import {
-  renderBmpSheets, DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF,
+  renderBmpSheets, DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF, DISC_IMPERVIOUS_LAND_USES,
 } from '../src/render.mjs';
 
 const approx = (a, b, tol = 1e-3) =>
@@ -32,6 +32,11 @@ const discOf = (d, name) => d.bmps.find(b => b.name === name);
 
 test('calc: DISC_RATE = SWMP-BMP Calc 3.4 D26:D29 rates', () => {
   assert.deepEqual(DISC_RATE, { 'D-1 (A/B)': 4, 'D-1 (C/D)': 2, 'D-2': 6, 'D-3': 4 });
+});
+
+test('calc: DISC_SWMP_ROW = the official 3.4 row per type', () => {
+  assert.deepEqual(DISC_SWMP_ROW, { 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 });
+  assert.deepEqual(Object.keys(DISC_SWMP_ROW), Object.keys(DISC_RATE));
 });
 
 test('calc: disconnectionRv for SAp 1000 → 40 / 20 / 60 / 40 (Excel)', () => {
@@ -143,13 +148,49 @@ test('deck: Disconnection ⚠ / ✗ checks', async () => {
   assert.ok(p.includes(esc(DISC_ROOF)));
 });
 
-test('deck Disconnection messages are the ones in the template Sizing Check (BMP!AV)', async () => {
+test('deck Disconnection messages are the ones in the template Type Checks (BMP!CY ✗ / CZ ⚠)', async () => {
   const wb = XLSX.read(await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438.xlsx')),
     { type: 'buffer', sheetStubs: true, cellFormula: true });
-  for (const ref of ['AV6', 'AV55']) {
-    const f = wb.Sheets.BMP[ref].f;
-    for (const m of [DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF]) {
-      assert.ok(f.includes(`"${m}"`), `${ref}: ${m}`);
+  for (const r of ['6', '55']) {
+    assert.ok(wb.Sheets.BMP[`CY${r}`].f.includes(`"${DISC_SAP_MISSING}"`), r);
+    for (const m of [DISC_SAP_MIN, DISC_SOIL, DISC_ROOF]) {
+      assert.ok(wb.Sheets.BMP[`CZ${r}`].f.includes(`"${m}"`), `${r}: ${m}`);
     }
   }
+});
+
+test('deck: the page cites the official 3.4 row of its type (DISC_SWMP_ROW)', async () => {
+  const d = await parseRootSample('BmpTypes');
+  for (const b of d.bmps.filter(x => x.type === DISC)) {
+    const [p] = renderBmpSheets(d.project, [b], d.cdas, d.params);
+    assert.ok(p.includes(`D${DISC_SWMP_ROW[b.subType]};`), b.name);
+  }
+});
+
+test('deck: D-1 (A/B) on C/D soils and a CDA with no soil group', async () => {
+  const d = await parseRootSample('BmpTypes');
+  const render = (bmp, cdas = d.cdas) => renderBmpSheets(d.project, [bmp], cdas, d.params)[0];
+  // CDA-DISC-2 is on C soils: D-1 (A/B) does not match, D-1 (C/D) does.
+  const cd = discOf(d, 'BMP-05-DISC-D1CD');
+  assert.ok(render({ ...cd, subType: 'D-1 (A/B)' }).includes(DISC_SOIL));
+  assert.ok(!render(cd).includes(DISC_SOIL));
+  // No soil group anywhere in the CDA: no soil warning for either D-1.
+  const noHsg = d.cdas.map(c => (c.cdaId === 'CDA-DISC-2' ? { ...c, hsg: null } : c));
+  assert.ok(!render({ ...cd, subType: 'D-1 (A/B)' }, noHsg).includes(DISC_SOIL));
+  assert.ok(!render(cd, noHsg).includes(DISC_SOIL));
+});
+
+test('deck: the rooftop check sums both impervious land uses, like the template’s "Impervious*"', async () => {
+  assert.deepEqual([...DISC_IMPERVIOUS_LAND_USES].sort(), ['Impervious Non-Vehicular', 'Impervious Vehicular']);
+  const d = await parseRootSample('BmpTypes');
+  const base = discOf(d, 'BMP-04-DISC-D1AB');
+  // 900 SF roof + 200 SF vehicular = 1,100 SF impervious.
+  const cdas = [...d.cdas, { ...d.cdas.find(c => c.cdaId === 'CDA-DISC-1'),
+    landUse: 'Impervious Vehicular', hsg: null, postIn: 200, areaIn: 200, preIn: 0 }];
+  const p = renderBmpSheets(d.project, [base], cdas, d.params)[0];
+  const esc = (m) => m.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  assert.ok(p.includes(esc(DISC_ROOF)));
+  // The note says the template cannot tell a roof from other impervious cover.
+  assert.match(p, /cannot tell a roof from other impervious cover/);
+  assert.match(p, /sidewalk/);
 });

@@ -469,6 +469,8 @@ export function grassChannelRv(sv, amended) {
 // amended filter path. The template holds this Rv as the row's Sv (col CQ)
 // with a PARAMS_BMP2 multiplier of 1. Unknown sub-type → rate 0.
 export const DISC_RATE = Object.freeze({ 'D-1 (A/B)': 4, 'D-1 (C/D)': 2, 'D-2': 6, 'D-3': 4 });
+// The official '3.4' row of each type (C = SAp, D = Rv).
+export const DISC_SWMP_ROW = Object.freeze({ 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 });
 export function disconnectionRv(subType, sap) {
   const rate = DISC_RATE[subType] ?? 0;
   const a = typeof sap === 'number' && Number.isFinite(sap) ? sap : 0;

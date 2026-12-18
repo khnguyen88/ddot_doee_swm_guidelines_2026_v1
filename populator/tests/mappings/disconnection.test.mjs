@@ -25,7 +25,9 @@ const XLSX = new Function(sheetjsSrc + '; return XLSX;')();
 const { applyMapping } = await import('../../src/populate.mjs');
 const { openXlsx, readCell } = await import('../../src/xlsx-surgical.mjs');
 const { parseWorkbook } = await import('../../src/parse.mjs');
-const { bmpSv, bmpParamWarnings, BMP_TYPE_SPECS } = await import('../../src/mappings/bmp-sv.mjs');
+const { bmpSv, bmpParamWarnings, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_SWDB_TYPE, discReceivingArea } =
+  await import('../../src/mappings/bmp-sv.mjs');
+const calc = await import('../../../summary_calculator/src/calc.mjs');
 const gr = (await import('../../src/mappings/general-retention.mjs')).target;
 const swmp = (await import('../../src/mappings/swmp-bmp-calc.mjs')).target;
 const swdb = (await import('../../src/mappings/swdb-prow.mjs')).target;
@@ -118,6 +120,33 @@ test('SWMP-BMP Calc: an unknown sub-type or a missing SAp writes no file', () =>
   assert.ok(r1.warnings.some(w => /DISC-X.*no credit/.test(w)));
   const r2 = swmp.build({ ...parsed, bmps: [{ ...discs[0], disc: { sap: null } }] });
   assert.equal(r2.fanOut.length, 0);
+  assert.deepEqual(r2.warnings, ['BMP-04-DISC-D1AB: SAp (BMP col CP) blank — no SWMP-BMP Calc file.']);
+});
+
+test('DISC_RATE / DISC_SWMP_ROW are the summary engine’s (calc.mjs)', () => {
+  assert.deepEqual(DISC_RATE, calc.DISC_RATE);
+  assert.deepEqual(DISC_SWMP_ROW, calc.DISC_SWMP_ROW);
+});
+
+test('discReceivingArea: SAp on a disconnection row with a known sub-type only', () => {
+  assert.deepEqual(discs.map(discReceivingArea), [400, 400, 600, 400]);
+  assert.equal(discReceivingArea({ ...discs[0], subType: 'D-9' }), null);
+  assert.equal(discReceivingArea({ ...discs[0], disc: { sap: null } }), null);
+  assert.equal(discReceivingArea({ ...discs[0], treeClass: { count: 1 } }), null);
+  assert.equal(discReceivingArea(parsed.bmps.find(b => b.type === 'Grass Channel')), null);
+});
+
+test('SWDB: the four K names are on the official blank’s BMP Types list', async () => {
+  const pop = await openXlsx(await blank('swdb-prow.xlsx'));
+  const names = new Set();
+  for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    for (let r = 1; r <= 30; r++) {
+      const v = readCell(pop, 'BMP Types', `${c}${r}`);
+      if (typeof v === 'string') names.add(v);
+    }
+  }
+  assert.ok(names.has(DISC));
+  for (const k of Object.values(DISC_SWDB_TYPE)) assert.ok(names.has(k), k);
 });
 
 test('SWDB: J / K disconnection names, V = Sv, W = SAp', async () => {

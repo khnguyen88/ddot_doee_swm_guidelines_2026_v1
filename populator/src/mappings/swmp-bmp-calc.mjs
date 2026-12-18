@@ -79,7 +79,8 @@
 //   3.4 Impervious Surface Discon. (rows 26-29, one per disconnection type):
 //     C26 D-1 (A/B) / C27 D-1 (C/D) / C28 D-2 / C29 D-3 = SAp (BMP col CP).
 //     D = rate·C/100 (4 / 2 / 6 / 4) and E (gal) are formulas — not written.
-//     An unknown Sub-Type (no PARAMS row) or a blank SAp gets no file.
+//     An unknown Sub-Type (no PARAMS row) gets no file; a blank SAp gets no
+//     file and a warning.
 //
 // NOT populated:
 //   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
@@ -101,7 +102,7 @@
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
 
-import { ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS, DISC_SWMP_ROW } from './bmp-sv.mjs';
+import { ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS, DISC_SWMP_ROW, discReceivingArea } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
 import { fanOutNamer } from './fan-out.mjs';
 
@@ -232,9 +233,10 @@ export const target = {
         // a formula). Unknown sub-type (no PARAMS row, no template credit)
         // or a blank SAp: no file.
         const row = DISC_SWMP_ROW[bmp.subType];
-        const sap = bmp.disc.sap;
-        if (row && bmpSv(bmp, parsed) != null && typeof sap === 'number' && Number.isFinite(sap)) {
-          cells.push({ sheet, ref: `C${row}`, value: sap });
+        if (row && bmpSv(bmp, parsed) != null) {
+          const sap = discReceivingArea(bmp);
+          if (sap == null) warnings.push(`${bmp.name}: SAp (BMP col CP) blank — no SWMP-BMP Calc file.`);
+          else cells.push({ sheet, ref: `C${row}`, value: sap });
         }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }

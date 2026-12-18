@@ -630,6 +630,8 @@ function grassChannelRv(sv, amended) {
 // amended filter path. The template holds this Rv as the row's Sv (col CQ)
 // with a PARAMS_BMP2 multiplier of 1. Unknown sub-type → rate 0.
 const DISC_RATE = Object.freeze({ 'D-1 (A/B)': 4, 'D-1 (C/D)': 2, 'D-2': 6, 'D-3': 4 });
+// The official '3.4' row of each type (C = SAp, D = Rv).
+const DISC_SWMP_ROW = Object.freeze({ 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 });
 function disconnectionRv(subType, sap) {
   const rate = DISC_RATE[subType] ?? 0;
   const a = typeof sap === 'number' && Number.isFinite(sap) ? sap : 0;
@@ -2052,7 +2054,7 @@ function parseWorkbook(wb) {
     sdas: _mergeSdaCompat(sdaExisting, sdaProposed),
     cdas: _mergeCdaCompat(cdaExisting, cdaProposed),
     bmps: parseBmp(requireSheet(wb, 'BMP'), canon),
-    // 'current' = header row 4 + data from row 6 (the 81/86/102-col layouts);
+    // 'current' = header row 4 + data from row 6 (the 81/86/102/104-col layouts);
     // 'legacy' = the old 57/66-col layout (data from row 4).
     bmpSchema: _detectBmpFirstRow(requireSheet(wb, 'BMP')) === 6 ? 'current' : 'legacy',
     params,
@@ -3042,8 +3044,13 @@ const DISC_SOIL = '⚠ D-1 soil ≠ CDA HSG';
 const DISC_ROOF = '⚠ CDA impervious > 1,000 SF: rooftop max (Table 3-8)';
 const DISC_SAP_MIN_SF = 150;
 const DISC_ROOF_MAX_SF = 1000;
-// Official '3.4' row per disconnection type, and what each type drains to.
-const DISC_ROW = { 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 };
+// The CDA land uses the rooftop check sums: every "Impervious ..." land use,
+// as the template's Sizing Check matches CDA_Proposed land use "Impervious*".
+const DISC_IMPERVIOUS_LAND_USES = Object.freeze(['Impervious Vehicular', 'Impervious Non-Vehicular']);
+const DISC_ROOF_NOTE = 'The template cannot tell a roof from other impervious cover in the CDA, so a ' +
+  'disconnection of non-roof impervious cover (e.g. a PROW sidewalk, limited by its 75 ft flow path ' +
+  'instead) may trigger this warning.';
+// What each disconnection type drains to.
 const DISC_DESC = {
   'D-1 (A/B)': 'simple disconnection to a pervious compacted cover area, HSG A/B soils',
   'D-1 (C/D)': 'simple disconnection to a pervious compacted cover area, HSG C/D soils',
@@ -3560,10 +3567,10 @@ function _discWarnings(bmp, cda) {
     out.push(`${DISC_SOIL} — sub-type ${bmp.subType} but the CDA's most restrictive HSG is ${hsg}.`);
   }
   const cover = (cda && cda.cover) || {};
-  const imp = (cover['Impervious Vehicular'] || 0) + (cover['Impervious Non-Vehicular'] || 0);
+  const imp = DISC_IMPERVIOUS_LAND_USES.reduce((s, lu) => s + (cover[lu] || 0), 0);
   if (imp > DISC_ROOF_MAX_SF) {
     out.push(`${DISC_ROOF} — the CDA has ${fmtN(imp)} SF impervious; a rooftop draining to one ` +
-      `disconnection may be at most ${fmtN(DISC_ROOF_MAX_SF)} SF.`);
+      `disconnection may be at most ${fmtN(DISC_ROOF_MAX_SF)} SF. ${DISC_ROOF_NOTE}`);
   }
   return out;
 }
@@ -3579,7 +3586,7 @@ function _renderDisc(project, bmp, cda, params, link = null) {
   const sapN = typeof sap === 'number' && Number.isFinite(sap) ? sap : 0;
   const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
   const rvTrace = rvFromSv(official.value, mult);
-  const row = DISC_ROW[bmp.subType];
+  const row = DISC_SWMP_ROW[bmp.subType];
   const rateTable = renderKvTable(Object.entries(DISC_RATE).map(([s, k]) =>
     [`${s} — ${DISC_DESC[s]}`, `${k} CF per 100 SF${s === bmp.subType ? '  ◀' : ''}`]));
   const warns = _discWarnings(bmp, cda).map(w => renderWarn(w)).join('');

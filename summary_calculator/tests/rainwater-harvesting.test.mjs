@@ -101,11 +101,12 @@ test('deck: a missing RWH Sv puts a warning on the page', async () => {
   assert.doesNotMatch(p, /null|undefined|NaN/);
 });
 
-test('deck RWH_SV_MISSING is the message in the template Sizing Check (BMP!AV)', async () => {
+test('deck RWH_SV_MISSING is the message in the template Type Check ✗ (BMP!CY, read by AV)', async () => {
   const wb = XLSX.read(await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438.xlsx')),
     { type: 'buffer', sheetStubs: true, cellFormula: true });
-  for (const ref of ['AV6', 'AV55']) {
-    const f = wb.Sheets.BMP[ref].f;
-    assert.ok(f.includes(`IFERROR(NOT(ISNUMBER(CO${ref.slice(2)})),FALSE)),"${RWH_SV_MISSING}"`), ref);
+  for (const r of ['6', '55']) {
+    const f = wb.Sheets.BMP[`CY${r}`].f;
+    assert.ok(f.includes(`IFERROR(NOT(ISNUMBER(CO${r})),FALSE),"${RWH_SV_MISSING}"`), r);
+    assert.ok(wb.Sheets.BMP[`AV${r}`].f.includes(`IF(CY${r}<>"",CY${r},`), r);
   }
 });
