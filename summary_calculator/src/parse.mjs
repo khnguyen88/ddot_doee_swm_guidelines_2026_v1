@@ -460,6 +460,11 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     // ('Storage Volume Results (in ft3)' row 20). Blank stays null so the
     // deck can flag it (template AV "✗ RWH Sv missing"); the credit reads 0.
     row.rwh = { sv: opt('RWH Sv (CF)') };
+  } else if (type === 'Impervious Surface Disconnection' && col('Disc SAp receiving area (SF)') != null) {
+    // Template col CP: the receiving area SAp (official '3.4' C26:C29).
+    // Blank stays null so the deck can flag it (template AV "✗ Disc SAp
+    // missing"); the credit reads 0.
+    row.disc = { sap: opt('Disc SAp receiving area (SF)') };
   }
   // Tree counts: tree rows always; any other row only when it has counts
   // (the template adds col AN tree credit to every row's Rv).

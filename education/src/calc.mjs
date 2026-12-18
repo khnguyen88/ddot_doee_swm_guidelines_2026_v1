@@ -461,6 +461,30 @@ export function grassChannelRv(sv, amended) {
   };
 }
 
+// Impervious Surface Disconnection — official SWMP-BMP Calc '3.4 Impervious
+// Surface Discon.' D26:D29 (Guidebook §3.4.8 / Table 3-10):
+//   Rv = rate·SAp/100, rate in CF per 100 SF of receiving area.
+// D-1 = simple disconnection to a pervious compacted cover area (A/B or C/D
+// soils), D-2 = to a conserved natural cover area, D-3 = to a soil compost
+// amended filter path. The template holds this Rv as the row's Sv (col CQ)
+// with a PARAMS_BMP2 multiplier of 1. Unknown sub-type → rate 0.
+export const DISC_RATE = Object.freeze({ 'D-1 (A/B)': 4, 'D-1 (C/D)': 2, 'D-2': 6, 'D-3': 4 });
+export function disconnectionRv(subType, sap) {
+  const rate = DISC_RATE[subType] ?? 0;
+  const a = typeof sap === 'number' && Number.isFinite(sap) ? sap : 0;
+  const value = rate * a / 100;
+  return {
+    value,
+    units: 'cf',
+    steps: [
+      { expr:   `Rv = ${rate} × SAp / 100 (${subType ?? ''})`,
+        sub:    `${rate} × ${a} / 100`,
+        eval:   `${rate} × ${a} / 100`,
+        result: value },
+    ],
+  };
+}
+
 // Official General Retention Compliance Calculator, '2. BMP Data' col P:
 //   P = 1.7/12 × (0·J + 0.25·K + 0.95·SUM(L:M))
 // J/K/L/M = natural / compacted / impervious / BMP cover of the BMP's CDA.

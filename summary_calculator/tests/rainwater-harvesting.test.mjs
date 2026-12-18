@@ -69,8 +69,9 @@ test('Excel parity: BmpTypes SITE TOTAL SWRv required / Rv provided', async () =
   const d = await parseRootSample('BmpTypes');
   const rows = swrvComplianceRows(d.sdas, d.bmps, d.cdas, d.params, d.project.rainfallRetention);
   const { siteTotal } = swrvComplianceTableRows(rows);
-  approx(siteTotal.swrvReqCf, 3765);
-  approx(siteTotal.rvProvidedCf, 677.41);
+  // + the four disconnections' roofs and receiving areas (tests/disconnection.test.mjs)
+  approx(siteTotal.swrvReqCf, 4127.5);
+  approx(siteTotal.rvProvidedCf, 753.41);
 });
 
 test('deck: one RWH page with the entered Sv, the cap and the citations', async () => {

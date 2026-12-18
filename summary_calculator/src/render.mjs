@@ -16,7 +16,7 @@ export const fmtN = (n, places = 0) => {
 import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED,
-  bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT,
+  bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT, disconnectionRv, DISC_RATE,
 } from './calc.mjs';
 import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 
@@ -224,6 +224,26 @@ const RWH_SV_NOTE = 'The Sv must equal the value in DOEE’s Rainwater Harvestin
 const RWH_TSS_NOTE = 'Rainwater harvesting earns retention credit only through the RWH calculator; ' +
   'Guidebook §3.3.8 does not accept it as a TSS treatment practice. The DOEE spreadsheet is the ' +
   'authoritative compliance source.';
+const DISC_FOOTER = 'DOEE Guidebook §3.4 Impervious Surface Disconnection; ' +
+  'SWMP-BMP Calc ‘3.4 Impervious Surface Discon.’ D26:D29';
+// The template Sizing Check (BMP col AV) messages, verbatim.
+export const DISC_SAP_MISSING = '✗ Disc SAp missing';
+export const DISC_SAP_MIN = '⚠ SAp < 150 SF (Table 3-8)';
+export const DISC_SOIL = '⚠ D-1 soil ≠ CDA HSG';
+export const DISC_ROOF = '⚠ CDA impervious > 1,000 SF: rooftop max (Table 3-8)';
+const DISC_SAP_MIN_SF = 150;
+const DISC_ROOF_MAX_SF = 1000;
+// Official '3.4' row per disconnection type, and what each type drains to.
+const DISC_ROW = { 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 };
+const DISC_DESC = {
+  'D-1 (A/B)': 'simple disconnection to a pervious compacted cover area, HSG A/B soils',
+  'D-1 (C/D)': 'simple disconnection to a pervious compacted cover area, HSG C/D soils',
+  'D-2':       'simple disconnection to a conserved natural cover area',
+  'D-3':       'simple disconnection to a soil compost amended filter path',
+};
+const DISC_COVER_NOTE = 'DOEE counts the receiving area as land cover in the CDA: compacted cover for ' +
+  'D-1 and D-3, natural cover for D-2 (Guidebook §3.4.8; SWMP-BMP Calc ‘3.4’ text box). The DOEE ' +
+  'spreadsheet is the authoritative compliance source.';
 const TREE_FOOTER = 'DOEE Guidebook §3.14 · Tree Credits';
 
 const SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
@@ -713,6 +733,70 @@ function _renderRwh(project, bmp, cda, params, link = null) {
   });
 }
 
+// Guidebook-only checks of a disconnection (template BMP col AV ⚠ rules;
+// the official '3.4' sheet has none) plus the ✗ for a missing SAp.
+function _discWarnings(bmp, cda) {
+  const sap = bmp.disc.sap;
+  const out = [];
+  if (!(typeof sap === 'number' && Number.isFinite(sap))) {
+    out.push(`${DISC_SAP_MISSING} — enter the receiving area SAp (BMP col CP); no credit until then.`);
+    return out;
+  }
+  if (sap < DISC_SAP_MIN_SF) {
+    out.push(`${DISC_SAP_MIN} — the receiving area should be at least ${DISC_SAP_MIN_SF} SF (Guidebook §3.4.1).`);
+  }
+  const hsg = _scRestrictiveHsg(cda);
+  if ((bmp.subType === 'D-1 (A/B)' && (hsg === 'C' || hsg === 'D')) ||
+      (bmp.subType === 'D-1 (C/D)' && (hsg === 'A' || hsg === 'B'))) {
+    out.push(`${DISC_SOIL} — sub-type ${bmp.subType} but the CDA's most restrictive HSG is ${hsg}.`);
+  }
+  const cover = (cda && cda.cover) || {};
+  const imp = (cover['Impervious Vehicular'] || 0) + (cover['Impervious Non-Vehicular'] || 0);
+  if (imp > DISC_ROOF_MAX_SF) {
+    out.push(`${DISC_ROOF} — the CDA has ${fmtN(imp)} SF impervious; a rooftop draining to one ` +
+      `disconnection may be at most ${fmtN(DISC_ROOF_MAX_SF)} SF.`);
+  }
+  return out;
+}
+
+// Impervious Surface Disconnection — official '3.4' D26:D29: Rv = rate ×
+// SAp / 100 (Guidebook §3.4.8 / Table 3-10). General Retention '2. BMP
+// Data' G = SAp, T = MIN(rate·G, R). The template holds Rv as the row's Sv.
+function _renderDisc(project, bmp, cda, params, link = null) {
+  const design = bmpDesignFor(bmp, params);
+  const sap = bmp.disc.sap;
+  const official = disconnectionRv(bmp.subType, sap);
+  const rate = DISC_RATE[bmp.subType] ?? 0;
+  const sapN = typeof sap === 'number' && Number.isFinite(sap) ? sap : 0;
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const rvTrace = rvFromSv(official.value, mult);
+  const row = DISC_ROW[bmp.subType];
+  const rateTable = renderKvTable(Object.entries(DISC_RATE).map(([s, k]) =>
+    [`${s} — ${DISC_DESC[s]}`, `${k} CF per 100 SF${s === bmp.subType ? '  ◀' : ''}`]));
+  const warns = _discWarnings(bmp, cda).map(w => renderWarn(w)).join('');
+  return renderSheetShell({
+    title: `${bmp.name} — Impervious Surface Disconnection`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Disconnection type', `${bmp.subType} — ${DISC_DESC[bmp.subType] || '—'}`],
+        ['Receiving area SAp', typeof sap === 'number' ? `${fmtN(sap)} SF` : '— (not entered)'],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('RETENTION RATES (Guidebook Table 3-10)', rateTable) +
+      renderBlock('OFFICIAL RETENTION VALUE',
+        _scLine(`Rv = rate × SAp / 100 = ${rate} × ${fmtN(sapN)} / 100 = ${_scF(official.value)} cf   ` +
+          `[SWMP-BMP Calc ‘3.4’ D${row ?? '26:D29'}; General Retention T = MIN(rate × G, R)]`, true) +
+        renderNote(DISC_COVER_NOTE) + warns +
+        paramsMultiplierWarning(design.retMultiplier, 1, official.value)) +
+      _scRvBlock('Retention Volume (Rv) applied', rvTrace, bmp, cda, params, link),
+    footer: DISC_FOOTER,
+  });
+}
+
 function _renderTrees(project, bmp, params) {
   const trace = treeRetentionCredit(bmp.trees, params.treeCredits);
   const counts = renderKvTable([
@@ -770,6 +854,7 @@ const BMP_PAGE_RENDERERS = {
   'Wet Swale':          { sub: 'wetSwale',     render: _renderWetSwale },
   'Grass Channel':      { sub: 'grassChannel', render: _renderGrassChannel },
   'Rainwater Harvesting': { sub: 'rwh',        render: _renderRwh },
+  'Impervious Surface Disconnection': { sub: 'disc', render: _renderDisc },
 };
 
 // `allBmps`: the full BMP list, so treatment-train volume routed between

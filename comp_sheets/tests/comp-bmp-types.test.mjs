@@ -39,3 +39,20 @@ test('BmpTypes: the Rainwater Harvesting row is listed as unsupported', () => {
   assert.match(html, /BMP-03-RWH/);
   assert.doesNotMatch(html, /undefined|NaN/);
 });
+
+test('BmpTypes: the Impervious Surface Disconnection rows are listed as unsupported', () => {
+  const DISC = 'Impervious Surface Disconnection';
+  const { supported, unsupported } = listCompSheetBmps(bt);
+  const disc = unsupported.filter(u => u.type === DISC);
+  assert.deepEqual(disc.map(u => [u.name, u.reason]), [
+    ['BMP-04-DISC-D1AB', `No comp sheet for ${DISC}`],
+    ['BMP-05-DISC-D1CD', `No comp sheet for ${DISC}`],
+    ['BMP-06-DISC-D2', `No comp sheet for ${DISC}`],
+    ['BMP-07-DISC-D3', `No comp sheet for ${DISC}`],
+  ]);
+  assert.ok(supported.every(b => b.type !== DISC));
+  const { models, unsupported: un } = buildCompModels(bt);
+  const html = renderCompPackage(models, { unsupported: un, project: bt.project, sourceName: 'BmpTypes' });
+  assert.match(html, /BMP-07-DISC-D3/);
+  assert.doesNotMatch(html, /undefined|NaN/);
+});
