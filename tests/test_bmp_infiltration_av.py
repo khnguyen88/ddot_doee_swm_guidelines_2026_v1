@@ -295,29 +295,55 @@ def _row_cells(r, inputs):
     return cells
 
 
-def _stubs(cda_total=3000, bmp_area=600, structural_on_cda=1, hsg_ksat=1.0, eta_r=0.4):
+CDA = "CDA-INF"
+SDA = "SDA-1"
+CDA_P = "'CDA_Proposed'!$%s$4:$%s$103"
+KSAT_BY_HSG = {"A": 4.8, "B": 1.0, "C": 0.2, "D": 0.06}    # PARAMS_Ksat
+BMP2_K = {9: "Trench", 10: "Basin"}                         # PARAMS_BMP2 rows
+
+
+def _stubs(cda_total=3000, bmp_area=600, structural_on_cda=1, hsg="B", eta_r=0.4):
+    """Each stub asserts on its ranges and criteria, so a formula change
+    cannot silently get a plausible value meant for another lookup."""
+    def col(c):
+        return CDA_P % (c, c)
+
     def index(args):
-        rng, k, col = args[0], args[1], args[2]
-        assert rng.text == "PARAMS_BMP2" and col == 5, (rng.text, col)
+        rng, k, c = args[0], args[1], args[2]
+        assert rng.text == "PARAMS_BMP2" and c == 5 and k in BMP2_K, (rng.text, k, c)
         return eta_r
 
     def vlookup(args):
-        rng = args[1].text
+        key, rng, c, exact = args[0], args[1].text, args[2], args[3]
+        assert exact is False, args
         if rng == "PARAMS_Ksat":
-            return hsg_ksat
-        assert "Area_Summary" in rng, rng
+            assert c == 2, args
+            if key not in KSAT_BY_HSG:
+                raise Err("#N/A")
+            return KSAT_BY_HSG[key]
+        assert (key, rng, c) == (CDA, "'Area_Summary'!$A$28:$D$47", 4), args
         return cda_total
 
     def sumifs(args):
-        crit = [a for a in args[1:] if not isinstance(a, Rng)]
-        return bmp_area if "BMP" in crit else 0.0
+        assert isinstance(args[0], Rng) and args[0].text == col("E"), args
+        pairs = {args[i].text: args[i + 1] for i in range(1, len(args), 2)}
+        if pairs == {col("C"): "BMP", col("B"): SDA, col("A"): CDA}:
+            return bmp_area                          # the CDA's BMP land cover
+        assert set(pairs) == {col("A"), col("D")} and pairs[col("A")] == CDA, args
+        assert pairs[col("D")] in KSAT_BY_HSG, args  # the CDA's area on one HSG
+        return cda_total if pairs[col("D")] == hsg else 0.0
 
-    return {"INDEX": index, "VLOOKUP": vlookup, "SUMIFS": sumifs,
-            "COUNTIFS": lambda args: structural_on_cda}
+    def countifs(args):
+        assert [a.text if isinstance(a, Rng) else a for a in args] == [
+            "$C$6:$C$55", CDA, "$D$6:$D$55", "<>Planted Trees",
+            "$D$6:$D$55", "<>Preserve Trees", "$D$6:$D$55", "<>"], args
+        return structural_on_cda
+
+    return {"INDEX": index, "VLOOKUP": vlookup, "SUMIFS": sumifs, "COUNTIFS": countifs}
 
 
 def _av(inputs, **stub_kw):
-    base = {"A": "INF-1", "B": "SDA-1", "C": "CDA-INF", "D": bmp.INF_TYPE, "CF": 403.75}
+    base = {"A": "INF-1", "B": SDA, "C": CDA, "D": bmp.INF_TYPE, "CF": 403.75}
     base.update(inputs)
     sheet = Sheet(_row_cells(ROW, base), _stubs(**stub_kw))
     return sheet.value(f"AV{ROW}"), sheet
@@ -373,3 +399,13 @@ def test_trench_values_match_excel():
     _av_, sh = _av({"E": "Basin", "CR": 500, "CS": 2, "CT": 0.5})
     assert sh.value(f"CV{ROW}") == pytest.approx(1.5)
     assert sh.value(f"CW{ROW}") == pytest.approx(1020.75)
+
+
+def test_default_ksat_follows_the_cda_hsg():
+    """CT's default is PARAMS_Ksat for the CDA's worst HSG: on C soil the
+    trench's Ksat is 0.2, so dmax = 0.2·3/0.4 = 1.5 < d 4."""
+    av, sh = _av({"E": "Trench", "CR": 600, "CS": 4}, hsg="C")
+    assert sh.value(f"CT{ROW}") == pytest.approx(0.2)
+    assert av == bmp.INF_DMAX_MSG
+    _av_, sh = _av({"E": "Trench", "CR": 600, "CS": 4}, hsg=None)
+    assert sh.value(f"CT{ROW}") == 0        # no HSG: VLOOKUP #N/A → IFERROR 0
