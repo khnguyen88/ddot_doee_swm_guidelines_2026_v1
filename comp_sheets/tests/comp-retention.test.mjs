@@ -55,6 +55,11 @@ test('retention: no CDA and nothing routed in → no structural credit (capAppli
   assert.equal(val(m, 'remaining'), null);
   approx(val(m, 'rvApplied'), 0, 1e-9);
   assert.equal(m.avResult, '⚠ No CDA: no retention credit');
+  // A CDA id that is not on CDA_Proposed / Area_Summary: same R = 0, own message.
+  b.cdaId = 'CDA-NOT-THERE';
+  const m2 = model(buildCompContext(p), 'BMP-01-BIO-A');
+  approx(val(m2, 'rvApplied'), 0, 1e-9);
+  assert.equal(m2.avResult, '⚠ CDA not listed on Area_Summary: no retention credit');
 });
 const trail = loadParsed(SAMPLES.trail);
 

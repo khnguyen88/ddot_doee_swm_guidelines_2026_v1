@@ -252,3 +252,22 @@ def test_doee_detention_bmp_2yr_tidal_ms4_exempt(wb):
     assert _f(ws, "M4") == (
         '=IF($A4="","",IF(PROJECT_MS4="Tidal MS4","No",IF(L4>70,"Yes","No")))')
     assert "MS4" not in _f(ws, "S4")
+
+
+def test_doee_sda_col_m_header_says_what_it_tests(wb):
+    """M is K > 0 (any vehicular area), not a WQTv test: the WQTv is col O."""
+    ws = wb["DOEE_SDA"]
+    assert _hdr(ws, 13) == "Has Veh. Area?"
+    assert "K4>0" in ws.cell(4, 13).value.replace(" ", "")
+
+
+def test_doee_bmp_data_retained_header_note(wb):
+    c = wb["DOEE_BMP_DATA"].cell(3, 15)
+    assert c.value == "Retained (CF)"
+    assert c.comment is not None and "own row" in c.comment.text and "T" in c.comment.text
+
+
+def test_doee_compliance_total_ax_note(wb):
+    c = wb["DOEE_COMPLIANCE"].cell(25, 7)
+    assert c.comment is not None
+    assert "not gated on MS4" in c.comment.text and "row 8" in c.comment.text

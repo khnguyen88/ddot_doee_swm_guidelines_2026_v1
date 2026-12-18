@@ -18,7 +18,7 @@ import {
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE,
   bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT,
 } from './calc.mjs';
-import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING } from './aggregate.mjs';
+import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
   const cls = landscape ? 'calc-sheet landscape' : 'calc-sheet';
@@ -249,7 +249,10 @@ function _scRvBlock(title, structuralTrace, bmp, cda, params, link = null) {
   const parts = link?.upstreamParts ?? [];
   const q = link ? link.upstreamIn : 0;
   const cap = link ? link.maxToBmp : (maxTrace ? maxTrace.value : null);
-  const rvApplied = (cap == null ? structuralRv : Math.min(structuralRv, cap)) + treeRv;
+  // The engine's Rv applied (template col AS). No CDA and nothing routed in:
+  // DOEE R = P + Q = 0, so only the tree credit remains.
+  const rvApplied = link ? link.rvApplied
+    : (cap == null ? 0 : Math.min(structuralRv, cap)) + treeRv;
   const pass = rvApplied === rvUncapped;
   const treeHtml = treeRv > 0
     ? _scLine(`Tree credit on this row = Σ count × credit = ${esc(treeTrace.steps[0].sub)} = ${_scF(treeRv)} cf`) +
@@ -267,7 +270,9 @@ function _scRvBlock(title, structuralTrace, bmp, cda, params, link = null) {
   const capName = parts.length ? 'R' : 'Max Credit';
   let capHtml;
   if (cap == null) {
-    capHtml = renderNote('No CDA assigned and no upstream BMP routes here — no Max BMP Credit cap applies.');
+    const msg = link?.noCreditWarning ?? (bmp.cdaId ? CDA_NOT_LISTED_WARNING : NO_CDA_WARNING);
+    capHtml = renderWarn(`${msg} — DOEE R = P + Q = 0`) +
+      _scLine(`Rv applied = min(structural Rv, 0)${treeRv > 0 ? ' + tree credit' : ''} = ${_scF(rvApplied)} cf`, true);
   } else {
     capHtml = pLine + trainHtml + (treeRv > 0
       ? _scLine(`Rv applied = min(structural Rv, ${capName}) + tree credit = min(${_scF(structuralRv)}, ${_scF(cap)}) + ${_scF(treeRv)} = ${_scF(rvApplied)} cf`, true) +
@@ -298,7 +303,7 @@ function _scRvBlock(title, structuralTrace, bmp, cda, params, link = null) {
       capHtml +
       renderResult(
         pass ? `Rv provided ≤ ${capName} — OK`
-             : `Rv capped at ${fmtN(cap, 0)} cf (${capName === 'R' ? 'R = P + Q' : 'Max Credit'})${treeRv > 0 ? ' + tree credit' : ''}`,
+             : `Rv capped at ${fmtN(cap ?? 0, 0)} cf (${cap == null || capName === 'R' ? 'R = P + Q' : 'Max Credit'})${treeRv > 0 ? ' + tree credit' : ''}`,
         rvApplied, 'cf', pass,
       ) + downHtml + warnHtml);
 }
@@ -823,7 +828,7 @@ function _minReqBlock(project, minReq) {
       "Non-tidal MS4, at least 50% of each SDA's SWRv must be retained (otherwise treatment is " +
       'required and the SDA fails), and outside the PROW the runoff from vehicular access areas ' +
       'must be retained or treated by BMPs whose CDAs cover that area (per BMP: retained + ' +
-      'additional treatment ≥ 1/2 of 0.95·P·vehicular area). In an AWDZ, retained + treated must ' +
+      'additional treatment ≥ 1/2 of 0.95·P/12·vehicular area). In an AWDZ, retained + treated must ' +
       'also cover SWRv + WQTv (1.7″). The official DOEE calculator is the authoritative compliance source.') +
     renderNote("PROW SDAs that do not meet SWRv or these minimums follow DOEE's Maximum Extent Practicable (MEP) procedure; the calculator still reports them as not met.");
 }

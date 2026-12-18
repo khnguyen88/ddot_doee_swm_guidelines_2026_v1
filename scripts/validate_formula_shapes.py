@@ -177,6 +177,7 @@ CANONICAL_FORMULAS = [
                 'expected_tokens_in_order': [
                     'SUMIFS({cg},{cd},A{r},{ch},',
                     'AR{r}+CE{r}',
+                    'MAX(CF{r}-{first},0)',
                     'MAX(CF{r}-(AQ{r}-N(AN{r})),0)',
                 ],
             },
@@ -197,8 +198,10 @@ CANONICAL_FORMULAS = [
                 'expected_tokens_in_order': [
                     'upstreamIn += solve(j).remaining',
                     'b.maxCredit + upstreamIn',
-                    'Math.min(b.structuralRv, maxToBmp)',
-                    'Math.max(maxToBmp - b.structuralRv, 0)',
+                    # No CDA and nothing routed in: DOEE R = 0, no structural credit.
+                    'maxToBmp == null ? 0 : Math.min(b.structuralRv, maxToBmp)',
+                    # U = MAX(R - T, 0); T on a tree row is its first tree class.
+                    'Math.max(maxToBmp - (isTree ? _firstTreeCredit(list[i].trees, params) : b.structuralRv), 0)',
                 ],
             },
         ],

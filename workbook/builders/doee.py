@@ -14,6 +14,7 @@ No user input on any of these sheets.
 """
 import openpyxl
 from openpyxl import Workbook
+from openpyxl.comments import Comment
 
 from workbook import styles
 
@@ -27,6 +28,7 @@ BMP_LAST = 55
 
 # Area_Summary section anchors (mirrors workbook.builders.area_summary).
 from workbook.builders import area_summary as _as
+from workbook.builders import bmp as _bmp
 AREA_SHEET          = "Area_Summary"
 AREA_SDA_FIRST      = _as.SDA_FIRST_DATA_ROW   # 5
 AREA_SDA_LAST       = _as.SDA_LAST_DATA_ROW    # 24
@@ -140,7 +142,7 @@ def build_doee_sda(wb: Workbook) -> None:
       J  Post BMP (SF)
       K  Post Vehicular (SF) — subset of Impervious
       L  SWRv Required (CF)  — pulled from SDA summary col J
-      M  WQTv Required?      — "Yes" if Post Vehicular > 0
+      M  Has Veh. Area?      — "Yes" if Post Vehicular (K) > 0
       N  Veh. Access Vol (CF) — DOEE '1. Site Drainage Areas' AL (MS4 only)
       O  WQTv (CF)            — DOEE AK (AWDZ only)
     """
@@ -159,7 +161,7 @@ def build_doee_sda(wb: Workbook) -> None:
         "SDA Number", "In PROW?",
         "Pre Nat (SF)", "Pre Comp (SF)", "Pre Imp (SF)", "Pre BMP (SF)",
         "Post Nat (SF)", "Post Comp (SF)", "Post Imp (SF)", "Post BMP (SF)",
-        "Post Veh (SF)", "SWRv Required (CF)", "WQTv Req'd?",
+        "Post Veh (SF)", "SWRv Required (CF)", "Has Veh. Area?",
         "Veh. Access Vol (CF)", "WQTv (CF)",
     ]
     for i, h in enumerate(headers, 1):
@@ -287,6 +289,12 @@ def build_doee_bmp_data(wb: Workbook) -> None:
     for i, h in enumerate(headers, 1):
         styles.hdr(ws, 3, i, h, styles.BS)
     ws.row_dimensions[3].height = 36
+    ws.cell(3, 15).comment = Comment(
+        "DOEE '2. BMP Data' T on the BMP's own row. Structural BMP: "
+        "MIN(structural Rv, R), R = P + Q (0 with no CDA and nothing routed "
+        "in); its tree credit sits on DOEE's separate tree rows. Tree row: "
+        "the credit of its first tree class (each further class is another "
+        "DOEE row, outside this BMP's Y check).", "SWM template")
 
     for i in range(BMP_LAST - BMP_FIRST + 1):
         r = 4 + i
@@ -371,9 +379,7 @@ def _bmp_ms4_columns(ws, r: int, src: int) -> None:
     # first tree class (count × credit, uncapped; each further class is its
     # own official row); any other row holds the structural retention
     # MIN(Rv, R) = AS − AN (its trees sit on their own official rows).
-    first_tree = "0"
-    for k, col in reversed(list(enumerate(["AH", "AI", "AJ", "AK", "AL", "AM"], 1))):
-        first_tree = f"IF({b(col)}>0,{b(col)}*INDEX(PARAMS_Trees,{k},3),{first_tree})"
+    first_tree = _bmp.first_tree_credit(b)
     styles.calc_c(ws, r, 15,
                   f'=IF(OR({b("D")}="Planted Trees",{b("D")}="Preserve Trees"),'
                   f'{first_tree},N({b("AS")})-N({b("AN")}))')
@@ -634,6 +640,11 @@ def build_doee_compliance(wb: Workbook) -> None:
     t, last = total_r, SDA_ROWS_LAST
     no_any = lambda c: f'=IF(COUNTIF({c}4:{c}{last},"No")>0,"No","Yes")'
     styles.calc_c(ws, t, 7, f'=IFERROR(IF(C{t}>=0.5*B{t},"Yes","No"),"")')
+    ws.cell(t, 7).comment = Comment(
+        "Site-total 50% retention test on the summed SWRv and retention. As in "
+        "DOEE '1. Site Drainage Areas' row 8 (AX8), it is not gated on MS4: it "
+        "shows Yes/No for every sewer system. Compliance is per SDA (rows above).",
+        "SWM template")
     styles.calc_c(ws, t, 8, no_any("H"))
     styles.calc_c(ws, t, 9, f"=SUM(I4:I{last})")
     styles.calc_c(ws, t, 10, "N/A")

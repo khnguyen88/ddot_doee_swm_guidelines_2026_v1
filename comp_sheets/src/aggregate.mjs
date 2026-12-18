@@ -144,6 +144,18 @@ export const TRAIN = {
   TREE_TARGET: '⚠ Downstream BMP is a tree row',
 };
 const TRAIN_TREE_TYPES = new Set(['Planted Trees', 'Preserve Trees']);
+// DOEE '2. BMP Data' tree rows, in PARAMS_Trees order: a tree BMP's own row
+// holds its first tree class (count × credit); each further class is a row.
+const DOEE_TREE_ORDER = [
+  ['plantedSmall', 'T-1 Small'], ['plantedLarge', 'T-1 Large'],
+  ['preservedSmall', 'T-2 Small'], ['preservedLarge', 'T-2 Large'],
+  ['preservedSpecial', 'T-2 Special'], ['preservedHeritage', 'T-2 Heritage'],
+];
+function _firstTreeCredit(trees, params) {
+  const t = trees || {};
+  const first = DOEE_TREE_ORDER.find(([k]) => (t[k] || 0) > 0);
+  return first ? t[first[0]] * ((params?.treeCredits || {})[first[1]] || 0) : 0;
+}
 const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 
 // Template col CH for every row (same order). '' = no Downstream BMP.
@@ -217,8 +229,14 @@ export function trainOutputs(bmps, cdas, params) {
     // No CDA and nothing routed in: DOEE R = P + Q = 0, so T = MIN(Rv, 0) = 0
     // (template col AS: CF = "" → tree credit only).
     const capped = maxToBmp == null ? 0 : Math.min(b.structuralRv, maxToBmp);
-    const remaining = maxToBmp == null ? null : Math.max(maxToBmp - b.structuralRv, 0);
+    // Official U = MAX(R − T, 0): T = structural retention, or on a tree row
+    // its first tree class (template col CG).
+    const isTree = TRAIN_TREE_TYPES.has(list[i].type);
+    const remaining = maxToBmp == null ? null
+      : Math.max(maxToBmp - (isTree ? _firstTreeCredit(list[i].trees, params) : b.structuralRv), 0);
     out[i] = {
+      noCreditWarning: maxToBmp == null && list[i].type && !TRAIN_TREE_TYPES.has(list[i].type)
+        ? (list[i].cdaId ? CDA_NOT_LISTED_WARNING : NO_CDA_WARNING) : null,
       ...b,
       downstream: list[i].downstream ?? null,
       trainCheck: checks[i],
@@ -245,6 +263,11 @@ export function sharedCdaBmps(bmps) {
 }
 
 export const SHARED_CDA_WARNING = '⚠ CDA shared with another BMP';
+// Template BMP col AV, first rule: a structural BMP with no CDA and nothing
+// routed in (CF = "") earns no retention, DOEE R = P + Q = 0. C blank → no
+// CDA; C filled but not listed on Area_Summary → "not listed".
+export const NO_CDA_WARNING = '⚠ No CDA: no retention credit';
+export const CDA_NOT_LISTED_WARNING = '⚠ CDA not listed on Area_Summary: no retention credit';
 
 // Plain-text warnings for the one-CDA rule and treatment-train problems,
 // one per affected BMP row (template col AV / col CH).
@@ -252,8 +275,10 @@ export function bmpWarnings(bmps, _cdas, _params) {
   const list = bmps || [];
   const shared = new Set(sharedCdaBmps(list));
   const checks = trainChecks(list);
+  const outs = trainOutputs(list, _cdas || [], _params || {});
   const out = [];
   list.forEach((b, i) => {
+    if (outs[i]?.noCreditWarning) out.push(`${b.name}: ${outs[i].noCreditWarning}`);
     if (shared.has(b)) out.push(`${b.name}: ${SHARED_CDA_WARNING} (${b.cdaId})`);
     if (checks[i] && checks[i] !== TRAIN.OK) {
       out.push(`${b.name}: ${checks[i]} (Downstream BMP = "${b.downstream}")`);
@@ -431,11 +456,6 @@ export function swrvComplianceTableRows(rows, shortStatus = false, minReq = null
 //     BC = BB = No ? SWRv + WQTv − AS − AT : N/A
 //     BD = AX ≠ No AND AY ≠ No AND AZ ≠ Yes AND BB ≠ No ? Yes : No
 // The official DOEE calculator remains the authoritative compliance source.
-const DOEE_TREE_ORDER = [
-  ['plantedSmall', 'T-1 Small'], ['plantedLarge', 'T-1 Large'],
-  ['preservedSmall', 'T-2 Small'], ['preservedLarge', 'T-2 Large'],
-  ['preservedSpecial', 'T-2 Special'], ['preservedHeritage', 'T-2 Heritage'],
-];
 const _lc = (v) => (v == null ? '' : String(v).toLowerCase());
 
 export function doeeMinimumRequirements(project, sdas, bmps, cdas, params) {
@@ -461,9 +481,7 @@ export function doeeMinimumRequirements(project, sdas, bmps, cdas, params) {
     const minVehVolCf = ms4 && sdaInProw === 'No' ? n19 / 12 * 0.95 * vehAreaSf * 0.5 : 'N/A';
     let retainedCf;
     if (TRAIN_TREE_TYPES.has(bmp.type)) {
-      const t = bmp.trees || {};
-      const first = DOEE_TREE_ORDER.find(([k]) => (t[k] || 0) > 0);
-      retainedCf = first ? t[first[0]] * ((params?.treeCredits || {})[first[1]] || 0) : 0;
+      retainedCf = _firstTreeCredit(bmp.trees, params);
     } else {
       retainedCf = o.rvApplied - o.treeRv;
     }

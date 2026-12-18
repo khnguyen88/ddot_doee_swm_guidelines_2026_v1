@@ -12,7 +12,7 @@ import {
   tcSheetFlow, tcShallowFlow, tcChannelFlow,
   SQFT_PER_ACRE,
 } from './calc.mjs';
-import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, TRAIN, bmpWarnings } from './aggregate.mjs';
+import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, TRAIN, bmpWarnings, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 import { tr16LookupQ, TR16_CN_LIST } from './tr16-exhibit.mjs';
 
 const esc = (s) => String(s)
@@ -460,13 +460,17 @@ function _eduRvSteps(bmp, structuralRv, cda, params, structuralLabel, link = nul
   }
   const cap = link ? link.maxToBmp : (capTrace ? capTrace.value : null);
   const capName = parts.length ? 'R' : 'Max BMP Credit';
-  const applied = (cap != null ? Math.min(structuralRv, cap) : structuralRv) + treeRv;
+  // The engine's Rv applied (template col AS). No CDA and nothing routed in:
+  // DOEE R = P + Q = 0, so only the tree credit remains.
+  const applied = link ? link.rvApplied : (cap != null ? Math.min(structuralRv, cap) : 0) + treeRv;
   const treeSub = treeRv > 0 ? ` + ${_eduF(treeRv)}` : '';
-  steps.push({ label: `${bmp.name} — Rv_applied`,
-    formula: treeRv > 0 ? `min(structural Rv, ${capName}) + tree credit` : `min(Rv, ${capName})`,
+  const noCredit = cap == null
+    ? (link?.noCreditWarning ?? (bmp.cdaId ? CDA_NOT_LISTED_WARNING : NO_CDA_WARNING)) : null;
+  steps.push({ label: noCredit ? `${bmp.name} — Rv_applied (${noCredit} — DOEE R = P + Q = 0)` : `${bmp.name} — Rv_applied`,
+    formula: treeRv > 0 ? `min(structural Rv, ${noCredit ? 'R' : capName}) + tree credit` : `min(Rv, ${noCredit ? 'R' : capName})`,
     substitution: cap != null
       ? `min(${_eduF(structuralRv)}, ${_eduF(cap)})${treeSub}`
-      : `${_eduF(structuralRv)}${treeSub} (no CDA cap)`,
+      : `min(${_eduF(structuralRv)}, 0)${treeSub}`,
     result: `${_eduF(applied)} cf` });
   if (link && link.remaining != null && link.downstream) {
     steps.push({ label: `${bmp.name} — Volume remaining U`,
@@ -1279,7 +1283,7 @@ export function renderDetentionEduPage(project, summary, p2In, p15In) {
 
 export function renderSiteComplianceEduPage(project, complianceRows, minReq = null) {
   const overview = renderOverview(
-    'Site Compliance is the final per-SDA pass/fail check: for each SDA, is Rv Provided ≥ SWRv Required? If every SDA passes, the project is compliant. The site total is informational only — compliance is per SDA.',
+    "Site Compliance is the final per-SDA pass/fail check: for each SDA, is Rv Provided ≥ SWRv Required, and (in an MS4 sewershed or AWDZ) are DOEE's Minimum Requirements met? An SDA passes only when both hold; PROW SDAs that do not may follow DOEE's MEP procedure. The site total is informational only — compliance is per SDA.",
   );
   const why = renderWhy(`
     <p>21 DCMR §599 requires the SWRv target be met <b>within each SDA independently</b>. The site-total row is shown for reference — it illustrates aggregate retention — but a project can fail compliance even when the site total exceeds the site requirement, if any single SDA has a deficit.</p>
@@ -1325,7 +1329,7 @@ export function renderDoeeMinimumRequirementsEduPage(project, minReq) {
     <div class="cs-formula-line">T = MIN(Rv, R);  V = T &lt; Sv ? MAX(MIN(R, Sv) − T, 0) : 0;  W = T + V;  Y = W ≥ O</div>
     <div class="cs-formula-line">Per SDA: AL = 0.95 · P/12 · A_veh  <i>(MS4, not PROW)</i>;  AX = Retained ≥ 0.5 · SWRv</div>
     <div class="cs-formula-line">AY = Σ A_veh,CDA ≥ A_veh,SDA AND no BMP with Y = No  <i>(when AL &gt; 0)</i></div>
-    <div class="cs-formula-line">AZ = NOT AX;  BA = MAX(0.5 · SWRv − Treated − Retained, 0);  BB (AWDZ) = Retained + Treated ≥ SWRv + WQTv</div>
+    <div class="cs-formula-line">AZ = Yes if MS4 and AX = No; No if AX = Yes; No outside MS4 (CSS);  BA = MAX(0.5 · SWRv − Treated − Retained, 0) if AZ = Yes, else 0;  BB (AWDZ) = Retained + Treated ≥ SWRv + WQTv</div>
     <div class="cs-formula-line">Minimum Requirements Met = AX ≠ No AND AY ≠ No AND AZ ≠ Yes AND BB ≠ No</div>
   `);
   const sdaHeaders = ['SDA', '≥50% Retained?', 'Veh. Vol (cf)', 'Veh. Addressed?', 'Treated (cf)',

@@ -117,12 +117,11 @@ def test_template_details_reproduced():
     assert 'IF(in_saBot="",in_saTop,in_saBot)' in f(bio, "cs_rvReservoir")
     assert cs.SUBTYPES["pp"] == "Standard,Enhanced,Underdrained Enhanced"
     pp = cs.build_blank("pp")
-    assert f(bio, "cs_av").startswith(
-        '=IFERROR(IF(in_capApplies="N","⚠ No CDA: no retention credit",'
-        'IF(in_subType="","Select Sub-type",')
-    assert f(pp, "cs_av").startswith(
-        '=IFERROR(IF(in_capApplies="N","⚠ No CDA: no retention credit",'
-        'IF(in_subType="","Select Sub-type",')
+    no_cda = ('=IFERROR(IF(in_capApplies="N",IF(in_cdaId="","⚠ No CDA: no retention credit",'
+              '"⚠ CDA not listed on Area_Summary: no retention credit"),'
+              'IF(in_subType="","Select Sub-type",')
+    assert f(bio, "cs_av").startswith(no_cda)
+    assert f(pp, "cs_av").startswith(no_cda)
     assert "N/A" in f(bio, "ck_av")
 
 
@@ -188,4 +187,5 @@ def test_no_cda_bmp_earns_no_structural_credit():
         assert _formula(wb, "cs_rvApplied") == (
             '=IFERROR(IF(in_capApplies="N",0,MIN(cs_rvStruct,cs_R))+in_treeRv,"—")'), kind
         assert _formula(wb, "cs_av").startswith(
-            '=IFERROR(IF(in_capApplies="N","⚠ No CDA: no retention credit",'), kind
+            '=IFERROR(IF(in_capApplies="N",IF(in_cdaId="","⚠ No CDA: no retention credit",'
+            '"⚠ CDA not listed on Area_Summary: no retention credit"),'), kind

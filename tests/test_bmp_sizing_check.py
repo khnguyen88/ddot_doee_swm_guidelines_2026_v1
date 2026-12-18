@@ -173,4 +173,5 @@ def test_sizing_check_flags_structural_bmp_without_cda(wb):
     f = wb["BMP"].cell(row=6, column=48).value
     assert f.startswith(
         '=IFERROR(IF(D6="","",IF(AND(CF6="",D6<>"Planted Trees",D6<>"Preserve Trees"),'
-        '"⚠ No CDA: no retention credit",')
+        'IF(C6="","⚠ No CDA: no retention credit",'
+        '"⚠ CDA not listed on Area_Summary: no retention credit"),')

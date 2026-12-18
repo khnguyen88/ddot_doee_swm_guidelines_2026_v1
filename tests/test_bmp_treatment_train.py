@@ -124,3 +124,12 @@ def test_area_summary_train_check(wb):
     f = wb["Area_Summary"].cell(2, 15).value
     assert "'BMP'!$CH$6:$CH$55" in f
     assert "✓" in f and "⚠" in f
+
+
+def test_volume_remaining_on_tree_row_subtracts_first_tree_class(wb):
+    """Official U = MAX(R - T, 0). On a tree row T is the first tree class's
+    count x credit (each further class is its own official row), so a tree
+    row with its own CDA passes on R minus that credit."""
+    f = _ns(_f(wb, CG))
+    assert 'IF(OR(D6="PlantedTrees",D6="PreserveTrees"),MAX(CF6-IF(AH6>0,AH6*INDEX(PARAMS_Trees,1,3),' in f
+    assert "MAX(CF6-(AQ6-N(AN6)),0)" in f

@@ -5,7 +5,7 @@ import {
   bioInfiltrationCheck, bioFreeboardFt, drySwaleFreeboardFt, ppDrawdownDays,
   BIO_MIN_KSAT, BIO_TD_DAYS, BIO_SUMP_NR,
 } from './calc.mjs';
-import { bmpKsat, SHARED_CDA_WARNING } from './aggregate.mjs';
+import { bmpKsat, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 import { cuLine, cuNum, cuZ, SECTION_TITLES } from './comp-util.mjs';
 
 // PARAMS_BMPSizingRules (template PARAMS rows 85–91); '—' → null.
@@ -50,7 +50,7 @@ export const AV = {
   NO_BMP_COVER: '⚠ No BMP land cover in CDA', FOOTPRINT: '⚠ CDA BMP area ≠ SA top',
   FB_NOT: '⚠ Freeboard not checked', CLEANOUT: '⚠ No cleanout/obs well',
   NO_WEDGE: '⚠ Invert DS ≥ US (no wedge)', SLOPE: '⚠ Slope > max',
-  NO_CDA: '⚠ No CDA: no retention credit',
+  NO_CDA: NO_CDA_WARNING, CDA_NOT_LISTED: CDA_NOT_LISTED_WARNING,
 };
 
 export function avVerdict(text) {
@@ -342,7 +342,7 @@ export function buildChecks(ctx, bmp, i, kind, model) {
   const out = CC_KIND[kind](ctx, bmp, model);
   // Template AV: a BMP with no CDA and nothing routed in (CF = "") earns no
   // retention, and that is reported before any other rule.
-  if (ctx.train[i]?.maxToBmp == null) out.avResult = AV.NO_CDA;
+  if (ctx.train[i]?.maxToBmp == null) out.avResult = bmp.cdaId ? AV.CDA_NOT_LISTED : AV.NO_CDA;
   out.lines.push(ccL({ key: 'av', cell: 'cs', label: 'Template Sizing Check (BMP col AV)', symbol: '',
     equation: 'First failing rule above, in the template order; ✓ when none fails',
     value: ctx.legacy ? null : out.avResult, units: '',

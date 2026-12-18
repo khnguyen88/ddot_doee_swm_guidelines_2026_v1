@@ -224,11 +224,12 @@ def _cascade(rules, last="✓"):
 
 
 NO_CDA_MSG = "⚠ No CDA: no retention credit"
+CDA_NOT_LISTED_MSG = "⚠ CDA not listed on Area_Summary: no retention credit"
 
 
 def _no_cda(cascade):
     """Template AV checks a structural BMP with no CDA (CF = "") first."""
-    return f'IF(in_capApplies="N","{NO_CDA_MSG}",{cascade})'
+    return f'IF(in_capApplies="N",IF(in_cdaId="","{NO_CDA_MSG}","{CDA_NOT_LISTED_MSG}"),{cascade})'
 
 
 def _needs_subtype(cascade):

@@ -186,7 +186,7 @@ test('detention: Tidal MS4 waives the 2-yr check only (DOEE 3. Detention AD7)', 
              { sdaId: 'S1', landUse: 'Impervious Vehicular', preIn: 0, postIn: 1000 }];
   // The pre-2020 Post Q vs Pre Q page (Guidebook §2.4) is the app's own
   // check, not a DOEE mirror: no Tidal MS4 waiver there.
-  const sum = detentionSummary(s, 3.14, 5.23, pr.detentionCn, 'Tidal MS4');
+  const sum = detentionSummary(s, 3.14, 5.23, pr.detentionCn);
   assert.equal(sum.perSda[0].p2Required, true);
   assert.equal(sum.perSda[0].p15Required, true);
 });
