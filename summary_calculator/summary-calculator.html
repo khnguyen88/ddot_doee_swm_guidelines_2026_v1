@@ -1780,12 +1780,16 @@ function parseParams(sheet) {
     const subType = cell(sheet, r, 2);
     if (!type) continue;
     const key = `${type} / ${subType}`;
+    // First row wins, like the template's nested IF (first matching arm).
+    if (Object.prototype.hasOwnProperty.call(bmpDesign, key)) continue;
+    // Em-dash placeholders ("—") read as null.
+    const num = (c) => (typeof cell(sheet, r, c) === 'number' ? cell(sheet, r, c) : null);
     bmpDesign[key] = {
-      nMedia:      typeof cell(sheet, r, 3) === 'number' ? cell(sheet, r, 3) : null,
-      nGravel:     typeof cell(sheet, r, 4) === 'number' ? cell(sheet, r, 4) : null,
-      nReservoir:  typeof cell(sheet, r, 5) === 'number' ? cell(sheet, r, 5) : null,
-      retMultiplier: cell(sheet, r, 6),
-      maxDrawdownDays: cell(sheet, r, 7),
+      nMedia:      num(3),
+      nGravel:     num(4),
+      nReservoir:  num(5),
+      retMultiplier: num(6),
+      maxDrawdownDays: num(7),
     };
   }
 
@@ -3051,7 +3055,7 @@ function _renderPp(project, bmp, cda, params, link = null) {
     ['η_r (reservoir porosity)', `${design.nReservoir}`],
     ['Ksat',          `${ksat} ft/d (${ksatSource})`],
     ['t_f (fill time)', `${PP_TF_DAYS} d`],
-    ['Ret. Multiplier', `${design.retMultiplier}`],
+    ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
   const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
     nReservoir: design.nReservoir, ksat });
@@ -3129,7 +3133,7 @@ function _renderBio(project, bmp, cda, params, link = null) {
     ['d_pond',    `${fmtN(bmp.bio.dPond, 2)} ft`],
     ['η_media',   `${design.nMedia}`],
     ['η_gravel',  `${design.nGravel}`],
-    ['Ret. Multiplier', `${design.retMultiplier}`],
+    ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
 
   const svBreakdown = _scMediaPondLines(bmp.bio, design, svTrace, 'Eq. 3.5');
@@ -3261,7 +3265,7 @@ function _renderDrySwale(project, bmp, cda, params, link = null) {
     ['d_pond',   `${fmtN(s.dPond, 2)} ft`],
     ['η_media',  `${design.nMedia}`],
     ['η_gravel', `${design.nGravel}`],
-    ['Ret. Multiplier', `${design.retMultiplier}`],
+    ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
 
   const doeeBlock = renderBlock('STORAGE VOLUME — DOEE Eq. 3.23',
@@ -3324,7 +3328,7 @@ function _renderWetSwale(project, bmp, cda, params, link = null) {
         ['CDA', bmp.cdaId || '—'],
         ['Permanent pool volume', `${fmtN(pool)} cf`],
         ['Extended detention volume', `${fmtN(ed)} cf`],
-        ['Ret. Multiplier', `${design.retMultiplier}`],
+        ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
       ])) +
       renderBlock('STEP 1 — Storage Volume (Sv)',
         _scLine(`Sv = pool volume + ED volume = ${_scF(pool)} + ${_scF(ed)} = ${_scF(sv)} cf`, true)) +
