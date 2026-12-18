@@ -441,6 +441,13 @@ function _ifTypeDefault(r, type, value) {
   return (f) => f.trim().replace(/^=/, '').replace(/\$/g, '').toUpperCase() === want;
 }
 
+// isDefaultFormula for a template default that looks a value up in the
+// named range `name` (infiltration CT / CU): any formula mentioning it.
+function _mentions(name) {
+  const want = name.toUpperCase();
+  return (f) => f.toUpperCase().includes(want);
+}
+
 const _TREE_LABELS = [
   ['plantedSmall',      '# Planted Small'],
   ['plantedLarge',      '# Planted Large'],
@@ -569,6 +576,19 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
       eta1: typed('GR ŋ1 media MWR', _ifTypeDefault(r, 'Green Roof', '0.1')),
       dl:   opt('GR DL drainage layer (in)'),
       eta2: typed('GR ŋ2 drainage MWR', _ifTypeDefault(r, 'Green Roof', '0')),
+    };
+  } else if (type === 'Infiltration' && col('Infil SA (SF)') != null) {
+    // Template cols CR..CU (official '3.8 Infiltration' C40..C43 / C41).
+    // SA / d blank stay null (the deck flags them). Ksat / ηr are "AUTO +
+    // USER OK": null while the template's default formula is in place (CT
+    // the HSG lookup into PARAMS_Ksat, CU the PARAMS_BMP2 n_reservoir), else
+    // the typed value (a user formula's cached value; text → an
+    // isInvalidNumber marker).
+    row.infiltration = {
+      sa:   opt('Infil SA (SF)'),
+      d:    opt('Infil depth d (ft)'),
+      ksat: typed('Infil Ksat (ft/d)', _mentions('PARAMS_Ksat')),
+      etaR: typed('Infil ηr', _mentions('PARAMS_BMP2')),
     };
   }
   // Tree counts: tree rows always; any other row only when it has counts

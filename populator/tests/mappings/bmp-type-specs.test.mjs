@@ -16,6 +16,7 @@ test('BMP_TYPE_SPECS: SWMP-BMP Calc sheet per type', () => {
     'Rainwater Harvesting': null,   // '3.3' has no inputs: the RWH calculator instead
     'Impervious Surface Disconnection': '3.4 Impervious Surface Discon.',
     'Green Roof':         '3.2 Green Roof',
+    'Infiltration':       '3.8 Infiltration',
     'Planted Trees':      '3.14 Tree Planting Preservation',
     'Preserve Trees':     '3.14 Tree Planting Preservation',
   });

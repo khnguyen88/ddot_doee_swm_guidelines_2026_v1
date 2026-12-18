@@ -26,6 +26,9 @@
 //   Green Roof: SA·((d·ŋ1) + (DL·ŋ2))/12, × 0.5 on Intensive Irrigated
 //     (template CN; SWMP-BMP Calc '3.2 Green Roof' C35, Guidebook Eq. 3.1),
 //     only with a PARAMS row.
+//   Infiltration: SA·(ηr·d + Ksat·tf) (Trench) or SA·(d + Ksat·tf) (Basin),
+//     tf = 0.083 d (template CW; SWMP-BMP Calc '3.8 Infiltration' C49,
+//     Guidebook Eqs. 3.12 / 3.16), only with a PARAMS row.
 
 export const PP_TF_DAYS = 0.083;
 
@@ -45,6 +48,7 @@ export const BMP_TYPE_SPECS = {
   'Rainwater Harvesting': { params: true, swmpSheet: null },
   'Impervious Surface Disconnection': { params: true, swmpSheet: '3.4 Impervious Surface Discon.' },
   'Green Roof':         { params: true,  swmpSheet: '3.2 Green Roof' },
+  'Infiltration':       { params: true,  swmpSheet: '3.8 Infiltration' },
   'Planted Trees':      { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
   'Preserve Trees':     { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
 };
@@ -125,6 +129,35 @@ export function greenRoofMwrWarning(bmp) {
     'specified media / drainage layer in the official calc.';
 }
 
+// Infiltration: official SWMP-BMP Calc '3.8 Infiltration' C44 tf / C45 td
+// (kept at the blank's values, not written), the C46 basin design, and the
+// SWDB 'BMP Types' type names.
+export const INF_TF_DAYS = 0.083;
+export const INF_TD_DAYS = 3;
+export const INF_BASIN_SUBTYPE = 'Basin';
+export const INF_SWDB_TYPE = Object.freeze({
+  'Trench': 'Infiltration trench',
+  'Basin':  'Infiltration basin',
+});
+
+// The values the template's CV / CW use: SA / d as entered (null when
+// blank); Ksat entered (CT), else the HSG default; ηr entered (CU), else the
+// PARAMS_BMP2 n_reservoir of the sub-type. A non-numeric Ksat / ηr (parse's
+// invalid marker) is reported in ksatInvalid / etaRInvalid and counts 0.
+export function infiltrationInputs(bmp, parsed) {
+  const i = bmp.infiltration || {};
+  const invalid = (v) => v != null && typeof v !== 'number';
+  const design = _design(bmp, parsed);
+  return {
+    sa:   _isNum(i.sa) ? i.sa : null,
+    d:    _isNum(i.d) ? i.d : null,
+    ksat: i.ksat == null ? defaultKsat(bmp, parsed) : _num(i.ksat),
+    etaR: i.etaR == null ? _num(design?.nReservoir) : _num(i.etaR),
+    ksatInvalid: invalid(i.ksat) ? String(i.ksat.text ?? i.ksat) : null,
+    etaRInvalid: invalid(i.etaR) ? String(i.etaR.text ?? i.etaR) : null,
+  };
+}
+
 export const PARAM_BMP_TYPES = new Set(
   Object.keys(BMP_TYPE_SPECS).filter(t => BMP_TYPE_SPECS[t].params));
 
@@ -146,14 +179,18 @@ export function bmpParamWarnings(parsed) {
     .map(b => `${b.name}: Type/Sub-Type '${b.type} / ${b.subType ?? ''}' not in PARAMS — no credit`);
 }
 
-// Template PP col I / Bio col AB default: for PP Enhanced / Underdrained
-// Enhanced and Bio Enhanced / Enhanced w/ Underdrain, PARAMS_Ksat of the most
-// restrictive HSG (D > C > B > A) with area in the BMP's CDA on CDA_Proposed.
-// Anything else → 0.
+// Template PP col I / Bio col AB / Infiltration col CT default: for PP
+// Enhanced / Underdrained Enhanced, Bio Enhanced / Enhanced w/ Underdrain and
+// Infiltration Trench / Basin, PARAMS_Ksat of the most restrictive HSG
+// (D > C > B > A) with area in the BMP's CDA on CDA_Proposed. Anything else → 0.
 const KSAT_SUBTYPES = {
   'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
+  'Infiltration':       ['Trench', 'Basin'],
 };
+// The parsed sub-object holding a BMP's typed Ksat.
+const _ksatSub = (bmp) => (bmp.type === 'Permeable Pavement' ? bmp.pp
+  : bmp.type === 'Infiltration' ? bmp.infiltration : bmp.bio);
 export function defaultKsat(bmp, parsed) {
   const hsg = defaultKsatHsg(bmp, parsed);
   return hsg ? _num(parsed?.params?.ksatByHsg?.[hsg]) : 0;
@@ -176,7 +213,7 @@ export function defaultKsatHsg(bmp, parsed) {
 
 // Warning when the Ksat written to the official calc is the HSG default.
 export function defaultKsatWarning(bmp, parsed) {
-  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp : bmp.bio;
+  const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return null;
   const k = defaultKsat(bmp, parsed);
   if (!(k > 0)) return null;
@@ -186,7 +223,7 @@ export function defaultKsatWarning(bmp, parsed) {
 
 // Ksat the template uses: the typed value, else the HSG default.
 export function ksatFor(bmp, parsed) {
-  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp : bmp.bio;
+  const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return sub.ksat;
   return defaultKsat(bmp, parsed);
 }
@@ -256,6 +293,13 @@ export function bmpSv(bmp, parsed) {
     if (g.eta1Invalid != null) return 0;
     const f = bmp.subType === GR_IRRIGATED_SUBTYPE ? GR_IRRIGATED_FACTOR : 1;
     return _num(g.sa) * ((_num(g.d) * g.eta1) + (g.dl * g.eta2)) / 12 * f;
+  }
+  if (bmp.type === 'Infiltration' && bmp.infiltration) {
+    const i = infiltrationInputs(bmp, parsed);
+    const basin = bmp.subType === INF_BASIN_SUBTYPE;
+    if (i.ksatInvalid != null || (!basin && i.etaRInvalid != null)) return 0;
+    const sa = _num(i.sa), d = _num(i.d);
+    return basin ? sa * (d + i.ksat * INF_TF_DAYS) : sa * (i.etaR * d + i.ksat * INF_TF_DAYS);
   }
   return null;
 }

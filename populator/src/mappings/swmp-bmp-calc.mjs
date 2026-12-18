@@ -5,7 +5,7 @@
 //
 // Each parsed BMP of a supported type (Permeable Pavement, Bioretention,
 // Dry Swale, Wet Swale, Grass Channel, Impervious Surface Disconnection,
-// Green Roof, Planted Trees, Preserve Trees)
+// Green Roof, Infiltration, Planted Trees, Preserve Trees)
 // produces its own output file
 // via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsx per BMP.
 // Each output has only its one BMP's cells populated on its one type-
@@ -94,13 +94,23 @@
 //     an unknown Sub-Type gets no file. MWR defaults used → an informational
 //     warning to replace them with the tested values.
 //
+//   3.8 Infiltration (input block rows 39-51):
+//     C40 = SA (BMP col CR), C41 = ηr (CU; the PARAMS 0.40 when the template
+//     default is in place; not written for a basin whose ηr is not a number,
+//     as C47 / C49 do not use it there), C42 = d in feet (CS), C43 = Ksat
+//     (CT, typed, else the HSG default; written only when > 0, with the
+//     default-Ksat warning as for PP / Bio), C46 = Type "Trench" / "Basin".
+//     C44 tf (0.083) / C45 td (3) keep the blank's values; C47 dmax, C48
+//     range, C49 Sv, C50 Rv are formulas. A blank SA or d, or a Ksat / trench
+//     ηr that is not a number, gets no file and a warning; an unknown
+//     Sub-Type gets no file.
+//
 // NOT populated:
 //   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
 //        comes from DOEE's separate RWH calculator (rainwater-harvesting.mjs),
 //        so an RWH BMP gets no file here (a tree count on its row still
 //        gives it a tree-sheet file).
 // NOT populated — the template's BMP sheet has no type or inputs for these:
-//   3.8  Infiltration
 //   3.10, 3.11  SW Ponds + Wetlands
 //
 // Sub-type normalization (fixture subType → blank dropdown string):
@@ -115,7 +125,7 @@
 
 import {
   ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS, DISC_SWMP_ROW, discReceivingArea,
-  greenRoofInputs, greenRoofMwrWarning, GR_IRRIGATED_SUBTYPE,
+  greenRoofInputs, greenRoofMwrWarning, GR_IRRIGATED_SUBTYPE, infiltrationInputs, INF_BASIN_SUBTYPE,
 } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
 import { fanOutNamer } from './fan-out.mjs';
@@ -276,6 +286,30 @@ export const target = {
             );
             const mwr = greenRoofMwrWarning(bmp);
             if (mwr) warnings.push(mwr);
+          }
+        }
+      } else if (bmp.type === 'Infiltration') {
+        if (!bmp.infiltration) { warnings.push(`${bmp.name}: missing infiltration sub-object; skipped.`); continue; }
+        // Unknown sub-type (no PARAMS row, no template credit): no file.
+        if (bmpSv(bmp, parsed) != null) {
+          const i = infiltrationInputs(bmp, parsed);
+          const basin = bmp.subType === INF_BASIN_SUBTYPE;
+          if (i.sa == null) {
+            warnings.push(`${bmp.name}: SA (BMP col CR) blank — no SWMP-BMP Calc file.`);
+          } else if (i.d == null) {
+            warnings.push(`${bmp.name}: depth d (BMP col CS) blank — no SWMP-BMP Calc file.`);
+          } else if (i.ksatInvalid != null) {
+            warnings.push(`${bmp.name}: Ksat (BMP col CT) is not a number (“${i.ksatInvalid}”) — no SWMP-BMP Calc file.`);
+          } else if (!basin && i.etaRInvalid != null) {
+            warnings.push(`${bmp.name}: ηr (BMP col CU) is not a number (“${i.etaRInvalid}”) — no SWMP-BMP Calc file.`);
+          } else {
+            cells.push({ sheet, ref: 'C40', value: i.sa });
+            if (i.etaRInvalid == null) cells.push({ sheet, ref: 'C41', value: i.etaR });
+            cells.push({ sheet, ref: 'C42', value: i.d });
+            if (i.ksat > 0) cells.push({ sheet, ref: 'C43', value: i.ksat });
+            cells.push({ sheet, ref: 'C46', value: basin ? 'Basin' : 'Trench' });
+            const kw = defaultKsatWarning(bmp, parsed);
+            if (kw) warnings.push(kw);
           }
         }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {

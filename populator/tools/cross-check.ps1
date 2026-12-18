@@ -28,6 +28,8 @@
 #     Actual is a documented deviation (the official sheet computes DOEE Eq.
 #     3.23) and is reported as expected, not as a mismatch. A SWMP-BMP Calc
 #     output that matches no template BMP counts as a mismatch.
+#     Infiltration also compares '3.8' C48: "Out of Range" exactly when the
+#     template Sizing Check (AV) shows the d > dmax failure.
 #   Rainwater Harvesting calculator per RWH BMP (Input L7 / L9 = its CDA):
 #     the 1.7" storm volume 'P" storm'!Q17 = L4·0.623377·(0.95·L7 + 0.25·L9)
 #     (gal; 0.623377 gal per SF-inch) converted back, Q17 / 0.623377 / 12 = AR
@@ -91,7 +93,8 @@ try {
         $an = Get-Num $b[$i,(Get-Col 'AN')]; if ($null -eq $an) { $an = 0.0 }
         $tBmp[$name] = @{ Type = "$($b[$i,(Get-Col 'D')])"; AN = $an
           AO = $b[$i,(Get-Col 'AO')]; AQ = $b[$i,(Get-Col 'AQ')]; AR = $b[$i,(Get-Col 'AR')]; AS = $b[$i,(Get-Col 'AS')]
-          CE = $b[$i,(Get-Col 'CE')]; CF = $b[$i,(Get-Col 'CF')]; CG = $b[$i,(Get-Col 'CG')] }
+          CE = $b[$i,(Get-Col 'CE')]; CF = $b[$i,(Get-Col 'CF')]; CG = $b[$i,(Get-Col 'CG')]
+          AV = "$($b[$i,(Get-Col 'AV')])" }
       }
       # DOEE_BMP_DATA A4:R53 (D name; N/P/Q/R = official O/V/W/Y).
       $bd = $twb.Worksheets.Item('DOEE_BMP_DATA').Range('A4:R53').Value2
@@ -231,6 +234,8 @@ try {
           }
           # C35 Sv (Eq. 3.1, x 0.5 when C34 = Irrigated); C36 Rv = C35.
           'Green Roof'         { @('3.2 Green Roof', 'C35', 'C36') }
+          # C49 Sv (Eqs. 3.12 / 3.16), C50 Rv = C49; C48 range check below.
+          'Infiltration'       { @('3.8 Infiltration', 'C49', 'C50') }
           default              { $null }
         }
         if ($null -eq $cells) { continue }   # tree-only rows: compared per SDA via General Retention
@@ -238,6 +243,7 @@ try {
         try {
           $ws = $wb.Worksheets.Item($cells[0])
           $sv = $ws.Range($cells[1]).Value2; $rv = $ws.Range($cells[2]).Value2
+          $range = if ($it.bmp.type -eq 'Infiltration') { "$($ws.Range('C48').Value2)" } else { $null }
         } finally { $wb.Close($false) }
         $lbl = "$sample SWMP $($it.bmp.name)"
         if ($it.bmp.swaleMethod -eq 'Actual') {
@@ -246,6 +252,15 @@ try {
         }
         Add-Check "$lbl Sv" $sv $t.AO
         Add-Check "$lbl Rv(structural)" $rv ((Get-Num $t.AQ) - $t.AN)
+        if ($null -ne $range) {
+          # '3.8' C48 "Out of Range" <=> the template Sizing Check shows the dmax failure.
+          $script:n++
+          $outOfRange = $range -eq 'Out of Range'
+          $tDmax = $t.AV -like '*d > dmax*'
+          if ($range -notin @('Within range', 'Out of Range') -or $outOfRange -ne $tDmax) {
+            [void]$mism.Add("$lbl C48 '$range' vs template Sizing Check '$($t.AV)'")
+          }
+        }
       } elseif ($it.target -eq 'rainwater-harvesting') {
         if ($null -eq $it.bmp -or -not $tBmp.ContainsKey($it.bmp.name)) {
           [void]$mism.Add("$sample RWH output '$($it.file)' matches no template BMP"); continue

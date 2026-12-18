@@ -123,7 +123,8 @@
 //   • parsed `type="Filtering System"`     → Group "Filtering System",
 //                                            Type "Non-structural sand filter"
 //   • parsed `type="Infiltration"`         → Group "Infiltration",
-//                                            Type "Infiltration trench"
+//                                            Type "Infiltration trench" (Trench)
+//                                            or "Infiltration basin" (Basin)
 //   • Trees (on a Planted / Preserve Trees row or on any other BMP row) →
 //     Group "Tree Planting and Preservation", one row per tree class
 //     (tree-rows.mjs). Small / large = average spread ≤ 40 ft / > 40 ft
@@ -139,7 +140,7 @@
 //
 // Signature sheets pick up likely template drift indicators.
 
-import { bmpSv, bmpParamWarnings, DISC_SWDB_TYPE, GR_SWDB_TYPE, discReceivingArea } from './bmp-sv.mjs';
+import { bmpSv, bmpParamWarnings, DISC_SWDB_TYPE, GR_SWDB_TYPE, INF_SWDB_TYPE, discReceivingArea } from './bmp-sv.mjs';
 import { trainWarnings, SHARED_CDA_WARNING } from './train.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix } from './tree-rows.mjs';
 
@@ -350,7 +351,9 @@ function _bmpType(bmp) {
     return sub === 'Amended Soils' ? 'Grass channel - amended soils' : 'Grass channel';
   }
   if (type === 'Filtering System')     return 'Non-structural sand filter';
-  if (type === 'Infiltration')         return 'Infiltration trench';
+  // Trench → "Infiltration trench", Basin → "Infiltration basin"; an
+  // unknown sub-type (no PARAMS row) → blank.
+  if (type === 'Infiltration')         return INF_SWDB_TYPE[sub] ?? null;
   // Extensive → "Extensive green roof"; both intensive sub-types →
   // "Intensive green roof". An unknown sub-type (no PARAMS row) → blank.
   if (type === 'Green Roof')           return GR_SWDB_TYPE[sub] ?? null;
