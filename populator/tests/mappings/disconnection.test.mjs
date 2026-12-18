@@ -103,7 +103,9 @@ test('SWMP-BMP Calc: one file per disconnection with SAp in its type row', () =>
   assert.deepEqual(cellsOf('BMP-07-DISC-D3'), [{ sheet: SHEET, ref: 'C29', value: 400 }]);
   assert.equal(fanOut.find(f => f.bmpName === 'BMP-07-DISC-D3').filename,
     'SWMP-BMP Calc Spreadsheet - BMP-07-DISC-D3.xlsx');
-  assert.deepEqual(warnings, []);
+  // The sample's green roofs add their MWR-default notes (green-roof.test.mjs).
+  assert.deepEqual(warnings.filter(w => /DISC/.test(w)), []);
+  assert.ok(warnings.every(w => /GR-.*MWR defaults used/.test(w)), warnings.join(' | '));
 });
 
 test('SWMP-BMP Calc: the 3.4 rows exist on the official blank', async () => {

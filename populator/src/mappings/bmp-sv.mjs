@@ -23,6 +23,9 @@
 //   Impervious Surface Disconnection: the Rv rate·SAp/100 held as its Sv
 //     (template CQ; SWMP-BMP Calc '3.4 Impervious Surface Discon.' D26:D29),
 //     only with a PARAMS row.
+//   Green Roof: SA·((d·ŋ1) + (DL·ŋ2))/12, × 0.5 on Intensive Irrigated
+//     (template CN; SWMP-BMP Calc '3.2 Green Roof' C35, Guidebook Eq. 3.1),
+//     only with a PARAMS row.
 
 export const PP_TF_DAYS = 0.083;
 
@@ -41,6 +44,7 @@ export const BMP_TYPE_SPECS = {
   // separate RWH calculator (rainwater-harvesting.mjs), so no SWMP file.
   'Rainwater Harvesting': { params: true, swmpSheet: null },
   'Impervious Surface Disconnection': { params: true, swmpSheet: '3.4 Impervious Surface Discon.' },
+  'Green Roof':         { params: true,  swmpSheet: '3.2 Green Roof' },
   'Planted Trees':      { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
   'Preserve Trees':     { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
 };
@@ -72,6 +76,48 @@ export function discReceivingArea(bmp) {
   if (!(bmp.subType in DISC_RATE)) return null;
   const a = bmp.disc?.sap;
   return typeof a === 'number' && Number.isFinite(a) ? a : null;
+}
+
+// Green Roof: official SWMP-BMP Calc '3.2 Green Roof' baseline MWR defaults
+// (E31 ŋ1 0.10, E33 ŋ2 0.0; template CK / CM), the C35 irrigation factor,
+// the template sub-type that is irrigated (only intensive roofs may be,
+// Guidebook §3.2.5), and the SWDB 'BMP Types' type names.
+export const GR_ETA1_DEFAULT = 0.1;
+export const GR_ETA2_DEFAULT = 0;
+export const GR_IRRIGATED_FACTOR = 0.5;
+export const GR_IRRIGATED_SUBTYPE = 'Intensive Irrigated';
+export const GR_SWDB_TYPE = Object.freeze({
+  'Extensive':           'Extensive green roof',
+  'Intensive':           'Intensive green roof',
+  'Intensive Irrigated': 'Intensive green roof',
+});
+
+// The values the template's CN uses: ŋ1 / ŋ2 typed, else the DOEE default
+// (parse gives null while the template's default formula is in place);
+// a blank DL is 0. SA / d stay null when blank.
+export function greenRoofInputs(bmp) {
+  const g = bmp.greenRoof || {};
+  return {
+    sa:   _isNum(g.sa) ? g.sa : null,
+    d:    _isNum(g.d) ? g.d : null,
+    eta1: g.eta1 == null ? GR_ETA1_DEFAULT : _num(g.eta1),
+    dl:   _num(g.dl),
+    eta2: g.eta2 == null ? GR_ETA2_DEFAULT : _num(g.eta2),
+  };
+}
+
+// Informational warning when a green roof's Sv rests on DOEE's baseline MWR
+// defaults (ŋ2 only matters with a drainage layer); null otherwise.
+export function greenRoofMwrWarning(bmp) {
+  if (bmp.type !== 'Green Roof' || !bmp.greenRoof) return null;
+  const g = bmp.greenRoof;
+  const used = [];
+  if (g.eta1 == null) used.push(`ŋ1 = ${GR_ETA1_DEFAULT} (C31)`);
+  if (g.eta2 == null && _num(g.dl) > 0) used.push(`ŋ2 = ${GR_ETA2_DEFAULT} (C33)`);
+  if (!used.length) return null;
+  return `${bmp.name}: MWR defaults used (SWMP-BMP Calc '3.2' C31 / C33 baseline): ${used.join(', ')} ` +
+    'is DOEE’s value for an unknown maximum water retention — replace with the tested value of the ' +
+    'specified media / drainage layer in the official calc.';
 }
 
 export const PARAM_BMP_TYPES = new Set(
@@ -199,6 +245,11 @@ export function bmpSv(bmp, parsed) {
   }
   if (bmp.type === 'Impervious Surface Disconnection' && bmp.disc) {
     return (DISC_RATE[bmp.subType] ?? 0) * _num(bmp.disc.sap) / 100;
+  }
+  if (bmp.type === 'Green Roof' && bmp.greenRoof) {
+    const g = greenRoofInputs(bmp);
+    const f = bmp.subType === GR_IRRIGATED_SUBTYPE ? GR_IRRIGATED_FACTOR : 1;
+    return _num(g.sa) * ((_num(g.d) * g.eta1) + (g.dl * g.eta2)) / 12 * f;
   }
   return null;
 }

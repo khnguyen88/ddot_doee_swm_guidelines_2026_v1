@@ -229,6 +229,8 @@ try {
             $dr = @{ 'D-1 (A/B)' = 26; 'D-1 (C/D)' = 27; 'D-2' = 28; 'D-3' = 29 }[[string]$it.bmp.subType]
             if ($dr) { @('3.4 Impervious Surface Discon.', "D$dr", "D$dr") } else { $null }
           }
+          # C35 Sv (Eq. 3.1, x 0.5 when C34 = Irrigated); C36 Rv = C35.
+          'Green Roof'         { @('3.2 Green Roof', 'C35', 'C36') }
           default              { $null }
         }
         if ($null -eq $cells) { continue }   # tree-only rows: compared per SDA via General Retention

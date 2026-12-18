@@ -79,7 +79,9 @@ test('SWMP-BMP Calc: one file per channel with C22 Amended? and D22 Sv', () => {
     { sheet, ref: 'C22', value: 'No' }, { sheet, ref: 'D22', value: 2050 }]);
   assert.deepEqual(cellsOf('BMP-02-GC-AM'), [
     { sheet, ref: 'C22', value: 'Yes' }, { sheet, ref: 'D22', value: 1240 }]);
-  assert.deepEqual(warnings, []);
+  // The sample's green roofs add their MWR-default notes (green-roof.test.mjs).
+  assert.deepEqual(warnings.filter(w => /GC/.test(w)), []);
+  assert.ok(warnings.every(w => /GR-.*MWR defaults used/.test(w)), warnings.join(' | '));
 });
 
 test('SWMP-BMP Calc: the grass channel cells exist on the official blank', async () => {

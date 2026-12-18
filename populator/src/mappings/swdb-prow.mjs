@@ -112,6 +112,7 @@
 //   • parsed `type="Grass Channel"` → Group "Open Channel", Type "Grass channel"
 //     (Sub-Type "—", not amended) or "Grass channel - amended soils"
 //   • parsed `type="Green Roof"`    → Group "Green Roof", Type "Extensive green roof"
+//     (Sub-Type Extensive) or "Intensive green roof" (Intensive, Intensive Irrigated)
 //   • parsed `type="Rainwater Harvesting"` → Group "Rainwater Harvesting",
 //                                            Type "Rainwater harvesting"
 //   • parsed `type="Impervious Surface Disconnection"` → Group "Impervious
@@ -138,7 +139,7 @@
 //
 // Signature sheets pick up likely template drift indicators.
 
-import { bmpSv, bmpParamWarnings, DISC_SWDB_TYPE, discReceivingArea } from './bmp-sv.mjs';
+import { bmpSv, bmpParamWarnings, DISC_SWDB_TYPE, GR_SWDB_TYPE, discReceivingArea } from './bmp-sv.mjs';
 import { trainWarnings, SHARED_CDA_WARNING } from './train.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix } from './tree-rows.mjs';
 
@@ -350,7 +351,9 @@ function _bmpType(bmp) {
   }
   if (type === 'Filtering System')     return 'Non-structural sand filter';
   if (type === 'Infiltration')         return 'Infiltration trench';
-  if (type === 'Green Roof')           return 'Extensive green roof';
+  // Extensive → "Extensive green roof"; both intensive sub-types →
+  // "Intensive green roof". An unknown sub-type (no PARAMS row) → blank.
+  if (type === 'Green Roof')           return GR_SWDB_TYPE[sub] ?? null;
   if (type === 'Rainwater Harvesting') return 'Rainwater harvesting';
   if (type === 'Impervious Surface Disconnection') return DISC_SWDB_TYPE[sub] ?? null;
   // Tree rows with no counts (no tree class) default to the small (≤ 40 ft) type.

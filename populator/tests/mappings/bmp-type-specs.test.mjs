@@ -15,6 +15,7 @@ test('BMP_TYPE_SPECS: SWMP-BMP Calc sheet per type', () => {
     'Grass Channel':      '3.9 O-1 Grass Channel',
     'Rainwater Harvesting': null,   // '3.3' has no inputs: the RWH calculator instead
     'Impervious Surface Disconnection': '3.4 Impervious Surface Discon.',
+    'Green Roof':         '3.2 Green Roof',
     'Planted Trees':      '3.14 Tree Planting Preservation',
     'Preserve Trees':     '3.14 Tree Planting Preservation',
   });
@@ -27,6 +28,6 @@ test('SWMP-BMP Calc skipIf follows BMP_TYPE_SPECS', () => {
     assert.equal(swmp.skipIf({ bmps: [{ name: 'X', type }] }),
       spec.swmpSheet ? null : 'no supported-type BMPs in template', type);
   }
-  assert.equal(swmp.skipIf({ bmps: [{ name: 'X', type: 'Green Roof' }] }),
+  assert.equal(swmp.skipIf({ bmps: [{ name: 'X', type: 'Infiltration' }] }),
     'no supported-type BMPs in template');
 });
