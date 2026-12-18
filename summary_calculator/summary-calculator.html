@@ -564,13 +564,15 @@ function bioInfiltrationCheck({ subType, saTop, saBot, ksat, sv, dSump }) {
            ksatOk: k >= BIO_MIN_KSAT, tdDays: BIO_TD_DAYS, svInfiltrate, dSumpMax, drains, steps };
 }
 
-// Default Ksat (template PP col I / Bio col AB): for PP Enhanced /
-// Underdrained Enhanced and Bio Enhanced / Enhanced w/ Underdrain, the
-// PARAMS_Ksat value of the most restrictive HSG (D > C > B > A) with area in
-// the BMP's CDA on CDA_Proposed; no HSG or any other sub-type → 0.
+// Default Ksat (template PP col I / Bio col AB / Infiltration col CT): for
+// PP Enhanced / Underdrained Enhanced, Bio Enhanced / Enhanced w/ Underdrain
+// and Infiltration Trench / Basin, the PARAMS_Ksat value of the most
+// restrictive HSG (D > C > B > A) with area in the BMP's CDA on
+// CDA_Proposed; no HSG or any other sub-type → 0.
 const KSAT_SUBTYPES = {
   'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
+  'Infiltration':       ['Trench', 'Basin'],
 };
 function defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable }) {
   if (!(KSAT_SUBTYPES[bmpType] || []).includes(subType)) return 0;
@@ -690,6 +692,66 @@ function greenRoofSv(g, subType) {
         sub:    `${fx(sa)} × ((${fx(d)} × ${eta1Invalid ? 'not a number' : fx(eta1)}) + (${fx(dl)} × ${fx(eta2)})) / 12${tail}`,
         eval:   eta1Invalid ? 'ŋ1 not a number → #VALUE! → no Sv'
           : `${fx(sa)} × ${fx(d * eta1 + dl * eta2)} / 12${tail}`,
+        result: value },
+    ],
+  };
+}
+
+// Infiltration — official SWMP-BMP Calc '3.8 Infiltration' C40:C50
+// (Guidebook §3.8.4 Eqs. 3.11-3.16; §3.8.8 Rv = Sv):
+//   C47 dmax = Ksat·td/ηr (Trench, Eq. 3.11) or Ksat·td (Basin, Eq. 3.15)
+//   C48 "Within range" when d ≤ dmax, else "Out of Range" (72-hour drawdown)
+//   C49 Sv = SA·(ηr·d + Ksat·tf) (Trench, Eq. 3.12) or SA·(d + Ksat·tf)
+//       (Basin, Eq. 3.16)
+// SA = practice area (ft², C40), ηr = stone reservoir porosity (C41,
+// "Typically 0.40"), d = depth (ft, C42), Ksat (ft/d, C43; E43 "Must exceed
+// 0.1 ft/day"), tf = 0.083 d (C44), td = 3 d (C45). DOEE's C46 blank is a
+// trench. Template cols CV / CW. `ksat` / `etaR` are resolved numbers (the
+// entered value or the default), or parse's invalid marker: text makes CV /
+// CW #VALUE! → "" (no dmax, Sv 0 under AO's N()). A basin does not use ηr.
+// A trench ηr of 0 gives no dmax (#DIV/0!) and Sv = SA·Ksat·tf.
+const INF_TF_DAYS = 0.083;
+const INF_TD_DAYS = 3;
+const INF_MIN_KSAT = 0.1;
+const INF_BASIN_SUBTYPE = 'Basin';
+const INF_BASIN_MAX_POND_FT = 2;   // Guidebook §3.8.4: ponding ≤ 24 in
+const INF_CDA_MAX_AC = 2;          // Guidebook §3.8.1: CDA < 2 ac
+const _infNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const _infBad = (v) => v != null && typeof v !== 'number';
+const _infFx = (v) => +Number(v).toFixed(6);
+function infiltrationDmax({ subType, ksat, etaR, d = null }) {
+  const basin = subType === INF_BASIN_SUBTYPE;
+  const invalid = _infBad(ksat) || (!basin && _infBad(etaR));
+  const k = _infNum(ksat), n = _infNum(etaR);
+  const value = invalid || (!basin && n === 0) ? null
+    : basin ? k * INF_TD_DAYS : k * INF_TD_DAYS / n;
+  const dd = typeof d === 'number' && Number.isFinite(d) ? d : null;
+  const withinRange = value == null || dd == null ? null : dd <= value;
+  const expr = basin ? 'dmax = Ksat × t_d' : 'dmax = Ksat × t_d / η_r';
+  return {
+    value, units: 'ft', basin, withinRange,
+    steps: [
+      { expr,
+        sub:    basin ? `${_infFx(k)} × ${INF_TD_DAYS}` : `${_infFx(k)} × ${INF_TD_DAYS} / ${_infFx(n)}`,
+        eval:   value == null ? 'not computed' : `${_infFx(value)}`,
+        result: value },
+    ],
+  };
+}
+function infiltrationSv({ subType, sa, d, ksat, etaR }) {
+  const basin = subType === INF_BASIN_SUBTYPE;
+  const invalid = _infBad(ksat) || (!basin && _infBad(etaR));
+  const A = _infNum(sa), dd = _infNum(d), k = _infNum(ksat), n = _infNum(etaR);
+  const value = invalid ? 0
+    : basin ? A * (dd + k * INF_TF_DAYS) : A * (n * dd + k * INF_TF_DAYS);
+  return {
+    value, units: 'cf', basin,
+    steps: [
+      { expr:   basin ? 'Sv = SA × (d + Ksat × t_f)' : 'Sv = SA × (η_r × d + Ksat × t_f)',
+        sub:    basin ? `${_infFx(A)} × (${_infFx(dd)} + ${_infFx(k)} × ${INF_TF_DAYS})`
+          : `${_infFx(A)} × (${_infFx(n)} × ${_infFx(dd)} + ${_infFx(k)} × ${INF_TF_DAYS})`,
+        eval:   invalid ? 'not a number → #VALUE! → no Sv'
+          : `${_infFx(A)} × ${_infFx(basin ? dd + k * INF_TF_DAYS : n * dd + k * INF_TF_DAYS)}`,
         result: value },
     ],
   };
@@ -1634,6 +1696,13 @@ function _ifTypeDefault(r, type, value) {
   return (f) => f.trim().replace(/^=/, '').replace(/\$/g, '').toUpperCase() === want;
 }
 
+// isDefaultFormula for a template default that looks a value up in the
+// named range `name` (infiltration CT / CU): any formula mentioning it.
+function _mentions(name) {
+  const want = name.toUpperCase();
+  return (f) => f.toUpperCase().includes(want);
+}
+
 const _TREE_LABELS = [
   ['plantedSmall',      '# Planted Small'],
   ['plantedLarge',      '# Planted Large'],
@@ -1784,6 +1853,19 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
       eta1: typed('GR ŋ1 media MWR', _ifTypeDefault(r, 'Green Roof', '0.1')),
       dl:   opt('GR DL drainage layer (in)'),
       eta2: typed('GR ŋ2 drainage MWR', _ifTypeDefault(r, 'Green Roof', '0')),
+    };
+  } else if (type === 'Infiltration' && col('Infil SA (SF)') != null) {
+    // Template cols CR..CU (official '3.8 Infiltration' C40..C43 / C41).
+    // SA / d blank stay null (the deck flags them). Ksat / ηr are "AUTO +
+    // USER OK": null while the template's default formula is in place (CT
+    // the HSG lookup into PARAMS_Ksat, CU the PARAMS_BMP2 n_reservoir), else
+    // the typed value (a user formula's cached value; text → an
+    // isInvalidNumber marker).
+    row.infiltration = {
+      sa:   opt('Infil SA (SF)'),
+      d:    opt('Infil depth d (ft)'),
+      ksat: typed('Infil Ksat (ft/d)', _mentions('PARAMS_Ksat')),
+      etaR: typed('Infil ηr', _mentions('PARAMS_BMP2')),
     };
   }
   // Tree counts: tree rows always; any other row only when it has counts
@@ -2169,7 +2251,7 @@ const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 // (template J/S/Z/AP) — exactly the types of the template's BMP_PARAM_ROWS
 // (tests/param-types-sync.test.mjs).
 const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-  'Grass Channel', 'Rainwater Harvesting', 'Impervious Surface Disconnection', 'Green Roof']);
+  'Grass Channel', 'Rainwater Harvesting', 'Impervious Surface Disconnection', 'Green Roof', 'Infiltration']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
 // exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
@@ -2196,6 +2278,29 @@ function _ksatFor(bmp, sub, cdaRows, params) {
     bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId ?? null,
     cdaRows, ksatTable: params.ksatByHsg,
   });
+}
+
+// Infiltration inputs the template's CV / CW use (cols CR..CU): SA / d as
+// entered (null when blank), Ksat entered (CT), else the HSG default, and ηr
+// entered (CU), else the PARAMS_BMP2 n_reservoir of the row's sub-type.
+// Parse's invalid marker (text) is passed through. ksatDefault / etaRDefault
+// say whether the default is in use.
+function infiltrationInputs(bmp, cdas, params) {
+  const i = bmp.infiltration || {};
+  const ksatDefault = i.ksat == null;
+  const etaRDefault = i.etaR == null;
+  const design = _designFor(bmp, params);
+  return {
+    sa: i.sa ?? null,
+    d: i.d ?? null,
+    ksat: ksatDefault ? defaultKsat({
+      bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId ?? null,
+      cdaRows: cdas, ksatTable: params.ksatByHsg,
+    }) : i.ksat,
+    etaR: etaRDefault ? (design?.nReservoir ?? null) : i.etaR,
+    ksatDefault,
+    etaRDefault,
+  };
 }
 
 // Raw storage volume (CF) for a BMP — template col AO (Sv Total).
@@ -2253,6 +2358,10 @@ function _svForBmp(bmp, params, cdaRows = []) {
   // template AO's CN term.
   if (bmp.type === 'Green Roof' && bmp.greenRoof) {
     return greenRoofSv(bmp.greenRoof, bmp.subType).value;
+  }
+  // Infiltration: Sv = '3.8' C49 (Eqs. 3.12 / 3.16) — template AO's CW term.
+  if (bmp.type === 'Infiltration' && bmp.infiltration) {
+    return infiltrationSv({ subType: bmp.subType, ...infiltrationInputs(bmp, cdaRows, params) }).value;
   }
   return 0;
 }
@@ -3181,6 +3290,21 @@ const GR_IRRIGATION_NOTE = 'Only intensive roofs may be irrigated (§3.2.5); ext
   'Irrigated and “Non-irrigated” otherwise; an irrigated roof keeps half the storage (C35 × 0.5).';
 const GR_AUTH_NOTE = 'Rv = Sv (Guidebook §3.2.8; official C36 = C35). The DOEE spreadsheet is the ' +
   'authoritative compliance source.';
+const INF_FOOTER = 'DOEE Guidebook §3.8 Infiltration; SWMP-BMP Calc ‘3.8 Infiltration’ C47 / C49';
+// The template Sizing Check (BMP col AV, via Type Checks CY / CZ) messages, verbatim.
+const INF_SA_MISSING = '✗ Infil SA missing';
+const INF_D_MISSING = '✗ Infil d missing';
+const INF_KSAT_TEXT = '✗ Infil Ksat not a number';
+const INF_ETA = '✗ Infil ηr ≤ 0 or not a number';
+const INF_KSAT_MIN = '✗ Infil Ksat < 0.1 ft/d';
+const INF_DMAX = '✗ Infil d > dmax (72-hour)';
+const INF_BASIN_POND = '⚠ Basin ponding > 2 ft (§3.8.4)';
+const INF_CDA = '⚠ CDA ≥ 2 ac (§3.8.1)';
+const INF_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'Infil SA');
+// Informational (deck and populator only; not a template Sizing Check).
+const INF_KSAT_DEFAULT = 'ⓘ Ksat is the HSG default, not field-verified';
+const INF_AUTH_NOTE = 'Rv = Sv (Guidebook §3.8.8; official C50 = C49). The DOEE spreadsheet is the ' +
+  'authoritative compliance source.';
 const TREE_FOOTER = 'DOEE Guidebook §3.14 · Tree Credits';
 
 const SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
@@ -3842,6 +3966,106 @@ function _renderGreenRoof(project, bmp, cda, params, link = null, cdas = []) {
   });
 }
 
+// Template Sizing Check rules of an infiltration practice (✗ in CY, ⚠ in
+// CZ), plus the informational HSG-default Ksat flag. `inp` = the resolved
+// infiltrationInputs; `dmax` = the infiltrationDmax trace.
+function _infWarnings(bmp, inp, dmax, cda, cdas, hsg) {
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const basin = bmp.subType === INF_BASIN_SUBTYPE;
+  const out = [];
+  if (!isNum(inp.sa)) out.push(`${INF_SA_MISSING} — enter the infiltration area SA (BMP col CR); no credit until then.`);
+  if (!isNum(inp.d)) out.push(`${INF_D_MISSING} — enter the depth d in feet (BMP col CS).`);
+  if (isInvalidNumber(inp.ksat)) {
+    out.push(`${INF_KSAT_TEXT} — BMP col CT holds “${inp.ksat.text}”; the official C47 / C49 are #VALUE!, so the practice gets no Sv.`);
+  }
+  if (bmp.subType === 'Trench' && !(isNum(inp.etaR) && inp.etaR > 0)) {
+    out.push(`${INF_ETA} — BMP col CU (stone porosity, typically 0.40, ‘3.8’ C41) must be a positive number; ` +
+      'the official C47 divides by it.');
+  }
+  if (!isInvalidNumber(inp.ksat) && !(isNum(inp.ksat) && inp.ksat >= INF_MIN_KSAT)) {
+    out.push(`${INF_KSAT_MIN} — Ksat ${isNum(inp.ksat) ? inp.ksat : 0} ft/d; the official ‘3.8’ E43 requires more than ` +
+      `${INF_MIN_KSAT} ft/d for an infiltration practice.`);
+  }
+  if (dmax.withinRange === false) {
+    out.push(`${INF_DMAX} — d = ${inp.d} ft exceeds dmax = ${_scF(dmax.value)} ft; the official C48 reads “Out of Range” ` +
+      '(the practice would not drain within 72 hours).');
+  }
+  if (basin && isNum(inp.d) && inp.d > INF_BASIN_MAX_POND_FT) {
+    out.push(`${INF_BASIN_POND} — a basin should pond at most 24 in (Guidebook §3.8.4); d = ${inp.d} ft.`);
+  }
+  if (cda && cda.postIn >= INF_CDA_MAX_AC * SQFT_PER_ACRE) {
+    out.push(`${INF_CDA} — CDA ${bmp.cdaId} is ${fmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac; Guidebook §3.8.1 ` +
+      `limits an infiltration practice's CDA to under ${INF_CDA_MAX_AC} ac.`);
+  }
+  if (isNum(inp.sa)) out.push(...cdaFootprintWarnings(bmp, cdas, inp.sa, 'Infil SA'));
+  if (inp.ksatDefault && isNum(inp.ksat) && inp.ksat > 0) {
+    out.push(`${INF_KSAT_DEFAULT}: Ksat ${inp.ksat} ft/d is the HSG ${hsg} default — infiltration needs a ` +
+      'field-measured Ksat (Guidebook §3.8.1, Appendix P); enter it in BMP col CT.');
+  }
+  return out;
+}
+
+// Infiltration — official '3.8 Infiltration' C47 dmax and C49 Sv (Guidebook
+// Eqs. 3.11 / 3.12 trench, 3.15 / 3.16 basin); C50 Rv = Sv. General
+// Retention '2. BMP Data' F "Infiltration", S = Sv, T = MIN(S, R).
+function _renderInfiltration(project, bmp, cda, params, link = null, cdas = []) {
+  const design = bmpDesignFor(bmp, params);
+  const inp = infiltrationInputs(bmp, cdas, params);
+  const basin = bmp.subType === INF_BASIN_SUBTYPE;
+  const dmax = infiltrationDmax({ subType: bmp.subType, ksat: inp.ksat, etaR: inp.etaR, d: inp.d });
+  const sv = infiltrationSv({ subType: bmp.subType, ...inp });
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const rvTrace = rvFromSv(sv.value, mult);
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const n = (v) => (isNum(v) ? v : 0);
+  const shown = (v, unit) => (isNum(v) ? `${fmtN(v, 2)}${unit}` : '— (not entered)');
+  const hsg = _scRestrictiveHsg(cda);
+  const ksatShown = isInvalidNumber(inp.ksat) ? `“${inp.ksat.text}” — not a number`
+    : inp.ksatDefault ? (n(inp.ksat) > 0 ? `${inp.ksat} ft/d (default from most restrictive HSG ${hsg} in ${bmp.cdaId})`
+      : '0 ft/d (no HSG in the CDA: enter the field Ksat)')
+    : `${inp.ksat} ft/d (entered on the BMP row)`;
+  const etaShown = isInvalidNumber(inp.etaR) ? `“${inp.etaR.text}” — not a number`
+    : `${inp.etaR ?? '—'}${inp.etaRDefault ? ' (PARAMS default, ‘3.8’ C41 “Typically 0.40”)' : ''}` +
+      (basin ? ' — not used by a basin' : '');
+  const k = n(inp.ksat), eta = n(inp.etaR), d = n(inp.d), sa = n(inp.sa);
+  const bad = isInvalidNumber(inp.ksat) || (!basin && isInvalidNumber(inp.etaR));
+  const dmaxLine = basin
+    ? `dmax = Ksat × t_d = ${k} × ${INF_TD_DAYS} = ${_scF(dmax.value)} ft   [Eq. 3.15; official C47]`
+    : `dmax = Ksat × t_d / η_r = ${k} × ${INF_TD_DAYS} / ${eta} = ${_scF(dmax.value)} ft   [Eq. 3.11; official C47]`;
+  const svLine = basin
+    ? `Sv = SA × (d + Ksat × t_f) = ${fmtN(sa)} × (${d} + ${k} × ${INF_TF_DAYS}) = ${_scF(sv.value)} cf   [Eq. 3.16; official C49; General Retention S]`
+    : `Sv = SA × (η_r × d + Ksat × t_f) = ${fmtN(sa)} × (${eta} × ${d} + ${k} × ${INF_TF_DAYS}) = ${_scF(sv.value)} cf   [Eq. 3.12; official C49; General Retention S]`;
+  const range = dmax.withinRange == null ? 'not checked'
+    : dmax.withinRange ? `d = ${d} ft ≤ dmax ${_scF(dmax.value)} ft — Within range ✓`
+    : `d = ${d} ft > dmax ${_scF(dmax.value)} ft — Out of Range ✗`;
+  const warns = _infWarnings(bmp, inp, dmax, cda, cdas, hsg).map(w => renderWarn(w)).join('');
+  return renderSheetShell({
+    title: `${bmp.name} — Infiltration`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Design type', `${bmp.subType} (official C46 = “${bmp.subType}”)`],
+        ['Infiltration area SA', shown(inp.sa, ' SF')],
+        ['Depth d', shown(inp.d, ' ft')],
+        ['Ksat', ksatShown],
+        ['Stone porosity η_r', etaShown],
+        ['t_f (fill time) / t_d (max drawdown)', `${INF_TF_DAYS} d / ${INF_TD_DAYS} d (official C44 / C45)`],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('MAXIMUM DEPTH (72-hour drawdown)',
+        (bad ? _scLine('dmax not computed: an input is not a number (#VALUE!)') : _scLine(dmaxLine)) +
+        _scLine(range, true)) +
+      renderBlock('OFFICIAL STORAGE VOLUME',
+        _scLine(svLine, true) + renderNote(INF_AUTH_NOTE) + warns +
+        paramsMultiplierWarning(design.retMultiplier, 1, sv.value)) +
+      _scRvBlock('Retention Volume (Rv) applied', rvTrace, bmp, cda, params, link),
+    footer: INF_FOOTER,
+  });
+}
+
 function _renderTrees(project, bmp, params) {
   const trace = treeRetentionCredit(bmp.trees, params.treeCredits);
   const counts = renderKvTable([
@@ -3901,6 +4125,7 @@ const BMP_PAGE_RENDERERS = {
   'Rainwater Harvesting': { sub: 'rwh',        render: _renderRwh },
   'Impervious Surface Disconnection': { sub: 'disc', render: _renderDisc },
   'Green Roof':         { sub: 'greenRoof',    render: _renderGreenRoof },
+  'Infiltration':       { sub: 'infiltration', render: _renderInfiltration },
 };
 
 // `allBmps`: the full BMP list, so treatment-train volume routed between
