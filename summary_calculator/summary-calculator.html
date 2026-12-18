@@ -569,6 +569,7 @@ function bioInfiltrationCheck({ subType, saTop, saBot, ksat, sv, dSump }) {
 // and Infiltration Trench / Basin, the PARAMS_Ksat value of the most
 // restrictive HSG (D > C > B > A) with area in the BMP's CDA on
 // CDA_Proposed; no HSG or any other sub-type → 0.
+// Kept equal to the template's KSAT_SUBTYPES (tests/ksat-subtypes-sync.test.mjs).
 const KSAT_SUBTYPES = {
   'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
@@ -713,6 +714,7 @@ function greenRoofSv(g, subType) {
 const INF_TF_DAYS = 0.083;
 const INF_TD_DAYS = 3;
 const INF_MIN_KSAT = 0.1;
+const INF_TRENCH_SUBTYPE = 'Trench';
 const INF_BASIN_SUBTYPE = 'Basin';
 const INF_BASIN_MAX_POND_FT = 2;   // Guidebook §3.8.4: ponding ≤ 24 in
 const INF_CDA_MAX_AC = 2;          // Guidebook §3.8.1: CDA < 2 ac
@@ -2280,6 +2282,7 @@ function _ksatFor(bmp, sub, cdaRows, params) {
   });
 }
 
+// Mirrored by populator/src/mappings/bmp-sv.mjs infiltrationInputs.
 // Infiltration inputs the template's CV / CW use (cols CR..CU): SA / d as
 // entered (null when blank), Ksat entered (CT), else the HSG default, and ηr
 // entered (CU), else the PARAMS_BMP2 n_reservoir of the row's sub-type.
@@ -3301,6 +3304,7 @@ const INF_DMAX = '✗ Infil d > dmax (72-hour)';
 const INF_BASIN_POND = '⚠ Basin ponding > 2 ft (§3.8.4)';
 const INF_CDA = '⚠ CDA ≥ 2 ac (§3.8.1)';
 const INF_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'Infil SA');
+const INF_ETA_PCT = '⚠ Infil ηr > 1 (enter as a decimal)';
 // Informational (deck and populator only; not a template Sizing Check).
 const INF_KSAT_DEFAULT = 'ⓘ Ksat is the HSG default, not field-verified';
 const INF_AUTH_NOTE = 'Rv = Sv (Guidebook §3.8.8; official C50 = C49). The DOEE spreadsheet is the ' +
@@ -3978,7 +3982,8 @@ function _infWarnings(bmp, inp, dmax, cda, cdas, hsg) {
   if (isInvalidNumber(inp.ksat)) {
     out.push(`${INF_KSAT_TEXT} — BMP col CT holds “${inp.ksat.text}”; the official C47 / C49 are #VALUE!, so the practice gets no Sv.`);
   }
-  if (bmp.subType === 'Trench' && !(isNum(inp.etaR) && inp.etaR > 0)) {
+  const trench = bmp.subType === INF_TRENCH_SUBTYPE;
+  if (trench && !(isNum(inp.etaR) && inp.etaR > 0)) {
     out.push(`${INF_ETA} — BMP col CU (stone porosity, typically 0.40, ‘3.8’ C41) must be a positive number; ` +
       'the official C47 divides by it.');
   }
@@ -3992,6 +3997,9 @@ function _infWarnings(bmp, inp, dmax, cda, cdas, hsg) {
   }
   if (basin && isNum(inp.d) && inp.d > INF_BASIN_MAX_POND_FT) {
     out.push(`${INF_BASIN_POND} — a basin should pond at most 24 in (Guidebook §3.8.4); d = ${inp.d} ft.`);
+  }
+  if (trench && isNum(inp.etaR) && inp.etaR > 1) {
+    out.push(`${INF_ETA_PCT} — η_r = ${inp.etaR} looks like a percentage; enter the porosity as a decimal (0.40, ‘3.8’ C41).`);
   }
   if (cda && cda.postIn >= INF_CDA_MAX_AC * SQFT_PER_ACRE) {
     out.push(`${INF_CDA} — CDA ${bmp.cdaId} is ${fmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac; Guidebook §3.8.1 ` +
