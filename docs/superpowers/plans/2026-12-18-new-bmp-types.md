@@ -607,47 +607,29 @@ rows and cross-check entry for one type, all TDD. Each task's merge gate is:
 pytest, `validate_formula_shapes.py`, `validate_doee_calc_parity.py`, all node
 suites, Playwright, and a real-Excel cross-check with 0 mismatches.
 
-## Open questions (do not guess — need a decision)
+## Decisions (user approved 2026-12-17, "go with your picks")
 
-1. **Grass Channel "treated" volume.** DOEE General Retention gives a grass
-   channel V = MIN(R, S) − T (Excel: S 1000 → V 900) and adds it to W and the
-   SDA "treated" total AT. Guidebook §3.9.8 says grass channels are not an
-   accepted TSS practice. The populator must write exactly what DOEE expects,
-   so the template mirror will match DOEE (V 900). Should the deck add a note
-   that this V is not TSS treatment?
-2. **Disconnection S.** DOEE T ignores S (it uses G). S still feeds V (0
-   either way) and '3. Detention' E via SDA AR, the detention storage credit.
-   Proposal: S = template AO = Rv, since §3.4.8 says to subtract the retention
-   value for peak flow. The alternative is to leave S blank and set AO = 0.
-   Which one?
-3. **Grass Channel Sv source.** DOEE says "SWRv or other design storm volume"
-   (a user value). Keep CX as a plain input (proposed), or default it to the
-   CDA's SWRv at the PROJECT retention depth? DOEE '3. Detention' also counts
-   the whole S as detention storage, which the template mirrors via AO.
-   Confirm that this is acceptable.
-4. **Green Roof 1:1 CDA rule** (§3.2.1, "retention value calculations cannot
-   utilize a CDA with more than a 1:1 ratio"). Neither DOEE calculator enforces
-   it. Proposal: AV warning only, with no cap on R. Should the template cap R
-   instead?
-5. **RWH calculator.** Should the populator fan out one RWH calculator per RWH
-   BMP with Input!L7/L9 = CDA impervious / compacted? And L15/L17 (upstream
-   retention / overflow)? L17 roughly matches the template's upstream volume
-   CE, but not exactly (CE = Σ U at 1.7″). Or keep the blank as is (proposed
-   default)?
-6. **Infiltration Ksat default.** DOEE requires field-verified Ksat (§3.8.1,
-   App. P). Follow the PP/Bio precedent (HSG default plus a warning), or
-   require an input and give no default?
-7. **Guidebook-only checks** that the sheets do not have: basin ponding ≤ 24 in
-   (§3.8.4); infiltration CDA < 2 ac; disconnection SAp ≥ 150 SF and rooftop
-   CDA ≤ 1,000 SF; grass channel CDA ≤ 2.5 ac. Which should be ✗ (fail), which
-   ⚠ (warn), and which omitted?
-8. **Grass channel hydraulics** (flow depth ≤ 4 in, 9-min residence) need
-   channel geometry the template does not hold. Out of scope?
-9. **Disconnection D-1 soil.** The user picks A/B or C/D. Warn when it
-   disagrees with the CDA's dominant HSG?
-10. **EISA.** The new types flow into the EISA BMP credit through AS (no
-    underdrain): green-roof ET, RWH harvest, infiltration, disconnection, and
-    the grass channel's 10/30 %. Confirm that all five count as EISA retention.
-11. **DOEE General Retention O7 VLOOKUP range** (D5:E21): in an MS4 project,
-    SDAs 14–17 get #N/A. Task 0 only warns. Should the populator also refuse
-    to emit, or emit with the warning (proposed)?
+These override any conflicting wording in the tasks above.
+
+1. **Grass Channel treated volume:** the template mirrors DOEE (V = MIN(R, S) − T).
+   The deck page adds a note that §3.9.8 does not accept grass channels as a
+   TSS practice.
+2. **Disconnection S:** S = template AO = Rv (Sv := Rv).
+3. **Grass Channel Sv:** CX is a plain input with no default. Counting the whole
+   S as detention storage, as DOEE '3. Detention' does, is accepted.
+4. **Green Roof 1:1 rule:** AV warning (⚠) only. R is not capped.
+5. **RWH calculator:** the populator emits one RWH calculator per RWH BMP and
+   fills only the drainage-area inputs: Input!L7 = CDA impervious and L9 = CDA
+   compacted (pervious turf). L4 stays at its default, and L15/L17 are left
+   blank. Name each file after the BMP. With no RWH BMP, keep today's behaviour.
+6. **Infiltration Ksat:** default from the dominant HSG (PARAMS_Ksat), with the
+   same default-Ksat warning as PP and Bioretention.
+7. **Guidebook-only limits are ⚠ warnings, never ✗:** basin ponding > 2 ft,
+   infiltration CDA ≥ 2 ac, disconnection SAp < 150 SF, rooftop CDA > 1,000 SF,
+   grass channel CDA > 2.5 ac. The sheet-derived checks stay ✗: GR media < 3 in,
+   Ksat < 0.1 ft/d, d > dmax.
+8. **Grass channel hydraulics:** out of scope.
+9. **Disconnection soil:** ⚠ when the D-1 (A/B) or (C/D) choice disagrees with
+   the CDA's dominant HSG.
+10. **EISA:** all five types count as EISA retention through AS.
+11. **DOEE's 13-SDA MS4 VLOOKUP:** warn only; the file is still produced.
