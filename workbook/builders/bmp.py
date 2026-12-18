@@ -586,6 +586,11 @@ def _sa_cda_pct_formula(r: int) -> str:
 
 
 SHARED_CDA_MSG = "⚠ CDA shared with another BMP"
+# Footprint warnings: the CDA's "BMP" land cover vs the BMP's plan area
+# (bioretention / dry swale: SA top; footprint_rules for the newer types).
+NO_BMP_COVER_MSG = "⚠ No BMP land cover in CDA"
+FOOTPRINT_MSG_FMT = "⚠ CDA BMP area ≠ {sa}"
+BIO_SWALE_FOOTPRINT_MSG = FOOTPRINT_MSG_FMT.format(sa="SA top")
 NO_CDA_MSG = "⚠ No CDA: no retention credit"
 CDA_NOT_LISTED_MSG = "⚠ CDA not listed on Area_Summary: no retention credit"
 TREE_TYPES = ("Planted Trees", "Preserve Trees")
@@ -670,31 +675,50 @@ NO_SIZING_PARAMS_RULES += [
      DISC_ROOF_MSG, "warn"),
 ]
 
+def footprint_rules(bmp_type: str, sa_col: str, label: str) -> list:
+    """The bioretention / dry swale footprint warnings as Type Check rules:
+    the CDA's "BMP" land cover (CDA_Proposed, this row's SDA + CDA) is 0,
+    or differs from the BMP's plan area <sa_col> by more than 1 SF. The
+    message names the area as <label> (FOOTPRINT_MSG_FMT)."""
+    return [
+        (bmp_type, lambda r: f"{_cda_bmp_area(r)}=0", NO_BMP_COVER_MSG, "warn"),
+        (bmp_type, lambda r: f"AND(ISNUMBER({sa_col}{r}),ABS({_cda_bmp_area(r)}-{sa_col}{r})>1)",
+         FOOTPRINT_MSG_FMT.format(sa=label), "warn"),
+    ]
+
+
 # Green Roof (SWMP-BMP Calc '3.2 Green Roof'; Guidebook §3.2). Missing SA
 # or media depth leaves the row with no Sv, and '3.2' E30 / Eq. 3.1 require
-# d ≥ 3 in: those are ✗. §3.2.1 lets a roof take impervious CDA runoff at
-# most 1:1 with its own area (a Guidebook limit, warning only; the Max BMP
-# Credit is not capped by it). The roof is the CDA's "BMP" land cover, so
-# the footprint warnings of bioretention / dry swale (BMP cover vs SA top)
-# apply with the roof area CI.
+# d ≥ 3 in: those are ✗. Text in ŋ1 makes CN #VALUE! (no Sv) and text in
+# ŋ2 reads 0 (N()): both ✗, as DOEE's sheet would not compute the value
+# meant. §3.2.1 lets a roof take impervious CDA runoff at most 1:1 with its
+# own area (a Guidebook limit, warning only; the Max BMP Credit is not
+# capped by it). The roof is the CDA's "BMP" land cover, so the footprint
+# warnings of bioretention / dry swale apply with the roof area CI. A ŋ1 of
+# 0 (or a cleared cell, which reads 0) gives the media no storage: a
+# warning naming DOEE's 0.10 baseline.
 GR_SA_MISSING_MSG = "✗ GR SA missing"
 GR_D_MISSING_MSG = "✗ GR media d missing"
 GR_D_MIN_MSG = "✗ GR media d < 3 in (Eq. 3.1)"
+GR_ETA1_TEXT_MSG = "✗ GR ŋ1 not a number"
+GR_ETA2_TEXT_MSG = "✗ GR ŋ2 not a number"
 GR_CDA_RATIO_MSG = "⚠ CDA impervious > GR SA (1:1, §3.2.1)"
-GR_NO_BMP_COVER_MSG = "⚠ No BMP land cover in CDA"
-GR_FOOTPRINT_MSG = "⚠ CDA BMP area ≠ GR SA"
+GR_FOOTPRINT_MSG = FOOTPRINT_MSG_FMT.format(sa="GR SA")
+GR_ETA1_ZERO_MSG = "⚠ GR ŋ1 = 0: DOEE baseline is 0.10"
 
 NO_SIZING_PARAMS_TYPES += (GR_TYPE,)
 NO_SIZING_PARAMS_RULES += [
     (GR_TYPE, lambda r: f"NOT(ISNUMBER(CI{r}))", GR_SA_MISSING_MSG, "fail"),
     (GR_TYPE, lambda r: f"NOT(ISNUMBER(CJ{r}))", GR_D_MISSING_MSG, "fail"),
     (GR_TYPE, lambda r: f"AND(ISNUMBER(CJ{r}),CJ{r}<{GR_MIN_MEDIA_IN})", GR_D_MIN_MSG, "fail"),
+    (GR_TYPE, lambda r: f'AND(CK{r}<>"",NOT(ISNUMBER(CK{r})))', GR_ETA1_TEXT_MSG, "fail"),
+    (GR_TYPE, lambda r: f'AND(CM{r}<>"",NOT(ISNUMBER(CM{r})))', GR_ETA2_TEXT_MSG, "fail"),
     (GR_TYPE, lambda r: (f"AND(ISNUMBER(CI{r}),"
                          + _cda_proposed_sum(f"C{r}", "C", '"Impervious*"') + f">CI{r})"),
      GR_CDA_RATIO_MSG, "warn"),
-    (GR_TYPE, lambda r: f"{_cda_bmp_area(r)}=0", GR_NO_BMP_COVER_MSG, "warn"),
-    (GR_TYPE, lambda r: f"AND(ISNUMBER(CI{r}),ABS({_cda_bmp_area(r)}-CI{r})>1)",
-     GR_FOOTPRINT_MSG, "warn"),
+    *footprint_rules(GR_TYPE, "CI", "GR SA"),
+    (GR_TYPE, lambda r: f"AND(OR(ISNUMBER(CK{r}),ISBLANK(CK{r})),N(CK{r})<=0)",
+     GR_ETA1_ZERO_MSG, "warn"),
 ]
 
 _check_rules(NO_SIZING_PARAMS_RULES)
@@ -816,8 +840,8 @@ def _sizing_check_formula(r: int) -> str:
 
     def footprint(rest: str) -> str:
         return (f'IF({shared},"{SHARED_CDA_MSG}",'
-                f'IF({bmp_area}=0,"{GR_NO_BMP_COVER_MSG}",'
-                f'IF(ABS({bmp_area}-N{r})>1,"⚠ CDA BMP area ≠ SA top",{rest})))')
+                f'IF({bmp_area}=0,"{NO_BMP_COVER_MSG}",'
+                f'IF(ABS({bmp_area}-N{r})>1,"{BIO_SWALE_FOOTPRINT_MSG}",{rest})))')
 
     # Bio checks: SA:CDA, pond, media, gravel, official 72-hour rules
     # (Ksat AB, Sv AC vs SA_bot*Ksat*3, d_sump Y vs Ksat*3/0.4), freeboard

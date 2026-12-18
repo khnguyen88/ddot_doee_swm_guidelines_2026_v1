@@ -121,7 +121,7 @@ def test_av_shared_branch_is_fixed_size(wb, r):
     assert f.endswith(want + "))))),\"—\")")
     # The footprint message of the bioretention / dry swale branches is
     # reused by Green Roof; it appears in AV once per branch, never more.
-    footprint = bmp.GR_NO_BMP_COVER_MSG
+    footprint = bmp.NO_BMP_COVER_MSG
     assert f.count(f'"{footprint}"') == 2
     for _t, _c, m, _s in bmp.NO_SIZING_PARAMS_RULES:
         if m != footprint:

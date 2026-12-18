@@ -182,7 +182,11 @@ def test_green_roof_messages():
     assert bmp.GR_D_MISSING_MSG == "✗ GR media d missing"
     assert bmp.GR_D_MIN_MSG == "✗ GR media d < 3 in (Eq. 3.1)"
     assert bmp.GR_CDA_RATIO_MSG == "⚠ CDA impervious > GR SA (1:1, §3.2.1)"
-    assert bmp.GR_NO_BMP_COVER_MSG == "⚠ No BMP land cover in CDA"
+    assert bmp.GR_ETA1_TEXT_MSG == "✗ GR ŋ1 not a number"
+    assert bmp.GR_ETA2_TEXT_MSG == "✗ GR ŋ2 not a number"
+    assert bmp.GR_ETA1_ZERO_MSG == "⚠ GR ŋ1 = 0: DOEE baseline is 0.10"
+    assert bmp.NO_BMP_COVER_MSG == "⚠ No BMP land cover in CDA"
+    assert bmp.FOOTPRINT_MSG_FMT == "⚠ CDA BMP area ≠ {sa}"
     assert bmp.GR_FOOTPRINT_MSG == "⚠ CDA BMP area ≠ GR SA"
 
 
@@ -192,9 +196,12 @@ def test_green_roof_shares_the_branch_of_types_without_params_sizing_rules():
     assert rules == [(bmp.GR_SA_MISSING_MSG, "fail"),
                      (bmp.GR_D_MISSING_MSG, "fail"),
                      (bmp.GR_D_MIN_MSG, "fail"),
+                     (bmp.GR_ETA1_TEXT_MSG, "fail"),
+                     (bmp.GR_ETA2_TEXT_MSG, "fail"),
                      (bmp.GR_CDA_RATIO_MSG, "warn"),
-                     (bmp.GR_NO_BMP_COVER_MSG, "warn"),
-                     (bmp.GR_FOOTPRINT_MSG, "warn")]
+                     (bmp.NO_BMP_COVER_MSG, "warn"),
+                     (bmp.GR_FOOTPRINT_MSG, "warn"),
+                     (bmp.GR_ETA1_ZERO_MSG, "warn")]
 
 
 def _cda_sum(r, col, crit):
@@ -214,7 +221,12 @@ def test_green_roof_rule_conditions():
     assert cond[bmp.GR_D_MIN_MSG] == "AND(ISNUMBER(CJ6),CJ6<3)"
     assert cond[bmp.GR_CDA_RATIO_MSG] == (
         "AND(ISNUMBER(CI6)," + _cda_sum(6, "C", '"Impervious*"') + ">CI6)")
-    assert cond[bmp.GR_NO_BMP_COVER_MSG] == _bmp_area(6) + "=0"
+    # Text in ŋ1 / ŋ2 (a blank cell is <>"" FALSE: it reads 0, not text).
+    assert cond[bmp.GR_ETA1_TEXT_MSG] == 'AND(CK6<>"",NOT(ISNUMBER(CK6)))'
+    assert cond[bmp.GR_ETA2_TEXT_MSG] == 'AND(CM6<>"",NOT(ISNUMBER(CM6)))'
+    # ŋ1 a number ≤ 0, or cleared (blank reads 0 in CN).
+    assert cond[bmp.GR_ETA1_ZERO_MSG] == "AND(OR(ISNUMBER(CK6),ISBLANK(CK6)),N(CK6)<=0)"
+    assert cond[bmp.NO_BMP_COVER_MSG] == _bmp_area(6) + "=0"
     assert cond[bmp.GR_FOOTPRINT_MSG] == (
         "AND(ISNUMBER(CI6),ABS(" + _bmp_area(6) + "-CI6)>1)")
 
@@ -222,7 +234,8 @@ def test_green_roof_rule_conditions():
 def test_green_roof_footprint_messages_match_the_bio_swale_ones(wb):
     """The footprint check reuses the bioretention / dry swale convention."""
     av = _f(wb, 48)
-    assert f'"{bmp.GR_NO_BMP_COVER_MSG}"' in av
+    assert f'"{bmp.NO_BMP_COVER_MSG}"' in av
+    assert f'"{bmp.FOOTPRINT_MSG_FMT.format(sa="SA top")}"' in av
     assert "ABS(" + _bmp_area(6) + "-N6)>1" in av
 
 
@@ -233,9 +246,10 @@ def test_green_roof_type_checks(wb):
             f'"{bmp.GR_SA_MISSING_MSG}",') in cy
     assert cy.index(bmp.GR_SA_MISSING_MSG) < cy.index(bmp.GR_D_MISSING_MSG) < cy.index(bmp.GR_D_MIN_MSG)
     i_ratio = cz.index(bmp.GR_CDA_RATIO_MSG)
-    i_cover = cz.index(bmp.GR_NO_BMP_COVER_MSG)
+    i_cover = cz.index(bmp.NO_BMP_COVER_MSG)
     i_foot = cz.index(bmp.GR_FOOTPRINT_MSG)
-    assert i_ratio < i_cover < i_foot
+    assert i_ratio < i_cover < i_foot < cz.index(bmp.GR_ETA1_ZERO_MSG)
+    assert cy.index(bmp.GR_D_MIN_MSG) < cy.index(bmp.GR_ETA1_TEXT_MSG) < cy.index(bmp.GR_ETA2_TEXT_MSG)
     assert cy.count(f'D6="{GR}"') == 1 and cz.count(f'D6="{GR}"') == 1
 
 
@@ -259,3 +273,17 @@ def test_mep_max_other_sv_adds_green_roof_sv(wb):
     assert (GR, "AO") in mep.OTHER_SV_TYPES
     f = wb["CORRECT_MEP_SUMMARY"].cell(row=12, column=35).value
     assert f"'BMP'!$D$6:$D$55,\"{GR}\")" in f
+
+
+# ── Shared footprint rules (bioretention / dry swale convention) ─────────
+
+def test_footprint_rules_helper():
+    rules = bmp.footprint_rules("X", "CI", "GR SA")
+    assert [(t, m, sev) for t, _c, m, sev in rules] == [
+        ("X", bmp.NO_BMP_COVER_MSG, "warn"), ("X", "⚠ CDA BMP area ≠ GR SA", "warn")]
+    assert rules[0][1](6) == _bmp_area(6) + "=0"
+    assert rules[1][1](6) == "AND(ISNUMBER(CI6),ABS(" + _bmp_area(6) + "-CI6)>1)"
+    gr = [x for x in bmp.NO_SIZING_PARAMS_RULES if x[0] == GR and x[2] in
+          (bmp.NO_BMP_COVER_MSG, bmp.GR_FOOTPRINT_MSG)]
+    assert [(m, c(9)) for _t, c, m, _s in gr] == [
+        (m, c(9)) for _t, c, m, _s in bmp.footprint_rules(GR, "CI", "GR SA")]

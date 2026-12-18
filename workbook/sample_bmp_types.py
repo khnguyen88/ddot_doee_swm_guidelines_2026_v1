@@ -61,10 +61,12 @@ Green Roof (Guidebook §3.2; SWMP-BMP Calc '3.2 Green Roof' C35, Eq. 3.1):
 Sv = SA * (d * ŋ1 + DL * ŋ2) / 12, halved for an irrigated roof; Rv = Sv.
 One roof per sub-type, each on its own CDA: the roof is the CDA's "BMP"
 land cover (equal to SA, the footprint check) and an adjacent roof drains
-onto it, at most 1:1 with the green roof (§3.2.1). The extensive roof keeps
-DOEE's baseline MWR defaults (ŋ1 0.10, ŋ2 0.0, so the populator flags
-them); the intensive roof has a 1 in drainage layer with ŋ2 0.15; the
-irrigated roof has deep media with a tested ŋ1 of 0.2.
+onto it, at most 1:1 with the green roof (§3.2.1). The extensive and
+intensive roofs keep DOEE's baseline media MWR ŋ1 0.10 (the deck and the
+populator flag it); the intensive roof has a 1 in drainage layer with an
+entered ŋ2 of 0.15; the extensive and irrigated roofs have no drainage
+layer, so their default ŋ2 0.0 does not matter and is not flagged; the
+irrigated roof has deep media with a tested ŋ1 of 0.2 (no flag).
 
     CDA-GR-1  Extensive            2,000 SF roof + 1,000 SF roof draining on
               SA 2,000, d 4 in, ŋ1 0.10      Sv = 2,000*0.4/12          =  66.67 CF
