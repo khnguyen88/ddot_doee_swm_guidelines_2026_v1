@@ -44,14 +44,15 @@ def test_rv_reservoir_formula_uses_y_z_o(wb):
 def test_rv_applied_caps_structural_rv_only_trees_uncapped(wb):
     """Official '2. BMP Data' col T: tree groups earn count × credit with no
     MIN(…, R); only structural Rv is capped. So AS = MIN(AQ − AN, R) + AN
-    with R = CF (AR + upstream volume), and a BMP with no CDA and nothing
-    routed in (CF = "") is not capped."""
+    with R = CF (AR + upstream volume). A BMP with no CDA and nothing
+    routed in (CF = "") has DOEE's R = P + Q = 0, so its structural Rv is
+    capped at 0 and only the tree credit remains."""
     f = wb["BMP"].cell(row=6, column=45).value.replace(" ", "")
-    assert f == '=IFERROR(IF(CF6="",AQ6,MIN(AQ6-N(AN6),CF6)+N(AN6)),0)'
+    assert f == '=IFERROR(IF(CF6="",N(AN6),MIN(AQ6-N(AN6),CF6)+N(AN6)),0)'
 
 
 def test_max_credit_blank_when_no_cda(wb):
-    """AR is "" (no cap) when the BMP has no CDA or the CDA is not listed;
+    """AR is "" (no own-CDA credit) when the BMP has no CDA or the CDA is not listed;
     a listed CDA whose cover yields 0 CF caps the structural Rv at 0, as
     the official MIN(…, R) does."""
     f = wb["BMP"].cell(row=6, column=44).value.replace(" ", "")

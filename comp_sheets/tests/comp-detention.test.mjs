@@ -42,3 +42,15 @@ test('detention: no CDA → one text line, no inputs', () => {
   assert.equal(det(m).lines.length, 1);
   assert.match(det(m).lines[0].note, /No CDA/);
 });
+
+test('detention: Tidal MS4 waives the 2-yr check only (official 3. Detention AD7)', () => {
+  const p = structuredClone(two);
+  p.project.ms4 = 'Tidal MS4';
+  const m = model(p, 'BMP-01-BIO-A');
+  assert.equal(val(m, 'ms4'), 'Tidal MS4');
+  assert.equal(val(m, 'det2'), 'No');           // AdjCN 88.9 > 70, but waived
+  assert.equal(val(m, 'det15'), 'No');
+  const line = det(m).lines.find(l => l.key === 'det2');
+  assert.match(line.equation, /Tidal MS4/);
+  assert.equal(val(model(two, 'BMP-01-BIO-A'), 'ms4'), 'Non-tidal MS4');
+});

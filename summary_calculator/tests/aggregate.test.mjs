@@ -6,6 +6,10 @@ import { dirname, join } from 'node:path';
 import { rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, swrvComplianceRows, areaSummaryRollup, peakDischargeRollup } from '../src/aggregate.mjs';
 import { parseWorkbook } from '../src/parse.mjs';
 
+// A CDA large enough that the Max BMP Credit never binds: these tests check
+// Sv / Rv math. (A BMP with no CDA earns no structural credit, DOEE R = 0.)
+const BIG = (cdaId) => [{ cdaId, landUse: 'Impervious Vehicular', postIn: 1e6 }];
+
 const approx = (a, b, tol = 1e-3) =>
   assert.ok(Math.abs(a - b) < tol, `${a} !≈ ${b} (tol ${tol})`);
 
@@ -50,15 +54,15 @@ test('rvProvidedPerSda: sums multiple BMPs within one SDA', () => {
   assert.equal(result['SDA-1'], 80);
 });
 
-test('rvProvidedPerSda: BMP without a CDA entry is NOT capped', () => {
+test('rvProvidedPerSda: BMP without a CDA entry earns no structural credit (DOEE R = 0)', () => {
   const bmps = [
     // saPondTop=null → vertical fallback; saTop unused in vertical path
     { name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-X', type: 'Bioretention', subType: 'Enhanced',
       bio: { saBot: 100, saTop: 100, saPondTop: null, dMedia: 2, dGravel: 0.5, dPond: 0.5 } },
   ];
-  const result = rvProvidedPerSda(bmps, [], params);
-  // Sv = 100 * (2*0.4 + 0.5*0.4 + 0.5) = 100*1.5 = 150
-  assert.equal(result['SDA-1'], 150);
+  // Sv = 100 * (2*0.4 + 0.5*0.4 + 0.5) = 100*1.5 = 150, but R = P + Q = 0
+  assert.equal(rvProvidedPerSda(bmps, [], params)['SDA-1'], undefined);
+  assert.equal(rvProvidedPerSda(bmps, BIG('CDA-X'), params)['SDA-1'], 150);
 });
 
 test('rvProvidedPerSda: empty BMP list returns empty object', () => {
@@ -67,7 +71,7 @@ test('rvProvidedPerSda: empty BMP list returns empty object', () => {
 
 // ─── rvProvidedPerBmp ────────────────────────────────────────────────────────
 
-test('rvProvidedPerBmp: correct shape, uncapped Bio, capped PP, zero for unsupported', () => {
+test('rvProvidedPerBmp: correct shape, CDA-less Bio 0, capped PP, zero for unsupported', () => {
   const bmps = [
     // Bio with no matching CDA → Sv = 100*(2*0.4 + 0.5*0.4 + 0.5) = 150, Rv = 150*1.0 = 150
     { name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-X', type: 'Bioretention', subType: 'Enhanced',
@@ -91,9 +95,10 @@ test('rvProvidedPerBmp: correct shape, uncapped Bio, capped PP, zero for unsuppo
     }
   }
 
-  // Bio row — uncapped, Rv = 150
+  // Bio row — no CDA: Sv 150 but R = 0, so no structural credit
   assert.equal(result[0].name, 'B-1');
-  assert.equal(result[0].rvCf, 150);
+  assert.equal(result[0].svCf, 150);
+  assert.equal(result[0].rvCf, 0);
 
   // PP row — capped at 100*0.95*1.7/12
   const expectedCap = 100 * 0.95 * 1.7 / 12;
@@ -132,14 +137,14 @@ test('rvProvidedPerSda: Bio pond uses SAavg·d_pond (DOEE Eq 3.5)', () => {
     { name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
       bio: { saBot: 210, saTop: 294, dMedia: 2.0, dGravel: 0.5, dPond: 0.5 } },
   ];
-  const result = rvProvidedPerSda(bmps, [], params);
+  const result = rvProvidedPerSda(bmps, BIG('CDA-1'), params);
   // media_gravel = 210 × (2·0.4 + 0.5·0.4) = 210; pond = (210+294)/2 × 0.5 = 126
   assert.equal(result['SDA-1'], 336);
 });
 
 test('rvProvidedPerSda: Dry Swale defaults to DOEE ponding', () => {
   const bmps = [
-    { name: 'S-1', sdaId: 'SDA-1', cdaId: null, type: 'Dry Swale', subType: '—',
+    { name: 'S-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Dry Swale', subType: '—',
       swale: {
         saTop: 400, saBot: 400, dMedia: 2.0, dGravel: 0.5, dPond: 1.0,
         length: 100, bottomWidth: 4, invUs: 100.0, invDs: 98.0,
@@ -149,19 +154,22 @@ test('rvProvidedPerSda: Dry Swale defaults to DOEE ponding', () => {
   const p = { bmpDesign: { 'Dry Swale / —': { nMedia: 0.40, nGravel: 0.40, retMultiplier: 1.0 } },
               treeCredits: {} };
   // media_gravel = 400; DOEE pond = 400 × 1.0 = 400; Sv = 800
-  assert.equal(rvProvidedPerSda(bmps, [], p)['SDA-1'], 800);
+  assert.equal(rvProvidedPerSda(bmps, BIG('CDA-1'), p)['SDA-1'], 800);
   // Actual: wedge S=0.02, H/S=50 = X → full triangle 1/(0.04)=25 × 4 × 2 dams = 200
   bmps[0].swale.method = 'Actual';
-  assert.equal(rvProvidedPerSda(bmps, [], p)['SDA-1'], 600);
+  assert.equal(rvProvidedPerSda(bmps, BIG('CDA-1'), p)['SDA-1'], 600);
 });
 
 test('rvProvidedPerBmp: tree credit is added even on a structural row', () => {
   const bmps = [
-    { name: 'B-1', sdaId: 'SDA-1', cdaId: null, type: 'Bioretention', subType: 'Enhanced',
+    { name: 'B-1', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Bioretention', subType: 'Enhanced',
       bio: { saBot: 100, saTop: 100, dMedia: 2, dGravel: 0.5, dPond: 0.5 },
       trees: { plantedLarge: 1 } },
   ];
-  assert.equal(rvProvidedPerBmp(bmps, [], params)[0].rvCf, 160);
+  assert.equal(rvProvidedPerBmp(bmps, BIG('CDA-1'), params)[0].rvCf, 160);
+  // No CDA: the tree credit alone (structural R = 0)
+  bmps[0].cdaId = null;
+  assert.equal(rvProvidedPerBmp(bmps, [], params)[0].rvCf, 10);
 });
 
 test('rvProvidedPerBmp: CDA cap sums the Rv-weighted runoff of every land-cover row', () => {
@@ -656,12 +664,12 @@ test('eisaBmpCredits: underdrain rows credit Y·Z·SA_bot (AT), others Rv applie
     'Bioretention / Enhanced': { nMedia: 0.25, nGravel: 0.4, retMultiplier: 1 } },
     treeCredits: {}, rv: {}, ksatByHsg: {} };
   const bmps = [
-    { name: 'U', type: 'Bioretention', subType: 'Enhanced w/ Underdrain', cdaId: null,
+    { name: 'U', type: 'Bioretention', subType: 'Enhanced w/ Underdrain', cdaId: 'CU',
       bio: { saTop: 100, saBot: 80, dMedia: 2, dGravel: 1, underdrain: 'Y', dSump: 0.5, dPond: 0.5, ksat: 1 } },
-    { name: 'N', type: 'Bioretention', subType: 'Enhanced', cdaId: null,
+    { name: 'N', type: 'Bioretention', subType: 'Enhanced', cdaId: 'CN',
       bio: { saTop: 100, saBot: 100, dMedia: 2, dGravel: 1, underdrain: 'N', dSump: 1, dPond: 0.5, ksat: 1 } },
   ];
-  const [u, n] = eisaBmpCredits(bmps, [], params);
+  const [u, n] = eisaBmpCredits(bmps, [...BIG('CU'), ...BIG('CN')], params);
   assert.equal(u.rvReservoirCf, 0.5 * 0.4 * 80);
   assert.equal(u.creditCf, u.rvReservoirCf);
   assert.equal(n.creditCf, n.rvAppliedCf);
@@ -704,9 +712,9 @@ test('summary deck and education credit EISA 438 with eisaBmpStorage, not Rv app
 // ─── PP Standard (official '3.5 Permeable Pavement' C65 / C67) ─────────────
 test('PP Standard: Sv = Ap·(dp·0.4 + Ksat·0.083), Rv = 5·Ap/100, no PARAMS warning (template K / AQ / AS)', async () => {
   const d = await parseRootSample('SW_Required_Provided_DOEE_EISA438.xlsx');
-  const bmps = [{ name: 'PP-S', sdaId: 'SDA-1', cdaId: null, type: 'Permeable Pavement', subType: 'Standard',
+  const bmps = [{ name: 'PP-S', sdaId: 'SDA-1', cdaId: 'CDA-1', type: 'Permeable Pavement', subType: 'Standard',
     pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat: 0.5 } }];
-  const [o] = rvProvidedPerBmp(bmps, [], d.params);
+  const [o] = rvProvidedPerBmp(bmps, BIG('CDA-1'), d.params);
   approx(o.svCf, 441.5, 1e-9);
   approx(o.rvUncappedCf, 50, 1e-9);
   approx(o.rvCf, 50, 1e-9);

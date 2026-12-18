@@ -287,7 +287,17 @@ function putPart(zip, path, content) {
   zip.file(path, content, { createFolders: false, ...(prev ? { date: prev.date } : {}) });
 }
 
-export async function saveXlsx(xlsx) {
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const XLSM_MIME = 'application/vnd.ms-excel.sheet.macroEnabled.12';
+const XLSX_MAIN_CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
+const XLSM_MAIN_CT = 'application/vnd.ms-excel.sheet.macroEnabled.main+xml';
+
+// format 'xlsx' (default) → plain workbook package.
+// format 'xlsm' → the same macro-free package (no VBA project, no macro
+// bindings) whose workbook part is typed macroEnabled.main+xml, as Excel
+// requires for a file named .xlsm. Only the package type differs.
+export async function saveXlsx(xlsx, { format = 'xlsx' } = {}) {
+  if (format !== 'xlsx' && format !== 'xlsm') throw new Error(`saveXlsx: unknown format "${format}"`);
   // Write back any mutated sheet XMLs.
   for (const sheetName of xlsx.sheetDirty) {
     const xml = xlsx.sheetXml[sheetName];
@@ -301,12 +311,13 @@ export async function saveXlsx(xlsx) {
   }
 
   await stripMacros(xlsx.zip);
+  await setWorkbookContentType(xlsx.zip, format === 'xlsm' ? XLSM_MAIN_CT : XLSX_MAIN_CT);
 
   const out = await xlsx.zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
-    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    mimeType: format === 'xlsm' ? XLSM_MIME : XLSX_MIME,
   });
   return out;
 }
@@ -350,6 +361,27 @@ async function stripMacros(zip) {
                    .replace(/<x:FmlaMacro>[\s\S]*?<\/x:FmlaMacro>/gi, '');
     if (out !== xml) putPart(zip, n, out);
   }
+}
+
+// Type the workbook part (stripMacros has already made it the plain type).
+// The same xlsx object may be saved as both formats, so set it explicitly.
+// If an .xlsm is requested but the workbook part's Override can't be found
+// (e.g. an unusual user-supplied override blank), throw rather than write an
+// .xlsx-typed package under an .xlsm name, which Excel refuses to open.
+async function setWorkbookContentType(zip, contentType) {
+  const required = contentType === XLSM_MAIN_CT;
+  const fail = (why) => {
+    if (required) throw new Error(`Cannot save as .xlsm: ${why} for /xl/workbook.xml in [Content_Types].xml`);
+  };
+  const ctFile = zip.file('[Content_Types].xml');
+  if (!ctFile) return fail('no [Content_Types].xml part');
+  const ct = await ctFile.async('string');
+  // Opening tag only, so both <Override .../> and <Override ...></Override> match.
+  const tag = /<Override\b[^>]*\bPartName="\/xl\/workbook\.xml"[^>]*>/.exec(ct)?.[0];
+  if (!tag) return fail('no Override');
+  if (!/\bContentType="[^"]*"/.test(tag)) return fail('no ContentType on the Override');
+  const newTag = tag.replace(/\bContentType="[^"]*"/, `ContentType="${contentType}"`);
+  if (newTag !== tag) putPart(zip, '[Content_Types].xml', ct.replace(tag, () => newTag));
 }
 
 function buildSstXml(sst) {

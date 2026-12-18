@@ -334,3 +334,18 @@ def test_minnesota_planters_vertical_walled(minnesota):
            for r in _bmps(minnesota) if ws.cell(r, 4).value == "Bioretention"}
     assert got == {"BMP-02-A": (210, None), "BMP-06-A": (225, None),
                    "BMP-07-A": (220, None), "BMP-08-A": (1000, None)}
+
+
+# DOEE General Retention '1. Site Drainage Areas' D4 dropdown.
+DOEE_SEWER = ("Tidal MS4", "Non-tidal MS4", "CSS w/ GI", "CSS w/ tunnels")
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("minnesota", "Tidal MS4"),
+    ("trail", "CSS w/ GI"),
+    ("two_methods", "Non-tidal MS4"),
+])
+def test_sample_sewer_system_is_a_doee_value(name, expected, request):
+    ws = request.getfixturevalue(name)["PROJECT"]
+    assert ws["B5"].value in DOEE_SEWER
+    assert ws["B5"].value == expected

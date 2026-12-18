@@ -14,7 +14,7 @@ def _write_project_sheet(wb):
     for r, (k, v) in enumerate([
         ('Project Name', 'Test'),
         ('Project Number', 'T-001'),
-        ('MS4 / CSS', 'MS4'),
+        ('Sewer System (DOEE MS4 / CSS)', 'Non-tidal MS4'),
         ('In AWDZ?', 'No'),
         ('DOEE Plan Review No.', 1),
         ('Total LOD Area (SF)', 10000),

@@ -76,11 +76,14 @@ test('CDA-less BMP receiving upstream volume: R = upstream only', () => {
   approx(out[1].rvApplied, P(1200) - 100);
 });
 
-test('CDA-less BMP with nothing routed in: no cap (as before)', () => {
+test('CDA-less BMP with nothing routed in: DOEE R = 0 → no structural credit', () => {
   const out = trainOutputs([ws('B', null, 1000)], [], params);
   assert.equal(out[0].maxToBmp, null);
   assert.equal(out[0].remaining, null);
-  approx(out[0].rvApplied, 1000);
+  approx(out[0].rvApplied, 0);
+  // Trees keep their credit (DOEE tree rows are uncapped).
+  const t = { ...ws('B', null, 1000), trees: { plantedLarge: 2 } };
+  approx(trainOutputs([t], [], { ...params, treeCredits: { 'T-1 Large': 10 } })[0].rvApplied, 20);
 });
 
 test('trees stay outside the cap and do not consume R', () => {
@@ -154,8 +157,11 @@ test('sharedCdaBmps: structural rows on one CDA (case-insensitive); trees exempt
 });
 
 test('bmpWarnings lists treatment-train problems', () => {
-  const w = bmpWarnings([ws('A', 'C1', 1, 'Nope')], [], params);
+  const w = bmpWarnings([ws('A', 'C1', 1, 'Nope')], [cda('C1', 1200)], params);
   assert.deepEqual(w, ['A: ⚠ Downstream BMP not found (Downstream BMP = "Nope")']);
+  // A CDA that is not listed: R = 0, reported like template col AV.
+  assert.deepEqual(bmpWarnings([ws('A', 'C1', 1)], [], params),
+    ['A: ⚠ CDA not listed on Area_Summary: no retention credit']);
 });
 
 // ─── TwoMethods sample — hand-checked (see workbook/sample_two_methods.py) ──
@@ -191,4 +197,25 @@ test('TwoMethods: SITE TOTAL 1,615 required / 1,281.095 provided', async () => {
   const { siteTotal } = swrvComplianceTableRows(rows);
   approx(siteTotal.swrvReqCf, 1615);
   approx(siteTotal.rvProvidedCf, 1281.09517);
+});
+
+test('structural BMP without a usable CDA carries the template AV warning', async () => {
+  const { NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } = await import('../src/aggregate.mjs');
+  assert.equal(NO_CDA_WARNING, '⚠ No CDA: no retention credit');
+  assert.equal(CDA_NOT_LISTED_WARNING, '⚠ CDA not listed on Area_Summary: no retention credit');
+  const tree = { name: 'T', sdaId: 'SDA-1', cdaId: null, type: 'Planted Trees', trees: { plantedLarge: 1 } };
+  const out = trainOutputs([ws('A', null, 100), ws('B', 'CX', 100), ws('C', 'C1', 100), tree],
+    [cda('C1', 1200)], params);
+  assert.deepEqual(out.map(o => o.noCreditWarning),
+    [NO_CDA_WARNING, CDA_NOT_LISTED_WARNING, null, null]);
+  // Fed from upstream: R = Q, no warning.
+  const fed = trainOutputs([ws('U', 'C1', 100, 'D'), ws('D', null, 1000)], [cda('C1', 1200)], params);
+  assert.equal(fed[1].noCreditWarning, null);
+});
+
+test('tree row with its own CDA: U = R − first tree class credit (official T on that row)', () => {
+  const tree = { name: 'T', sdaId: 'SDA-1', cdaId: 'C1', type: 'Planted Trees', trees: { plantedLarge: 2, plantedSmall: 1 } };
+  const [o] = trainOutputs([tree], [cda('C1', 1200)], { ...params, treeCredits: { 'T-1 Small': 5, 'T-1 Large': 10 } });
+  // DOEE order: planted small first → T on the tree's own row = 1 × 5.
+  approx(o.remaining, P(1200) - 5);
 });

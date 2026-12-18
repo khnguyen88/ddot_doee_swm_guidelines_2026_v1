@@ -176,8 +176,8 @@ TRAIN = [
     I("qUpstream", "Volume routed in from upstream  Q", "cf", 0, "Σ U of the upstream BMPs"),
     I("upstreamBmps", "Upstream BMPs", "", "—"),
     C("R", "Max volume to this BMP  R = P + Q", 'IF(in_capApplies="N","",cs_P+in_qUpstream)', "cf"),
-    C("rvApplied", "Retention credit applied", 'IF(in_capApplies="N",cs_rvStruct,MIN(cs_rvStruct,cs_R))+in_treeRv', "cf",
-      "MIN(Rv, R) + trees (template col AS)"),
+    C("rvApplied", "Retention credit applied", 'IF(in_capApplies="N",0,MIN(cs_rvStruct,cs_R))+in_treeRv', "cf",
+      "MIN(Rv, R) + trees (template col AS); no CDA and nothing routed in: R = 0"),
     C("remaining", "Volume passed downstream  U", 'IF(in_capApplies="N","",MAX(cs_R-cs_rvStruct,0))', "cf"),
     I("downstream", "Downstream BMP", "", "—", "Template col CD"),
     I("trainCheck", "Train Check", "", "—", "Template col CH"),
@@ -221,6 +221,15 @@ def _cascade(rules, last="✓"):
     for cond, msg in reversed(rules):
         out = f'IF({cond},"{msg}",{out})'
     return out
+
+
+NO_CDA_MSG = "⚠ No CDA: no retention credit"
+CDA_NOT_LISTED_MSG = "⚠ CDA not listed on Area_Summary: no retention credit"
+
+
+def _no_cda(cascade):
+    """Template AV checks a structural BMP with no CDA (CF = "") first."""
+    return f'IF(in_capApplies="N",IF(in_cdaId="","{NO_CDA_MSG}","{CDA_NOT_LISTED_MSG}"),{cascade})'
 
 
 def _needs_subtype(cascade):
@@ -308,7 +317,7 @@ CHECKS = {
           '-(in_topElev+in_dPond+in_head15))', "ft", "Template col BD",
           'IF(cs_freeboard="","WARN",IF(cs_freeboard>=in_minFb,"OK","NG"))'),
     ] + FOOTPRINT + [
-        C("av", "Template Sizing Check (BMP col AV)", _needs_subtype(BIO_AV), "",
+        C("av", "Template Sizing Check (BMP col AV)", _no_cda(_needs_subtype(BIO_AV)), "",
           "First failing rule; ✓ when none fails", AV_VERDICT),
     ],
     "swale": _stack_checks(0.03, 0.10, 1.5, 1.0) + [
@@ -327,7 +336,7 @@ CHECKS = {
         C("chkSlope", "Longitudinal slope ≤ maximum", "cs_slope", "ft/ft",
           "Blank slope: the template reports ⚠ Slope > max",
           'IF(AND(ISNUMBER(cs_slope),cs_slope<=in_maxSlope),"OK","WARN")'),
-        C("av", "Template Sizing Check (BMP col AV)", SWALE_AV, "", "First failing rule; ✓ when none fails", AV_VERDICT),
+        C("av", "Template Sizing Check (BMP col AV)", _no_cda(SWALE_AV), "", "First failing rule; ✓ when none fails", AV_VERDICT),
     ],
     "pp": [
         C("td", "Drawdown time  t_d = d × η_r / Ksat",
@@ -341,7 +350,7 @@ CHECKS = {
         C("chkReservoir", "Reservoir depth ≥ minimum", "in_dp", "ft", check=_verdict("in_dp>=in_minGravel")),
         IC("sharedCda", "CDA shared with another BMP", "Y/N", "N", "One CDA per structural BMP",
            'IF(in_sharedCda="Y","WARN","OK")'),
-        C("av", "Template Sizing Check (BMP col AV)", _needs_subtype(PP_AV), "",
+        C("av", "Template Sizing Check (BMP col AV)", _no_cda(_needs_subtype(PP_AV)), "",
           "First failing rule; ✓ when none fails", AV_VERDICT),
     ],
 }
@@ -363,10 +372,13 @@ def _storm(n, p):
           f'-SQRT(cs_q{n}Adj*(4*cs_q{n}Adj+5*{"in_" + p})))+10)),"—")', ""),
         # ISNUMBER first: a BMP with no CDA leaves the inputs blank, AdjCN is
         # "—", and Excel ranks text above numbers ("—" > 70 is TRUE).
+        # 2-yr: a Tidal MS4 site needs no 2-yr detention (official General
+        # Retention '3. Detention' AD7); the 15-yr check has no exemption.
         C(f"det{n}", f"{n}-yr detention required",
-          'IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—")' if n == "2" else
+          'IF(in_ms4="Tidal MS4","No",IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—"))'
+          if n == "2" else
           'IF(AND(ISNUMBER(cs_cn15Adj),ISNUMBER(in_cnPre)),IF(cs_cn15Adj>in_cnPre,"Yes","No"),"—")', "",
-          "Yes if AdjCN > 70" if n == "2" else "Yes if AdjCN > CN_pre"),
+          "Yes if AdjCN > 70; No for a Tidal MS4 site" if n == "2" else "Yes if AdjCN > CN_pre"),
     ]
 
 
@@ -375,6 +387,7 @@ DETENTION = [
     I("cnPost", "Curve number, proposed  CN_post"),
     I("daDet", "CDA area, proposed  DA", "sf"),
     I("svCda", "BMP storage in the CDA  Sv_CDA", "cf", note="Σ Sv of every BMP on the CDA"),
+    I("ms4", "Sewer system (DOEE)", "", note="PROJECT Sewer System; Tidal MS4 waives the 2-yr check"),
     C("sPre", "S_pre = 1000 / CN_pre − 10", 'IF(in_cnPre>0,1000/in_cnPre-10,"")', "in"),
     C("sPost", "S_post = 1000 / CN_post − 10", 'IF(in_cnPost>0,1000/in_cnPost-10,"")', "in"),
 ] + _storm("2", "p2") + _storm("15", "p15")

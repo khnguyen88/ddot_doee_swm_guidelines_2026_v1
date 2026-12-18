@@ -391,7 +391,7 @@ def _populate_outputs(ws, r: int) -> None:
     # ── AR: Max BMP Credit — VLOOKUP into Area_Summary CDA section col E ──
     # Area_Summary CDA section: A=CDA_ID … E=Max BMP Credit (CF).
     # Rows CDA_FIRST_DATA_ROW..CDA_LAST_DATA_ROW = 28..47 (N_SUMMARY_ROWS=20).
-    # "" (no cap) when the row has no CDA or its CDA is not listed; a listed
+    # "" (no own-CDA credit) when the row has no CDA or its CDA is not listed; a listed
     # CDA always returns a number, even 0 (an all-natural CDA receives no
     # runoff, so the official MIN(…, R) gives the BMP no structural credit).
     styles.calc_c(ws, r, 44,
@@ -403,9 +403,10 @@ def _populate_outputs(ws, r: int) -> None:
     # Official '2. BMP Data' col T: tree groups earn count × credit with no
     # cap; every other group is MIN(Rv, R), R = P + Q (col CF: own-CDA
     # Max BMP Credit + volume routed from upstream BMPs). Structural Rv =
-    # AQ − AN. CF = "" (no CDA, nothing routed in) → no cap.
+    # AQ − AN. CF = "" (no CDA, nothing routed in) is DOEE's R = P + Q = 0:
+    # no structural credit, the tree credit only (Sizing Check AV says so).
     styles.calc_c(ws, r, 45,
-        f'=IFERROR(IF(CF{r}="",AQ{r},MIN(AQ{r}-N(AN{r}),CF{r})+N(AN{r})),0)')
+        f'=IFERROR(IF(CF{r}="",N(AN{r}),MIN(AQ{r}-N(AN{r}),CF{r})+N(AN{r})),0)')
 
     # ── AT: Rv Reservoir = Y * Z * SA_bot (EISA-only credit) ──
     styles.calc_c(ws, r, 46, f"=IFERROR(Y{r}*Z{r}*{_sa_bot(r)},0)")
@@ -421,7 +422,19 @@ def _sa_cda_pct_formula(r: int) -> str:
 
 
 SHARED_CDA_MSG = "⚠ CDA shared with another BMP"
+NO_CDA_MSG = "⚠ No CDA: no retention credit"
+CDA_NOT_LISTED_MSG = "⚠ CDA not listed on Area_Summary: no retention credit"
 TREE_TYPES = ("Planted Trees", "Preserve Trees")
+
+
+def first_tree_credit(ref) -> str:
+    """DOEE T on a tree row's own official row: count × credit of its first
+    tree class (cols AH..AM in PARAMS_Trees order); each further class is a
+    separate official row. `ref(col)` returns the cell reference."""
+    out = "0"
+    for k, col in reversed(list(enumerate(["AH", "AI", "AJ", "AK", "AL", "AM"], 1))):
+        out = f"IF({ref(col)}>0,{ref(col)}*INDEX(PARAMS_Trees,{k},3),{out})"
+    return out
 
 # Official SWMP-BMP Calc '3.6 Bioretention' C68-C73 (72-hour infiltration):
 # E68 Ksat must exceed 0.1 ft/day; C69 td = 3 d; C70 nr = 0.4;
@@ -544,14 +557,19 @@ def _sizing_check_formula(r: int) -> str:
         f'IF({shared},"{SHARED_CDA_MSG}","✓")))'
     )
 
-    # Top-level: pick branch by BMP Type; Wet Swale and Trees → "—"
+    # Top-level: a structural BMP with no CDA and nothing routed in (CF = "")
+    # earns no retention (DOEE R = 0) — flagged first: C blank → no CDA;
+    # C filled but not listed on Area_Summary (AR = "") → "not listed". Then pick the branch
+    # by BMP Type; Wet Swale and Trees → "—".
     top = (
         f'=IFERROR('
         f'IF(D{r}="","",'
+        f'IF(AND(CF{r}="",D{r}<>"{TREE_TYPES[0]}",D{r}<>"{TREE_TYPES[1]}"),'
+        f'IF(C{r}="","{NO_CDA_MSG}","{CDA_NOT_LISTED_MSG}"),'
         f'IF(D{r}="Bioretention",{bio_check},'
         f'IF(D{r}="Dry Swale",{swale_check},'
         f'IF(D{r}="Permeable Pavement",{pp_check},'
-        f'IF(D{r}="Wet Swale",IF({shared},"{SHARED_CDA_MSG}","—"),"—")))))'
+        f'IF(D{r}="Wet Swale",IF({shared},"{SHARED_CDA_MSG}","—"),"—"))))))'
         f',"—")'
     )
     return top
@@ -718,7 +736,7 @@ TRAIN_HEADER_NOTE = (
     "Max BMP Credit AR + CE). Rv Applied (AS) = MIN(structural Rv, R) + "
     "tree credit. Only rows whose Train Check (CH) is ✓ route volume. "
     "A BMP with no CDA receives R = upstream volume only; with no CDA and "
-    "nothing routed in it has no cap. Loops of 2-4 BMPs are flagged and "
+    "nothing routed in it earns no structural retention (DOEE R = 0). Loops of 2-4 BMPs are flagged and "
     "their members receive no upstream volume. A loop of 5 or more BMPs "
     "is a circular reference in Excel - do not build one."
 )
@@ -771,17 +789,23 @@ def _populate_treatment_train(ws, r: int) -> None:
         f'SUMIFS({cg},{cd},A{r},{ch},"{TRAIN_OK}")))')
 
     # CF: Max Volume To BMP = official R = P + Q. No CDA (AR = ""): R = Q
-    # when a valid upstream BMP routes here (official P = 0), else "" — no
-    # cap, as before treatment trains.
+    # when a valid upstream BMP routes here (official P = 0), else "". That
+    # "" is DOEE's R = P + Q = 0: a structural BMP earns no retention (AS =
+    # tree credit only, AV says why) and routes nothing on (CG = "").
     styles.calc_c(ws, r, 84,
         f'=IF(A{r}="","",IF(AR{r}="",'
         f'IF(COUNTIFS({cd},A{r},{ch},"{TRAIN_OK}")>0,CE{r},""),AR{r}+CE{r}))')
 
-    # CG: Volume Remaining = official U = MAX(R − T, 0) with T the structural
-    # retention MIN(AQ − AN, R): MAX(R − (AQ − AN), 0). Tree credit (AN)
-    # does not consume R (official tree rows are separate rows).
+    # CG: Volume Remaining = official U = MAX(R − T, 0). Structural row: T is
+    # the structural retention MIN(AQ − AN, R), so MAX(R − (AQ − AN), 0); its
+    # tree credit (AN) sits on separate official rows and does not consume R.
+    # Tree row: T is its first tree class (count × credit, uncapped). Tree
+    # rows cannot route (Train Check), so this only mirrors the official U.
+    first = first_tree_credit(lambda col: f"{col}{r}")
     styles.calc_c(ws, r, 85,
-        f'=IF(OR(A{r}="",CF{r}=""),"",MAX(CF{r}-(AQ{r}-N(AN{r})),0))')
+        f'=IF(OR(A{r}="",CF{r}=""),"",'
+        f'IF(OR(D{r}="{TREE_TYPES[0]}",D{r}="{TREE_TYPES[1]}"),MAX(CF{r}-{first},0),'
+        f'MAX(CF{r}-(AQ{r}-N(AN{r})),0)))')
 
     # CH: Train Check
     styles.calc_c(ws, r, 86, _train_check_formula(r))

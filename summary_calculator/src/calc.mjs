@@ -829,8 +829,11 @@ export function detentionBmpAdjustedCn(adjQIn, pIn) {
 //   2-yr  → Adj CN > 70
 //   15-yr → Adj CN > Pre CN
 //   100-yr → no trigger
-export function detentionBmpRequired(adjCn, cnPre, stormLabel) {
-  if (stormLabel === '2-yr')  return adjCn > 70    ? 'Yes' : 'No';
+// A Tidal MS4 site needs no 2-yr detention (official General Retention
+// '3. Detention' AD7: IF(D4="Tidal MS4","No",…)); the 15-yr check (AI7)
+// has no such exemption.
+export function detentionBmpRequired(adjCn, cnPre, stormLabel, ms4 = null) {
+  if (stormLabel === '2-yr')  return ms4 === 'Tidal MS4' ? 'No' : adjCn > 70 ? 'Yes' : 'No';
   if (stormLabel === '15-yr') return adjCn > cnPre ? 'Yes' : 'No';
   return '—';
 }

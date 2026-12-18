@@ -292,6 +292,8 @@ def test_sda_compliance_summary_block(wb):
         assert f"'DOEE_SDA'!L{r}" in ws.cell(r, 2).value
         provided = ws.cell(r, 3).value
         assert "SUMIFS('BMP'!$AS$6:$AS$55,'BMP'!$B$6:$B$55" in provided
-        assert f"C{r}>=B{r}" in ws.cell(r, 5).value
+        # Status: SWRv shortfall first, then DOEE's Minimum Requirements (col N).
+        assert f'IF(C{r}<B{r},"✗ FAIL"' in ws.cell(r, 5).value
+        assert f'N{r}="No"' in ws.cell(r, 5).value
     assert ws["A25"].value == "SITE TOTAL"
     assert ws["B25"].value == "=SUM(B4:B23)" and ws["C25"].value == "=SUM(C4:C23)"

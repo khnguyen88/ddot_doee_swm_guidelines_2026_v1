@@ -58,7 +58,8 @@ export function buildCompContext(parsed) {
     train: trainOutputs(bmps, cdas, params),
     trainCheck: trainChecks(bmps),
     eisa: eisaBmpCredits(bmps, cdas, params),
-    detention: detentionBmpRollup(parsed.cdaExisting, parsed.cdaProposed, bmps, params),
+    detention: detentionBmpRollup(parsed.cdaExisting, parsed.cdaProposed, bmps, params,
+      parsed.project?.ms4 ?? null),
     shared: new Set(sharedCdaBmps(bmps)),
   };
 }

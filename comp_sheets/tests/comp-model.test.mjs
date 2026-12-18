@@ -78,9 +78,14 @@ const blankParams = loadParsed('SW_Required_Provided_DOEE_EISA438.xlsx').params;
 function ppStandard(dReservoir) {
   const p = structuredClone(two);
   p.params = structuredClone(blankParams);
-  p.bmps.push({ name: 'PP-STD', type: 'Permeable Pavement', subType: 'Standard', cdaId: null, sdaId: 'SDA-1',
+  p.bmps.push({ name: 'PP-STD', type: 'Permeable Pavement', subType: 'Standard', cdaId: 'CDA-PPSTD', sdaId: 'SDA-1',
                 downstream: null, blankLabels: ['PP d_sump (ft)'],
                 pp: { sa: 1000, dReservoir, dSump: 0, ksat: 0.5 } });
+  // Its own CDA, large enough that the Max BMP Credit does not bind (a BMP
+  // with no CDA earns no structural credit: DOEE R = 0).
+  const row = { cdaId: 'CDA-PPSTD', sdaId: 'SDA-1', landUse: 'Impervious Vehicular', hsg: 'D', postIn: 1e6, areaIn: 1e6 };
+  p.cdas.push(row);
+  p.cdaProposed.push({ ...row });
   return p;
 }
 const ppLine = (m, key) => m.sections.flatMap(s => s.lines).find(l => l.key === key);

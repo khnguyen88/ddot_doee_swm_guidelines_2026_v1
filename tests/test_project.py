@@ -21,7 +21,7 @@ def test_project_field_labels(wb):
     expected_labels = [
         (3,  "Project Name"),
         (4,  "Project Number"),
-        (5,  "MS4 / CSS"),
+        (5,  "Sewer System (DOEE MS4 / CSS)"),
         (6,  "In AWDZ?"),
         (7,  "DOEE Plan Review No."),
         (8,  "Total LOD Area (SF)"),
@@ -69,3 +69,21 @@ def test_rainfall_cell_comments(wb):
     assert "MLD" in ws.cell(row=9, column=2).comment.text
     assert ws.cell(row=10, column=2).comment is not None, "EISA cell needs guidance comment"
     assert "95th percentile" in ws.cell(row=10, column=2).comment.text
+
+
+def test_ms4_dropdown_is_doee_four_values(wb):
+    """B5 offers exactly DOEE General Retention '1. Site Drainage Areas' D4's list."""
+    ws = wb["PROJECT"]
+    dvs = [dv for dv in ws.data_validations.dataValidation if "B5" in str(dv.sqref)]
+    assert len(dvs) == 1
+    assert dvs[0].formula1 == '"Tidal MS4,Non-tidal MS4,CSS w/ GI,CSS w/ tunnels"'
+    assert ws.cell(row=5, column=2).comment is not None
+
+
+def test_sewer_system_comment_matches_doee_formulas(wb):
+    """Only "Tidal MS4" waives DOEE's 2-yr detention ('3. Detention' AD7);
+    both MS4 values drive the minimum-requirement checks."""
+    text = wb["PROJECT"]["B5"].comment.text
+    assert "Only Tidal MS4 waives the 2-yr detention check" in text
+    assert "Minimum Requirements" in text
+    assert "and detention checks" not in text

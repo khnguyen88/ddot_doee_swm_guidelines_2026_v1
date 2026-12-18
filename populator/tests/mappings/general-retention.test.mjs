@@ -52,8 +52,8 @@ test('AWDZ flag is written to C4', () => {
   assert.equal(readCell(populated, '1. Site Drainage Areas', 'C4'), 'No');
 });
 
-test('MS4/CSS classification is written to D4', () => {
-  assert.equal(readCell(populated, '1. Site Drainage Areas', 'D4'), 'MS4');
+test('DOEE sewer system (MS4 / CSS) classification is written to D4', () => {
+  assert.equal(readCell(populated, '1. Site Drainage Areas', 'D4'), 'Tidal MS4');
 });
 
 // ----- SDA table ("1. Site Drainage Areas", first data row = 9) -----

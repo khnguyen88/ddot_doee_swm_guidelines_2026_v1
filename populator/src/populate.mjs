@@ -104,8 +104,7 @@ export async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}
       for (const [sheet, entries] of Object.entries(bySheet)) {
         await setCells(workbook, sheet, entries);
       }
-      const blob = await saveXlsx(workbook);
-      outputs.push({ filename: entry.filename, blob });
+      outputs.push(...await saveOutputs(workbook, entry.filename, mapping, options));
     }
     return { targetId: mapping.id, outputs, warnings };
   }
@@ -149,8 +148,20 @@ export async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}
     await setCells(xlsx, sheet, entries);
   }
 
-  const blob = await saveXlsx(xlsx);
-  return { targetId: mapping.id, filename: mapping.filename, blob, warnings };
+  const saved = await saveOutputs(xlsx, mapping.filename, mapping, options);
+  if (saved.length > 1) return { targetId: mapping.id, outputs: saved, warnings };
+  return { targetId: mapping.id, filename: saved[0].filename, blob: saved[0].blob, warnings };
+}
+
+// The .xlsx output, plus — for mappings that offer it (SWMP-BMP Calc) and only
+// when options.xlsm is set — a macro-free .xlsm copy with the same base name.
+async function saveOutputs(workbook, filename, mapping, options) {
+  const out = [{ filename, blob: await saveXlsx(workbook) }];
+  if (options.xlsm && mapping.xlsmCopy) {
+    out.push({ filename: filename.replace(/\.xlsx$/i, '') + '.xlsm',
+               blob: await saveXlsx(workbook, { format: 'xlsm' }), copy: true });
+  }
+  return out;
 }
 
 export async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
@@ -177,7 +188,9 @@ export async function populateAll(wbOrParsed, { mappings, blanks, options = {} }
       const result = await applyMapping(mapping, parsed, blankBytes, options);
       if (Array.isArray(result.outputs)) {
         for (const o of result.outputs) {
-          outputs.push({ targetId: result.targetId, filename: o.filename, blob: o.blob, warnings: result.warnings });
+          // An .xlsm copy repeats its .xlsx twin; show the warnings once.
+          const warnings = o.copy ? [] : result.warnings;
+          outputs.push({ targetId: result.targetId, filename: o.filename, blob: o.blob, warnings });
         }
       } else {
         outputs.push(result);

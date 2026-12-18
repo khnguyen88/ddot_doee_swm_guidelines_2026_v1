@@ -10,7 +10,8 @@ from workbook import styles
 FIELDS = [
     (3,  "Project Name",                   "PROJECT_Name",               None),
     (4,  "Project Number",                 "PROJECT_Number",             None),
-    (5,  "MS4 / CSS",                      "PROJECT_MS4",                '"MS4,CSS"'),
+    (5,  "Sewer System (DOEE MS4 / CSS)",  "PROJECT_MS4",
+     '"Tidal MS4,Non-tidal MS4,CSS w/ GI,CSS w/ tunnels"'),
     (6,  "In AWDZ?",                       "PROJECT_AWDZ",               '"Yes,No"'),
     (7,  "DOEE Plan Review No.",           "PROJECT_DOEEReview",         None),
     (8,  "Total LOD Area (SF)",            "PROJECT_TotalLOD",           None),
@@ -20,7 +21,13 @@ FIELDS = [
     (12, "EISA Section 438 Applies?",      "PROJECT_EISA",               '"Yes,No"'),
 ]
 
-RAINFALL_COMMENTS = {
+FIELD_COMMENTS = {
+    5:  "DOEE General Retention '1. Site Drainage Areas' D4 list. Tidal and "
+        "Non-tidal MS4 turn on DOEE's Minimum Requirements checks "
+        "(DOEE_COMPLIANCE G-N): at least 50% of the SWRv retained, and "
+        "vehicular access runoff retained or treated in each SDA outside the "
+        "PROW. Only Tidal MS4 waives the 2-yr detention check ('3. Detention' "
+        "AD7); Non-tidal MS4 and CSS w/ GI or w/ tunnels do not.",
     9:  "1.2\" MLD · 0.8\" MSI · higher for AWDZ. Edit per project.",
     10: "95th percentile storm for DC. Fixed per EISA 438.",
 }
@@ -42,9 +49,9 @@ def build_project_sheet(wb: Workbook) -> None:
         styles.inp(ws, row, 2, defaults.get(row))
         if row in defaults:
             ws.cell(row=row, column=2).number_format = "0.0"
-        if row in RAINFALL_COMMENTS:
+        if row in FIELD_COMMENTS:
             ws.cell(row=row, column=2).comment = Comment(
-                RAINFALL_COMMENTS[row], "SWM Workbook")
+                FIELD_COMMENTS[row], "SWM Workbook")
         if dv_formula:
             dv = DataValidation(
                 type="list", formula1=dv_formula, allow_blank=True,

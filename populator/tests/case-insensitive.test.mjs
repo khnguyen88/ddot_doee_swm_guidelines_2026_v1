@@ -112,3 +112,23 @@ test('case-insensitive: PROJECT dropdown fields canonicalize', () => {
   assert.equal(p.project.trigger, 'MLD');
   assert.equal(p.project.eisa438Applies, 'Yes');
 });
+
+// PROJECT B5 = DOEE General Retention '1. Site Drainage Areas' D4 list.
+test('case-insensitive: PROJECT sewer system canonicalizes to the DOEE spelling', () => {
+  for (const [typed, want] of [
+    ['tidal ms4', 'Tidal MS4'], ['NON-TIDAL MS4', 'Non-tidal MS4'],
+    ['css W/ gi', 'CSS w/ GI'], ['CSS w/ Tunnels', 'CSS w/ tunnels'],
+  ]) {
+    const wb = canonical();
+    put(wb, 'PROJECT', 'B5', typed);
+    assert.equal(parseWorkbook(wb).project.ms4, want, typed);
+  }
+});
+
+test('PROJECT sewer system: legacy MS4 / CSS / Non-MS4 values are kept as typed', () => {
+  for (const legacy of ['MS4', 'CSS', 'Non-MS4', 'ms4']) {
+    const wb = canonical();
+    put(wb, 'PROJECT', 'B5', legacy);
+    assert.equal(parseWorkbook(wb).project.ms4, legacy);
+  }
+});

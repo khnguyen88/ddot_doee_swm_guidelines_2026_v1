@@ -72,7 +72,7 @@ def test_max_volume_to_bmp_is_p_plus_q(wb):
     f = _ns(_f(wb, CF))
     assert "AR6+CE6" in f
     # No CDA (AR blank): R = upstream only when a valid upstream BMP routes
-    # here, otherwise no cap ("").
+    # here, otherwise "" (DOEE R = 0: AS gives no structural credit).
     assert 'IF(AR6="",IF(COUNTIFS($CD$6:$CD$55,A6,$CH$6:$CH$55,"✓")>0,CE6,"")' in f
 
 
@@ -84,7 +84,8 @@ def test_volume_remaining_is_official_u(wb):
 
 def test_rv_applied_caps_at_r_not_ar(wb):
     f = _ns(_f(wb, 45))
-    assert 'IF(CF6="",AQ6,MIN(AQ6-N(AN6),CF6)+N(AN6))' in f
+    # CF = "" (no CDA, nothing routed in): DOEE R = 0, so trees only.
+    assert 'IF(CF6="",N(AN6),MIN(AQ6-N(AN6),CF6)+N(AN6))' in f
     assert "AR6" not in f
 
 
@@ -123,3 +124,12 @@ def test_area_summary_train_check(wb):
     f = wb["Area_Summary"].cell(2, 15).value
     assert "'BMP'!$CH$6:$CH$55" in f
     assert "✓" in f and "⚠" in f
+
+
+def test_volume_remaining_on_tree_row_subtracts_first_tree_class(wb):
+    """Official U = MAX(R - T, 0). On a tree row T is the first tree class's
+    count x credit (each further class is its own official row), so a tree
+    row with its own CDA passes on R minus that credit."""
+    f = _ns(_f(wb, CG))
+    assert 'IF(OR(D6="PlantedTrees",D6="PreserveTrees"),MAX(CF6-IF(AH6>0,AH6*INDEX(PARAMS_Trees,1,3),' in f
+    assert "MAX(CF6-(AQ6-N(AN6)),0)" in f

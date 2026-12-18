@@ -117,8 +117,11 @@ def test_template_details_reproduced():
     assert 'IF(in_saBot="",in_saTop,in_saBot)' in f(bio, "cs_rvReservoir")
     assert cs.SUBTYPES["pp"] == "Standard,Enhanced,Underdrained Enhanced"
     pp = cs.build_blank("pp")
-    assert f(bio, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
-    assert f(pp, "cs_av").startswith('=IFERROR(IF(in_subType="","Select Sub-type",')
+    no_cda = ('=IFERROR(IF(in_capApplies="N",IF(in_cdaId="","⚠ No CDA: no retention credit",'
+              '"⚠ CDA not listed on Area_Summary: no retention credit"),'
+              'IF(in_subType="","Select Sub-type",')
+    assert f(bio, "cs_av").startswith(no_cda)
+    assert f(pp, "cs_av").startswith(no_cda)
     assert "N/A" in f(bio, "ck_av")
 
 
@@ -133,13 +136,23 @@ def test_detention_verdicts_need_numeric_inputs(kind):
     check ISNUMBER first and show "—", never "Yes"."""
     wb = cs.build_blank(kind)
     assert _formula(wb, "cs_det2") == (
-        '=IFERROR(IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—"),"—")')
+        '=IFERROR(IF(in_ms4="Tidal MS4","No",'
+        'IF(ISNUMBER(cs_cn2Adj),IF(cs_cn2Adj>70,"Yes","No"),"—")),"—")')
     assert _formula(wb, "cs_det15") == (
         '=IFERROR(IF(AND(ISNUMBER(cs_cn15Adj),ISNUMBER(in_cnPre)),'
         'IF(cs_cn15Adj>in_cnPre,"Yes","No"),"—"),"—")')
     # No other formula compares a possibly-text cell with ">" unguarded.
     for key in ("cs_q2Adj", "cs_cn2Adj", "cs_q15Adj", "cs_cn15Adj"):
         assert "ISNUMBER" in _formula(wb, key), key
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_detention_2yr_waived_for_tidal_ms4(kind):
+    """Official General Retention '3. Detention' AD7: a Tidal MS4 site needs
+    no 2-yr detention; the sewer system is an input of the detention block."""
+    wb = cs.build_blank(kind)
+    assert "in_ms4" in _names(wb)
+    assert "MS4" not in _formula(wb, "cs_det15")
 
 
 def test_swale_has_the_official_ponding_range_warning():
@@ -164,3 +177,15 @@ def test_pp_standard_follows_the_official_sheet():
     assert _formula(pp, "cs_td").startswith('=IFERROR(IF(OR(in_ksat=0,in_subType="Standard"),"",')
     assert 'IF(AND(ISNUMBER(cs_td),cs_td>in_maxTd),"✗ Drawdown > 2 d"' in _formula(pp, "cs_av")
     assert 'IF(in_dp<in_minGravel,"✗ d_gravel < 1 ft"' in _formula(pp, "cs_av")
+
+
+def test_no_cda_bmp_earns_no_structural_credit():
+    """Template BMP col AS: CF = "" (no CDA, nothing routed in) → trees only;
+    the Sizing Check (col AV) reports it before any other rule."""
+    for kind in KINDS:
+        wb = cs.build_blank(kind)
+        assert _formula(wb, "cs_rvApplied") == (
+            '=IFERROR(IF(in_capApplies="N",0,MIN(cs_rvStruct,cs_R))+in_treeRv,"—")'), kind
+        assert _formula(wb, "cs_av").startswith(
+            '=IFERROR(IF(in_capApplies="N",IF(in_cdaId="","⚠ No CDA: no retention credit",'
+            '"⚠ CDA not listed on Area_Summary: no retention credit"),'), kind

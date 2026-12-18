@@ -21,7 +21,7 @@ def test_slot_count_is_shared_constant():
 
 
 @pytest.mark.parametrize("sheet,ncols", [
-    ("DOEE_SDA", 13), ("DOEE_DETENTION", 22), ("DOEE_COMPLIANCE", 6)])
+    ("DOEE_SDA", 15), ("DOEE_DETENTION", 22), ("DOEE_COMPLIANCE", 14)])
 def test_rows_cover_every_sda_slot_and_are_blank_safe(wb, sheet, ncols):
     ws = wb[sheet]
     for i in range(N):
@@ -44,7 +44,7 @@ def test_site_total_sums_all_slots_below_them(wb):
     assert ws.cell(total_r, 1).value == "SITE TOTAL"
     assert ws.cell(total_r, 2).value == f"=SUM(B4:B{LAST})"
     assert ws.cell(total_r, 3).value == f"=SUM(C4:C{LAST})"
-    assert all(ws.cell(LAST + 1, c).value is None for c in range(1, 7))
+    assert all(ws.cell(LAST + 1, c).value is None for c in range(1, 15))
     assert ws.max_row == total_r
     # No stale SITE TOTAL left at the old row 15.
     assert ws.cell(15, 1).value != "SITE TOTAL"
@@ -60,4 +60,5 @@ def test_site_total_status_dash_when_nothing_required(wb):
     ws = wb["DOEE_COMPLIANCE"]
     total_r = LAST + 2
     assert ws.cell(total_r, 5).value == (
-        f'=IF(B{total_r}=0,"—",IF(C{total_r}>=B{total_r},"✓ PASS","✗ FAIL"))')
+        f'=IF(B{total_r}=0,"—",IF(C{total_r}<B{total_r},"✗ FAIL",'
+        f'IF(N{total_r}="No","✗ FAIL — min. req.","✓ PASS")))')

@@ -18,7 +18,7 @@ import {
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE,
   bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT,
 } from './calc.mjs';
-import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING } from './aggregate.mjs';
+import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
   const cls = landscape ? 'calc-sheet landscape' : 'calc-sheet';
@@ -81,7 +81,7 @@ export function renderCoverSheet(project, tocLabels) {
     ['Project',       project.name || '—'],
     ['Project No.',   project.number || '—'],
     ['Trigger',       project.trigger || '—'],
-    ['MS4 / Non-MS4', project.ms4 || '—'],
+    ['Sewer system (MS4 / CSS)', project.ms4 || '—'],
     ['Total LOD',     fmtN(project.totalLod, 0) + ' sf'],
     ['Rainfall (SWRv storm)', fmtN(project.rainfallIn, 2) + '″'],
     ['EISA §438',     project.eisa || '—'],
@@ -249,7 +249,10 @@ function _scRvBlock(title, structuralTrace, bmp, cda, params, link = null) {
   const parts = link?.upstreamParts ?? [];
   const q = link ? link.upstreamIn : 0;
   const cap = link ? link.maxToBmp : (maxTrace ? maxTrace.value : null);
-  const rvApplied = (cap == null ? structuralRv : Math.min(structuralRv, cap)) + treeRv;
+  // The engine's Rv applied (template col AS). No CDA and nothing routed in:
+  // DOEE R = P + Q = 0, so only the tree credit remains.
+  const rvApplied = link ? link.rvApplied
+    : (cap == null ? 0 : Math.min(structuralRv, cap)) + treeRv;
   const pass = rvApplied === rvUncapped;
   const treeHtml = treeRv > 0
     ? _scLine(`Tree credit on this row = Σ count × credit = ${esc(treeTrace.steps[0].sub)} = ${_scF(treeRv)} cf`) +
@@ -267,7 +270,9 @@ function _scRvBlock(title, structuralTrace, bmp, cda, params, link = null) {
   const capName = parts.length ? 'R' : 'Max Credit';
   let capHtml;
   if (cap == null) {
-    capHtml = renderNote('No CDA assigned and no upstream BMP routes here — no Max BMP Credit cap applies.');
+    const msg = link?.noCreditWarning ?? (bmp.cdaId ? CDA_NOT_LISTED_WARNING : NO_CDA_WARNING);
+    capHtml = renderWarn(`${msg} — DOEE R = P + Q = 0`) +
+      _scLine(`Rv applied = min(structural Rv, 0)${treeRv > 0 ? ' + tree credit' : ''} = ${_scF(rvApplied)} cf`, true);
   } else {
     capHtml = pLine + trainHtml + (treeRv > 0
       ? _scLine(`Rv applied = min(structural Rv, ${capName}) + tree credit = min(${_scF(structuralRv)}, ${_scF(cap)}) + ${_scF(treeRv)} = ${_scF(rvApplied)} cf`, true) +
@@ -298,7 +303,7 @@ function _scRvBlock(title, structuralTrace, bmp, cda, params, link = null) {
       capHtml +
       renderResult(
         pass ? `Rv provided ≤ ${capName} — OK`
-             : `Rv capped at ${fmtN(cap, 0)} cf (${capName === 'R' ? 'R = P + Q' : 'Max Credit'})${treeRv > 0 ? ' + tree credit' : ''}`,
+             : `Rv capped at ${fmtN(cap ?? 0, 0)} cf (${cap == null || capName === 'R' ? 'R = P + Q' : 'Max Credit'})${treeRv > 0 ? ' + tree credit' : ''}`,
         rvApplied, 'cf', pass,
       ) + downHtml + warnHtml);
 }
@@ -804,8 +809,32 @@ export function renderDetentionSheet(project, summary, p2In, p15In) {
   });
 }
 
-export function renderCompliancePage(project, rows) {
-  const { perRow, siteTotal } = swrvComplianceTableRows(rows, false /* verbose */);
+// DOEE MS4 minimum requirements (template DOEE_COMPLIANCE G..N; official
+// General Retention '1. Site Drainage Areas' AX..BD) as a table.
+function _minReqBlock(project, minReq) {
+  const cf = (v) => (typeof v === 'number' ? fmtN(v, 0) : v);
+  const headers = ['SDA', '≥50% SWRv Retained?', 'Veh. Access Vol (cf)', 'Veh. Access Addressed?',
+    'Treated (cf)', 'Treatment for 50%?', 'Vol. to Treat 50% (cf)', 'WQTv Met?',
+    'Vol. to Treat WQTv (cf)', 'Min. Req. Met?'];
+  const rows = minReq.sdas.map(s => [
+    s.sdaId, s.halfRetained, cf(s.vehVolCf), s.vehAddressed, cf(s.treatedCf),
+    s.treatmentRequired, cf(s.treat50Cf), s.wqtvMet, cf(s.wqtvRemainingCf), s.met,
+  ]);
+  rows.push(['SITE', '', '', '', '', '', '', '', '', minReq.siteMet]);
+  const sys = project.ms4 || '(not set)';
+  return renderBlock('DOEE MINIMUM REQUIREMENTS (MS4 / AWDZ)', renderDataTable(headers, rows)) +
+    renderNote(`Sewer system: ${sys}; AWDZ: ${project.awdz || '(not set)'}. ` +
+      "DOEE General Retention Compliance Calculator, '1. Site Drainage Areas' AX–BD: in Tidal / " +
+      "Non-tidal MS4, at least 50% of each SDA's SWRv must be retained (otherwise treatment is " +
+      'required and the SDA fails), and outside the PROW the runoff from vehicular access areas ' +
+      'must be retained or treated by BMPs whose CDAs cover that area (per BMP: retained + ' +
+      'additional treatment ≥ 1/2 of 0.95·P/12·vehicular area). In an AWDZ, retained + treated must ' +
+      'also cover SWRv + WQTv (1.7″). The official DOEE calculator is the authoritative compliance source.') +
+    renderNote("PROW SDAs that do not meet SWRv or these minimums follow DOEE's Maximum Extent Practicable (MEP) procedure; the calculator still reports them as not met.");
+}
+
+export function renderCompliancePage(project, rows, minReq = null) {
+  const { perRow, siteTotal } = swrvComplianceTableRows(rows, false /* verbose */, minReq);
   const dataRows = perRow.map(r => [
     r.sdaId, fmtN(r.swrvReqCf, 0), fmtN(r.rvProvidedCf, 0),
     fmtN(r.pct, 0) + '%', r.status,
@@ -817,7 +846,9 @@ export function renderCompliancePage(project, rows) {
   const headers = ['SDA', 'SWRv Required (cf)', 'Rv Provided (cf)', '% Met', 'Status'];
   const body =
     renderBlock('SITE COMPLIANCE ROLL-UP', renderDataTable(headers, [...dataRows, totalRow])) +
-    renderNote('Compliance is evaluated per SDA (21 DCMR §599). The site-total row shows aggregate retention but does not alone demonstrate compliance.');
+    renderNote('Compliance is evaluated per SDA (21 DCMR §599). The site-total row shows aggregate retention but does not alone demonstrate compliance.' +
+      (minReq ? ` Status "✗ FAIL — min. req." = SWRv retained but DOEE's Minimum Requirements Met is "No" (below).` : '')) +
+    (minReq ? _minReqBlock(project, minReq) : '');
   return renderSheetShell({
     title: 'Site Compliance Roll-up',
     sub:   project.name || '',
@@ -883,7 +914,7 @@ export function renderEisaTr55Sheet(project, pre, post) {
   });
 }
 
-export function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55, electedMethod, bmpWarnings = []) {
+export function renderExecutiveSummarySheet(project, agg, complianceRows, direct, tr55, electedMethod, bmpWarnings = [], minReq = null) {
   // Block A — Site DA roll-up.
   const daHeaders = ['Land Cover', 'Pre (sf)', 'Post (sf)', 'Δ (sf)'];
   const daRows = [
@@ -900,7 +931,7 @@ export function renderExecutiveSummarySheet(project, agg, complianceRows, direct
 
   // Block B — Per-SDA SWRv.
   const swrvHeaders = ['SDA', 'SWRv Required (cf)', 'Rv Provided (cf)', '% Met', 'Status'];
-  const { perRow, siteTotal } = swrvComplianceTableRows(complianceRows, true /* compact */);
+  const { perRow, siteTotal } = swrvComplianceTableRows(complianceRows, true /* compact */, minReq);
   const swrvRows = perRow.map(r => [
     r.sdaId, fmtN(r.swrvReqCf, 0), fmtN(r.rvProvidedCf, 0),
     fmtN(r.pct, 0) + '%', r.status,
@@ -1215,6 +1246,6 @@ export function renderDoeeDetentionBmpSheet(project, rows) {
     title: 'Detention Summary — 2020 CDA (BMP-Adjusted)',
     sub:   `${project.name || ''} · ${project.number || ''}`,
     body,
-    footer: '2-yr trigger when Adj CN > 70; 15-yr trigger when Adj CN > Pre CN; 100-yr no trigger',
+    footer: "2-yr trigger when Adj CN > 70 (none for a Tidal MS4 site, DOEE '3. Detention' AD7); 15-yr trigger when Adj CN > Pre CN; 100-yr no trigger",
   });
 }

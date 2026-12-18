@@ -164,3 +164,14 @@ def test_72_hour_rules_only_on_the_bio_branch(wb):
     f = wb["BMP"].cell(row=6, column=48).value
     for msg in (bmp.BIO_KSAT_MSG, bmp.BIO_72H_SV_MSG, bmp.BIO_72H_SUMP_MSG):
         assert f.count(msg) == 1
+
+
+def test_sizing_check_flags_structural_bmp_without_cda(wb):
+    """A structural BMP with no CDA and nothing routed in (CF = "") earns no
+    retention (DOEE T = MIN(Rv, R), R = 0): the Sizing Check says so first.
+    Tree rows keep their credit and are not flagged."""
+    f = wb["BMP"].cell(row=6, column=48).value
+    assert f.startswith(
+        '=IFERROR(IF(D6="","",IF(AND(CF6="",D6<>"Planted Trees",D6<>"Preserve Trees"),'
+        'IF(C6="","⚠ No CDA: no retention credit",'
+        '"⚠ CDA not listed on Area_Summary: no retention credit"),')

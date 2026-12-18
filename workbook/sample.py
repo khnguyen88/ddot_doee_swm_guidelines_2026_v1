@@ -64,7 +64,7 @@ OUTPUT = PROJECT_ROOT / "SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.x
 PROJECT = {
     "Name":            "Minnesota Ave Great Street Test Case",
     "Number":          "DTA-ZZZ",
-    "MS4":             "MS4",
+    "MS4":             "Tidal MS4",
     "AWDZ":            "No",
     "DOEEReview":      "N/A (sample)",
     "TotalLOD":        72199,    # in-LOD total of the 10 sampled DAs (full DDOT project ~5.1 ac)
