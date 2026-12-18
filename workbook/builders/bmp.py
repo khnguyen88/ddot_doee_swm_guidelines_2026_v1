@@ -38,6 +38,7 @@ PP_RV_STANDARD_PCT = 5
 # workbook.builders.area_summary module constants. BMP's Max-BMP-Credit and
 # SA:CDA% formulas look up by CDA_ID into this range.
 from workbook.builders import area_summary as _as
+from workbook.builders import params as _params
 AREA_SHEET      = "Area_Summary"
 AREA_CDA_FIRST  = _as.CDA_FIRST_DATA_ROW   # 28
 AREA_CDA_LAST   = _as.CDA_LAST_DATA_ROW    # 47
@@ -89,6 +90,24 @@ BMP_PARAM_ROWS = [
     ("Wet Swale",          "—",                       7, "PARAMS_BMP"),
     ("Permeable Pavement", "Standard",                8, "PARAMS_BMP"),
 ]
+
+
+def bmp2_entry(bmp_type: str, sub_type: str) -> tuple:
+    """BMP_PARAM_ROWS entry for a PARAMS_BMP2 row, indexed from
+    params.BMP2_ROWS (k = position + 1), so a type task only chooses which
+    rows to activate, e.g. ``bmp2_entry("Grass Channel", "Amended Soils")``.
+    Raises KeyError for a (type, sub-type) not on PARAMS Section 12."""
+    for i, row in enumerate(_params.BMP2_ROWS):
+        if (row[0], row[1]) == (bmp_type, sub_type):
+            return (bmp_type, sub_type, i + 1, "PARAMS_BMP2")
+    raise KeyError((bmp_type, sub_type))
+
+
+# J (n_reservoir), S (n_media) and Z (n_gravel) read only PARAMS_BMP, so they
+# stay byte-identical when newer types are activated; only AP (Ret.
+# Multiplier) uses the full BMP_PARAM_ROWS. New arms are appended, so AP keeps
+# the PARAMS_BMP arms first and nests the newer ones in place of the "" tail.
+_PARAMS_BMP_ONLY = [e for e in BMP_PARAM_ROWS if e[3] == "PARAMS_BMP"]
 
 # ---------------------------------------------------------------------------
 # Row 3 zone banners — (start_col, end_col, text)
@@ -162,7 +181,12 @@ HEADERS = [
     # CD-CH: Treatment Train (5)
     "Downstream BMP", "Upstream Volume In (CF)", "Max Volume To BMP (CF)",
     "Volume Remaining (CF)", "Train Check",
-    # CI-CN: Green Roof (6) — SWMP-BMP Calc '3.2 Green Roof' C29..C35
+    # CI-CN: Green Roof (6) — SWMP-BMP Calc '3.2 Green Roof' C29..C35.
+    # Keep the symbols exactly as DOEE spells them: "ŋ1" / "ŋ2" use U+014B
+    # (eng), as in '3.2 Green Roof' B31 / B33, and "ηr" uses U+03B7 (eta), as
+    # in '3.8 Infiltration' B41 (tests/test_bmp_new_types_groundwork.py
+    # checks them against populator/blanks/swmp-bmp-calc.xlsm). Do not
+    # "normalize" them.
     "GR SA (SF)", "GR media d (in)", "GR ŋ1 media MWR",
     "GR DL drainage layer (in)", "GR ŋ2 drainage MWR", "GR Sv (CF)",
     # CO: Rainwater Harvesting (1) — RWH calculator storage volume
@@ -285,7 +309,8 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     ws.cell(row=r, column=9).value = pp_ksat
 
     # ── J: PP n_reservoir ← PARAMS_BMP col 5 ──
-    styles.calc_c(ws, r, 10, _ifs_bmp_param(f"D{r}", f"E{r}", 5))
+    styles.calc_c(ws, r, 10, _ifs_bmp_param(f"D{r}", f"E{r}", 5,
+                                            rows=_PARAMS_BMP_ONLY))
 
     # ── K: PP Sv = Ap*(dp*eta_r + Ksat*tf), tf = 0.083 d (DOEE Eq 3.4) ──
     styles.calc_c(ws, r, 11, f"=IFERROR(F{r}*(G{r}*J{r}+I{r}*{PP_TF_DAYS}),0)")
@@ -317,7 +342,8 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     styles.inp(ws, r, 18)
 
     # ── S: n_media ← PARAMS_BMP col 3 ──
-    styles.calc_c(ws, r, 19, _ifs_bmp_param(f"D{r}", f"E{r}", 3))
+    styles.calc_c(ws, r, 19, _ifs_bmp_param(f"D{r}", f"E{r}", 3,
+                                            rows=_PARAMS_BMP_ONLY))
 
     # ── T: d_choker — USER ──
     styles.inp(ws, r, 20)
@@ -339,7 +365,8 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     styles.calc_c(ws, r, 25, y_formula)
 
     # ── Z: n_gravel ← PARAMS_BMP col 4 ──
-    styles.calc_c(ws, r, 26, _ifs_bmp_param(f"D{r}", f"E{r}", 4))
+    styles.calc_c(ws, r, 26, _ifs_bmp_param(f"D{r}", f"E{r}", 4,
+                                            rows=_PARAMS_BMP_ONLY))
 
     # ── AA: d_pond — USER ──
     styles.inp(ws, r, 27)

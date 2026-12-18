@@ -193,3 +193,150 @@ def test_type_and_subtype_dropdowns_unchanged(wb):
         'Planted Trees,Preserve Trees"')
     assert _dv_for(ws, "E").formula1 == (
         '"Enhanced,Underdrained Enhanced,Standard,Enhanced w/ Underdrain,—"')
+
+
+# ── Review follow-ups: index safety, J/S/Z isolation, single row source ───
+
+import re
+from pathlib import Path
+
+import openpyxl
+
+from workbook.builders import params as params_builder
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def _first_row(wb, name):
+    m = re.match(r"^'PARAMS'!\$A\$(\d+):\$G\$(\d+)$", wb.defined_names[name].attr_text)
+    assert m, wb.defined_names[name].attr_text
+    return int(m.group(1)), int(m.group(2))
+
+
+def test_every_bmp_param_row_points_at_its_params_row(wb):
+    ws = wb["PARAMS"]
+    for bmp_type, sub_type, idx, rng in bmp.BMP_PARAM_ROWS:
+        first, last = _first_row(wb, rng)
+        r = first + idx - 1
+        assert first <= r <= last, (bmp_type, sub_type, idx, rng)
+        assert (ws.cell(r, 1).value, ws.cell(r, 2).value) == (bmp_type, sub_type), (
+            f"{rng} index {idx} → PARAMS row {r} holds "
+            f"{ws.cell(r, 1).value!r}/{ws.cell(r, 2).value!r}")
+
+
+def test_bmp2_entry_indexes_params_bmp2_rows(wb):
+    ws = wb["PARAMS"]
+    first, _last = _first_row(wb, "PARAMS_BMP2")
+    for i, row in enumerate(params_builder.BMP2_ROWS):
+        entry = bmp.bmp2_entry(row[0], row[1])
+        assert entry == (row[0], row[1], i + 1, "PARAMS_BMP2")
+        r = first + entry[2] - 1
+        assert (ws.cell(r, 1).value, ws.cell(r, 2).value) == (row[0], row[1])
+    with pytest.raises(KeyError):
+        bmp.bmp2_entry("Green Roof", "Nope")
+
+
+def test_params_bmp_only_holds_just_params_bmp_entries():
+    assert bmp._PARAMS_BMP_ONLY == [e for e in bmp.BMP_PARAM_ROWS if e[3] == "PARAMS_BMP"]
+    assert bmp._PARAMS_BMP_ONLY[:8] == [e + ("PARAMS_BMP",) for e in _LEGACY_ROWS]
+
+
+_LEGACY_ROWS = [
+    ("Permeable Pavement", "Enhanced",                1),
+    ("Permeable Pavement", "Underdrained Enhanced",   2),
+    ("Bioretention",       "Standard",                3),
+    ("Bioretention",       "Enhanced",                4),
+    ("Bioretention",       "Enhanced w/ Underdrain",  5),
+    ("Dry Swale",          "—",                       6),
+    ("Wet Swale",          "—",                       7),
+    ("Permeable Pavement", "Standard",                8),
+]
+
+
+def _legacy_cascade(cell_type, cell_sub, param_col, fallback='""'):
+    """Old PARAMS_BMP nested IF with `fallback` as the innermost else."""
+    result = fallback
+    for bmp_type, sub_type, idx in reversed(_LEGACY_ROWS):
+        cond = f'AND({cell_type}="{bmp_type}",{cell_sub}="{sub_type}")'
+        result = f'IF({cond},INDEX(PARAMS_BMP,{idx},{param_col}),{result})'
+    return result
+
+
+def _expected_ap(r, rows):
+    """AP = the legacy arms first, then any later BMP_PARAM_ROWS arms nested
+    in place of the legacy "" fallback (the IF cascade is built inside-out,
+    so appended entries become the innermost arms)."""
+    assert [e[:3] for e in rows[:8]] == _LEGACY_ROWS
+    tail = '""'
+    for t, s, idx, rng in reversed(rows[8:]):
+        tail = f'IF(AND(D{r}="{t}",E{r}="{s}"),INDEX({rng},{idx},6),{tail})'
+    return f'=IFERROR({_legacy_cascade(f"D{r}", f"E{r}", 6, tail)},"")'
+
+
+def _build_rows(r=6):
+    w = openpyxl.Workbook()
+    ws = w.active
+    bmp._populate_pp_bio_stack(ws, r)
+    bmp._populate_outputs(ws, r)
+    return ws
+
+
+def test_ap_keeps_legacy_arms_first(wb):
+    ws = wb["BMP"]
+    for r in (6, 55):
+        assert ws.cell(r, 42).value == _expected_ap(r, bmp.BMP_PARAM_ROWS)
+
+
+def test_new_entries_extend_ap_only(monkeypatch):
+    extra = [bmp.bmp2_entry("Grass Channel", "—"),
+             bmp.bmp2_entry("Grass Channel", "Amended Soils")]
+    monkeypatch.setattr(bmp, "BMP_PARAM_ROWS", bmp.BMP_PARAM_ROWS + extra)
+    ws = _build_rows()
+    # J / S / Z never see PARAMS_BMP2 arms.
+    for col, pcol in ((10, 5), (19, 3), (26, 4)):
+        assert ws.cell(6, col).value == f'=IFERROR({_legacy_cascade("D6", "E6", pcol)},"")'
+    ap = ws.cell(6, 42).value
+    assert ap == _expected_ap(6, bmp.BMP_PARAM_ROWS)
+    assert 'INDEX(PARAMS_BMP2,11,6)' in ap and 'INDEX(PARAMS_BMP2,12,6)' in ap
+
+
+def test_params_bmp_keys_unique(wb):
+    ws = wb["PARAMS"]
+    keys = []
+    for name in ("PARAMS_BMP", "PARAMS_BMP2"):
+        first, last = _first_row(wb, name)
+        keys += [(ws.cell(r, 1).value, ws.cell(r, 2).value) for r in range(first, last + 1)]
+    assert len(keys) == 20
+    assert len(set(keys)) == len(keys), keys
+
+
+def test_params_bmp2_rows_single_source(wb):
+    first = params_builder.BMP2_FIRST_ROW
+    last = params_builder.BMP2_LAST_ROW
+    assert first == 95
+    assert last == first + len(params_builder.BMP2_ROWS) - 1 == 106
+    assert _first_row(wb, "PARAMS_BMP2") == (first, last)
+
+
+@pytest.mark.parametrize("app", ["summary_calculator", "education", "comp_sheets", "populator"])
+def test_parsers_pin_the_params_rows(app):
+    src = (REPO / app / "src" / "parse.mjs").read_text(encoding="utf-8")
+    want2 = f"export const PARAMS_BMP2_ROWS = [{params_builder.BMP2_FIRST_ROW}, {params_builder.BMP2_LAST_ROW}];"
+    assert want2 in src
+    assert "export const PARAMS_BMP_ROWS = [36, 43];" in src
+
+
+def test_greek_header_glyphs_match_doee():
+    """CK / CM / CU spell the symbols exactly as the official SWMP-BMP Calc:
+    '3.2 Green Roof' B31 'ŋ1' / B33 'ŋ2' (U+014B eng) and '3.8 Infiltration'
+    B41 'ηr' (U+03B7 eta)."""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        calc = openpyxl.load_workbook(REPO / "populator" / "blanks" / "swmp-bmp-calc.xlsm",
+                                      keep_vba=True)
+    hdr = dict(zip(range(1, bmp.N_COLS + 1), bmp.HEADERS))
+    assert calc["3.2 Green Roof"]["B31"].value.strip() in hdr[89]   # CK
+    assert calc["3.2 Green Roof"]["B33"].value.strip() in hdr[91]   # CM
+    assert calc["3.8 Infiltration"]["B41"].value.strip() in hdr[99]  # CU
+    assert "ŋ1" in hdr[89] and "ŋ2" in hdr[91] and "ηr" in hdr[99]
