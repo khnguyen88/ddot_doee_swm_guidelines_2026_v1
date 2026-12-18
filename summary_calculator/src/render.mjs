@@ -18,9 +18,11 @@ import {
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED,
   bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT, disconnectionRv, DISC_RATE, DISC_SWMP_ROW,
   greenRoofSv, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_MIN_MEDIA_IN,
+  infiltrationDmax, infiltrationSv, INF_TF_DAYS, INF_TD_DAYS, INF_MIN_KSAT, INF_BASIN_SUBTYPE,
+  INF_BASIN_MAX_POND_FT, INF_CDA_MAX_AC,
 } from './calc.mjs';
 import { isInvalidNumber } from './parse.mjs';
-import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
+import { infiltrationInputs, rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
   const cls = landscape ? 'calc-sheet landscape' : 'calc-sheet';
@@ -273,6 +275,21 @@ const GR_IRRIGATION_NOTE = 'Only intensive roofs may be irrigated (§3.2.5); ext
   'permanent irrigation. The official C34 Irrigation choice is “Irrigated” for Sub-Type Intensive ' +
   'Irrigated and “Non-irrigated” otherwise; an irrigated roof keeps half the storage (C35 × 0.5).';
 const GR_AUTH_NOTE = 'Rv = Sv (Guidebook §3.2.8; official C36 = C35). The DOEE spreadsheet is the ' +
+  'authoritative compliance source.';
+const INF_FOOTER = 'DOEE Guidebook §3.8 Infiltration; SWMP-BMP Calc ‘3.8 Infiltration’ C47 / C49';
+// The template Sizing Check (BMP col AV, via Type Checks CY / CZ) messages, verbatim.
+export const INF_SA_MISSING = '✗ Infil SA missing';
+export const INF_D_MISSING = '✗ Infil d missing';
+export const INF_KSAT_TEXT = '✗ Infil Ksat not a number';
+export const INF_ETA = '✗ Infil ηr ≤ 0 or not a number';
+export const INF_KSAT_MIN = '✗ Infil Ksat < 0.1 ft/d';
+export const INF_DMAX = '✗ Infil d > dmax (72-hour)';
+export const INF_BASIN_POND = '⚠ Basin ponding > 2 ft (§3.8.4)';
+export const INF_CDA = '⚠ CDA ≥ 2 ac (§3.8.1)';
+export const INF_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'Infil SA');
+// Informational (deck and populator only; not a template Sizing Check).
+export const INF_KSAT_DEFAULT = 'ⓘ Ksat is the HSG default, not field-verified';
+const INF_AUTH_NOTE = 'Rv = Sv (Guidebook §3.8.8; official C50 = C49). The DOEE spreadsheet is the ' +
   'authoritative compliance source.';
 const TREE_FOOTER = 'DOEE Guidebook §3.14 · Tree Credits';
 
@@ -935,6 +952,106 @@ function _renderGreenRoof(project, bmp, cda, params, link = null, cdas = []) {
   });
 }
 
+// Template Sizing Check rules of an infiltration practice (✗ in CY, ⚠ in
+// CZ), plus the informational HSG-default Ksat flag. `inp` = the resolved
+// infiltrationInputs; `dmax` = the infiltrationDmax trace.
+function _infWarnings(bmp, inp, dmax, cda, cdas, hsg) {
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const basin = bmp.subType === INF_BASIN_SUBTYPE;
+  const out = [];
+  if (!isNum(inp.sa)) out.push(`${INF_SA_MISSING} — enter the infiltration area SA (BMP col CR); no credit until then.`);
+  if (!isNum(inp.d)) out.push(`${INF_D_MISSING} — enter the depth d in feet (BMP col CS).`);
+  if (isInvalidNumber(inp.ksat)) {
+    out.push(`${INF_KSAT_TEXT} — BMP col CT holds “${inp.ksat.text}”; the official C47 / C49 are #VALUE!, so the practice gets no Sv.`);
+  }
+  if (bmp.subType === 'Trench' && !(isNum(inp.etaR) && inp.etaR > 0)) {
+    out.push(`${INF_ETA} — BMP col CU (stone porosity, typically 0.40, ‘3.8’ C41) must be a positive number; ` +
+      'the official C47 divides by it.');
+  }
+  if (!isInvalidNumber(inp.ksat) && !(isNum(inp.ksat) && inp.ksat >= INF_MIN_KSAT)) {
+    out.push(`${INF_KSAT_MIN} — Ksat ${isNum(inp.ksat) ? inp.ksat : 0} ft/d; the official ‘3.8’ E43 requires more than ` +
+      `${INF_MIN_KSAT} ft/d for an infiltration practice.`);
+  }
+  if (dmax.withinRange === false) {
+    out.push(`${INF_DMAX} — d = ${inp.d} ft exceeds dmax = ${_scF(dmax.value)} ft; the official C48 reads “Out of Range” ` +
+      '(the practice would not drain within 72 hours).');
+  }
+  if (basin && isNum(inp.d) && inp.d > INF_BASIN_MAX_POND_FT) {
+    out.push(`${INF_BASIN_POND} — a basin should pond at most 24 in (Guidebook §3.8.4); d = ${inp.d} ft.`);
+  }
+  if (cda && cda.postIn >= INF_CDA_MAX_AC * SQFT_PER_ACRE) {
+    out.push(`${INF_CDA} — CDA ${bmp.cdaId} is ${fmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac; Guidebook §3.8.1 ` +
+      `limits an infiltration practice's CDA to under ${INF_CDA_MAX_AC} ac.`);
+  }
+  if (isNum(inp.sa)) out.push(...cdaFootprintWarnings(bmp, cdas, inp.sa, 'Infil SA'));
+  if (inp.ksatDefault && isNum(inp.ksat) && inp.ksat > 0) {
+    out.push(`${INF_KSAT_DEFAULT}: Ksat ${inp.ksat} ft/d is the HSG ${hsg} default — infiltration needs a ` +
+      'field-measured Ksat (Guidebook §3.8.1, Appendix P); enter it in BMP col CT.');
+  }
+  return out;
+}
+
+// Infiltration — official '3.8 Infiltration' C47 dmax and C49 Sv (Guidebook
+// Eqs. 3.11 / 3.12 trench, 3.15 / 3.16 basin); C50 Rv = Sv. General
+// Retention '2. BMP Data' F "Infiltration", S = Sv, T = MIN(S, R).
+function _renderInfiltration(project, bmp, cda, params, link = null, cdas = []) {
+  const design = bmpDesignFor(bmp, params);
+  const inp = infiltrationInputs(bmp, cdas, params);
+  const basin = bmp.subType === INF_BASIN_SUBTYPE;
+  const dmax = infiltrationDmax({ subType: bmp.subType, ksat: inp.ksat, etaR: inp.etaR, d: inp.d });
+  const sv = infiltrationSv({ subType: bmp.subType, ...inp });
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const rvTrace = rvFromSv(sv.value, mult);
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const n = (v) => (isNum(v) ? v : 0);
+  const shown = (v, unit) => (isNum(v) ? `${fmtN(v, 2)}${unit}` : '— (not entered)');
+  const hsg = _scRestrictiveHsg(cda);
+  const ksatShown = isInvalidNumber(inp.ksat) ? `“${inp.ksat.text}” — not a number`
+    : inp.ksatDefault ? (n(inp.ksat) > 0 ? `${inp.ksat} ft/d (default from most restrictive HSG ${hsg} in ${bmp.cdaId})`
+      : '0 ft/d (no HSG in the CDA: enter the field Ksat)')
+    : `${inp.ksat} ft/d (entered on the BMP row)`;
+  const etaShown = isInvalidNumber(inp.etaR) ? `“${inp.etaR.text}” — not a number`
+    : `${inp.etaR ?? '—'}${inp.etaRDefault ? ' (PARAMS default, ‘3.8’ C41 “Typically 0.40”)' : ''}` +
+      (basin ? ' — not used by a basin' : '');
+  const k = n(inp.ksat), eta = n(inp.etaR), d = n(inp.d), sa = n(inp.sa);
+  const bad = isInvalidNumber(inp.ksat) || (!basin && isInvalidNumber(inp.etaR));
+  const dmaxLine = basin
+    ? `dmax = Ksat × t_d = ${k} × ${INF_TD_DAYS} = ${_scF(dmax.value)} ft   [Eq. 3.15; official C47]`
+    : `dmax = Ksat × t_d / η_r = ${k} × ${INF_TD_DAYS} / ${eta} = ${_scF(dmax.value)} ft   [Eq. 3.11; official C47]`;
+  const svLine = basin
+    ? `Sv = SA × (d + Ksat × t_f) = ${fmtN(sa)} × (${d} + ${k} × ${INF_TF_DAYS}) = ${_scF(sv.value)} cf   [Eq. 3.16; official C49; General Retention S]`
+    : `Sv = SA × (η_r × d + Ksat × t_f) = ${fmtN(sa)} × (${eta} × ${d} + ${k} × ${INF_TF_DAYS}) = ${_scF(sv.value)} cf   [Eq. 3.12; official C49; General Retention S]`;
+  const range = dmax.withinRange == null ? 'not checked'
+    : dmax.withinRange ? `d = ${d} ft ≤ dmax ${_scF(dmax.value)} ft — Within range ✓`
+    : `d = ${d} ft > dmax ${_scF(dmax.value)} ft — Out of Range ✗`;
+  const warns = _infWarnings(bmp, inp, dmax, cda, cdas, hsg).map(w => renderWarn(w)).join('');
+  return renderSheetShell({
+    title: `${bmp.name} — Infiltration`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Design type', `${bmp.subType} (official C46 = “${bmp.subType}”)`],
+        ['Infiltration area SA', shown(inp.sa, ' SF')],
+        ['Depth d', shown(inp.d, ' ft')],
+        ['Ksat', ksatShown],
+        ['Stone porosity η_r', etaShown],
+        ['t_f (fill time) / t_d (max drawdown)', `${INF_TF_DAYS} d / ${INF_TD_DAYS} d (official C44 / C45)`],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('MAXIMUM DEPTH (72-hour drawdown)',
+        (bad ? _scLine('dmax not computed: an input is not a number (#VALUE!)') : _scLine(dmaxLine)) +
+        _scLine(range, true)) +
+      renderBlock('OFFICIAL STORAGE VOLUME',
+        _scLine(svLine, true) + renderNote(INF_AUTH_NOTE) + warns +
+        paramsMultiplierWarning(design.retMultiplier, 1, sv.value)) +
+      _scRvBlock('Retention Volume (Rv) applied', rvTrace, bmp, cda, params, link),
+    footer: INF_FOOTER,
+  });
+}
+
 function _renderTrees(project, bmp, params) {
   const trace = treeRetentionCredit(bmp.trees, params.treeCredits);
   const counts = renderKvTable([
@@ -994,6 +1111,7 @@ const BMP_PAGE_RENDERERS = {
   'Rainwater Harvesting': { sub: 'rwh',        render: _renderRwh },
   'Impervious Surface Disconnection': { sub: 'disc', render: _renderDisc },
   'Green Roof':         { sub: 'greenRoof',    render: _renderGreenRoof },
+  'Infiltration':       { sub: 'infiltration', render: _renderInfiltration },
 };
 
 // `allBmps`: the full BMP list, so treatment-train volume routed between

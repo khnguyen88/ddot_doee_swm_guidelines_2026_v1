@@ -71,8 +71,9 @@ test('Excel parity: BmpTypes SITE TOTAL SWRv required / Rv provided', async () =
   const { siteTotal } = swrvComplianceTableRows(rows);
   // + the four disconnections' roofs and receiving areas (tests/disconnection.test.mjs)
   // + the three green roofs and the roofs draining onto them (tests/green-roof.test.mjs)
-  approx(siteTotal.swrvReqCf, 5267.5);
-  approx(siteTotal.rvProvidedCf, 1307.57667);
+  // + the two infiltration practices, their CDAs and the trench fed by BMP-01-GC (tests/infiltration.test.mjs)
+  approx(siteTotal.swrvReqCf, 6552.5);
+  approx(siteTotal.rvProvidedCf, 3558.87667);
 });
 
 test('deck: one RWH page with the entered Sv, the cap and the citations', async () => {

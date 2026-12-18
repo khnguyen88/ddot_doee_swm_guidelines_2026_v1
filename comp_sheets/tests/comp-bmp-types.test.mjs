@@ -72,3 +72,18 @@ test('BmpTypes: the Green Roof rows are listed as unsupported', () => {
   assert.match(html, /BMP-10-GR-IRR/);
   assert.doesNotMatch(html, /undefined|NaN/);
 });
+
+test('BmpTypes: the Infiltration rows are listed as unsupported', () => {
+  const INF = 'Infiltration';
+  const { supported, unsupported } = listCompSheetBmps(bt);
+  const inf = unsupported.filter(u => u.type === INF);
+  assert.deepEqual(inf.map(u => [u.name, u.reason]), [
+    ['BMP-11-INF-TR', `No comp sheet for ${INF}`],
+    ['BMP-12-INF-BA', `No comp sheet for ${INF}`],
+  ]);
+  assert.ok(supported.every(b => b.type !== INF));
+  const { models, unsupported: un } = buildCompModels(bt);
+  const html = renderCompPackage(models, { unsupported: un, project: bt.project, sourceName: 'BmpTypes' });
+  assert.match(html, /BMP-12-INF-BA/);
+  assert.doesNotMatch(html, /undefined|NaN/);
+});

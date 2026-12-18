@@ -349,6 +349,7 @@ const TYPE_SECTION = {
   'Green Roof':                     '§3.2',
   'Rainwater Harvesting':           '§3.3',
   'Impervious Surface Disconnection': '§3.4',
+  'Infiltration':                   '§3.8',
 };
 
 const TYPE_SUMMARY = {
@@ -361,6 +362,7 @@ const TYPE_SUMMARY = {
   'Green Roof':           'Vegetated roof system; retention in media void space.',
   'Rainwater Harvesting': 'Cistern storing roof runoff for reuse; sized by demand-return period.',
   'Impervious Surface Disconnection': 'Routes impervious runoff onto pervious ground.',
+  'Infiltration':         'Stone trench or surface basin that infiltrates runoff into the subsoil within 72 hours.',
 };
 
 export function renderBmpCatalogPage(project, bmps) {

@@ -402,13 +402,15 @@ export function bioInfiltrationCheck({ subType, saTop, saBot, ksat, sv, dSump })
            ksatOk: k >= BIO_MIN_KSAT, tdDays: BIO_TD_DAYS, svInfiltrate, dSumpMax, drains, steps };
 }
 
-// Default Ksat (template PP col I / Bio col AB): for PP Enhanced /
-// Underdrained Enhanced and Bio Enhanced / Enhanced w/ Underdrain, the
-// PARAMS_Ksat value of the most restrictive HSG (D > C > B > A) with area in
-// the BMP's CDA on CDA_Proposed; no HSG or any other sub-type → 0.
+// Default Ksat (template PP col I / Bio col AB / Infiltration col CT): for
+// PP Enhanced / Underdrained Enhanced, Bio Enhanced / Enhanced w/ Underdrain
+// and Infiltration Trench / Basin, the PARAMS_Ksat value of the most
+// restrictive HSG (D > C > B > A) with area in the BMP's CDA on
+// CDA_Proposed; no HSG or any other sub-type → 0.
 const KSAT_SUBTYPES = {
   'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
+  'Infiltration':       ['Trench', 'Basin'],
 };
 export function defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable }) {
   if (!(KSAT_SUBTYPES[bmpType] || []).includes(subType)) return 0;
@@ -529,6 +531,68 @@ export function greenRoofSv(g, subType) {
         sub:    `${fx(sa)} × ((${fx(d)} × ${eta1Invalid ? 'not a number' : fx(eta1)}) + (${fx(dl)} × ${fx(eta2)})) / 12${tail}`,
         eval:   eta1Invalid ? 'ŋ1 not a number → #VALUE! → no Sv'
           : `${fx(sa)} × ${fx(d * eta1 + dl * eta2)} / 12${tail}`,
+        result: value },
+    ],
+  };
+}
+
+// Infiltration — official SWMP-BMP Calc '3.8 Infiltration' C40:C50
+// (Guidebook §3.8.4 Eqs. 3.11-3.16; §3.8.8 Rv = Sv):
+//   C47 dmax = Ksat·td/ηr (Trench, Eq. 3.11) or Ksat·td (Basin, Eq. 3.15)
+//   C48 "Within range" when d ≤ dmax, else "Out of Range" (72-hour drawdown)
+//   C49 Sv = SA·(ηr·d + Ksat·tf) (Trench, Eq. 3.12) or SA·(d + Ksat·tf)
+//       (Basin, Eq. 3.16)
+// SA = practice area (ft², C40), ηr = stone reservoir porosity (C41,
+// "Typically 0.40"), d = depth (ft, C42), Ksat (ft/d, C43; E43 "Must exceed
+// 0.1 ft/day"), tf = 0.083 d (C44), td = 3 d (C45). DOEE's C46 blank is a
+// trench. Template cols CV / CW. `ksat` / `etaR` are resolved numbers (the
+// entered value or the default), or parse's invalid marker: text makes CV /
+// CW #VALUE! → "" (no dmax, Sv 0 under AO's N()). A basin does not use ηr.
+// A trench ηr of 0 gives no dmax (#DIV/0!) and Sv = SA·Ksat·tf.
+export const INF_TF_DAYS = 0.083;
+export const INF_TD_DAYS = 3;
+export const INF_MIN_KSAT = 0.1;
+export const INF_BASIN_SUBTYPE = 'Basin';
+export const INF_BASIN_MAX_POND_FT = 2;   // Guidebook §3.8.4: ponding ≤ 24 in
+export const INF_CDA_MAX_AC = 2;          // Guidebook §3.8.1: CDA < 2 ac
+const _infNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const _infBad = (v) => v != null && typeof v !== 'number';
+const _infFx = (v) => +Number(v).toFixed(6);
+
+export function infiltrationDmax({ subType, ksat, etaR, d = null }) {
+  const basin = subType === INF_BASIN_SUBTYPE;
+  const invalid = _infBad(ksat) || (!basin && _infBad(etaR));
+  const k = _infNum(ksat), n = _infNum(etaR);
+  const value = invalid || (!basin && n === 0) ? null
+    : basin ? k * INF_TD_DAYS : k * INF_TD_DAYS / n;
+  const dd = typeof d === 'number' && Number.isFinite(d) ? d : null;
+  const withinRange = value == null || dd == null ? null : dd <= value;
+  const expr = basin ? 'dmax = Ksat × t_d' : 'dmax = Ksat × t_d / η_r';
+  return {
+    value, units: 'ft', basin, withinRange,
+    steps: [
+      { expr,
+        sub:    basin ? `${_infFx(k)} × ${INF_TD_DAYS}` : `${_infFx(k)} × ${INF_TD_DAYS} / ${_infFx(n)}`,
+        eval:   value == null ? 'not computed' : `${_infFx(value)}`,
+        result: value },
+    ],
+  };
+}
+
+export function infiltrationSv({ subType, sa, d, ksat, etaR }) {
+  const basin = subType === INF_BASIN_SUBTYPE;
+  const invalid = _infBad(ksat) || (!basin && _infBad(etaR));
+  const A = _infNum(sa), dd = _infNum(d), k = _infNum(ksat), n = _infNum(etaR);
+  const value = invalid ? 0
+    : basin ? A * (dd + k * INF_TF_DAYS) : A * (n * dd + k * INF_TF_DAYS);
+  return {
+    value, units: 'cf', basin,
+    steps: [
+      { expr:   basin ? 'Sv = SA × (d + Ksat × t_f)' : 'Sv = SA × (η_r × d + Ksat × t_f)',
+        sub:    basin ? `${_infFx(A)} × (${_infFx(dd)} + ${_infFx(k)} × ${INF_TF_DAYS})`
+          : `${_infFx(A)} × (${_infFx(n)} × ${_infFx(dd)} + ${_infFx(k)} × ${INF_TF_DAYS})`,
+        eval:   invalid ? 'not a number → #VALUE! → no Sv'
+          : `${_infFx(A)} × ${_infFx(basin ? dd + k * INF_TF_DAYS : n * dd + k * INF_TF_DAYS)}`,
         result: value },
     ],
   };
