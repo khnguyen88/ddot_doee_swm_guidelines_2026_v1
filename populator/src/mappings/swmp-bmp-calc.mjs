@@ -75,9 +75,13 @@
 //     whose Sub-Type has no PARAMS row (template Sv = 0, no credit) gets no
 //     file, only the "not in PARAMS" warning.
 //
+// NOT populated:
+//   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
+//        comes from DOEE's separate RWH calculator (rainwater-harvesting.mjs),
+//        so an RWH BMP gets no file here (a tree count on its row still
+//        gives it a tree-sheet file).
 // NOT populated — the template's BMP sheet has no type or inputs for these:
 //   3.2  Green Roof
-//   3.3  Rainwater Harvesting
 //   3.4  Impervious Surface Disconnection
 //   3.8  Infiltration
 //   3.10, 3.11  SW Ponds + Wetlands

@@ -13,6 +13,7 @@ test('BMP_TYPE_SPECS: SWMP-BMP Calc sheet per type', () => {
     'Dry Swale':          '3.9 O-2 Dry Swale',
     'Wet Swale':          '3.9 O-3 Wet Swale',
     'Grass Channel':      '3.9 O-1 Grass Channel',
+    'Rainwater Harvesting': null,   // '3.3' has no inputs: the RWH calculator instead
     'Planted Trees':      '3.14 Tree Planting Preservation',
     'Preserve Trees':     '3.14 Tree Planting Preservation',
   });
@@ -21,8 +22,9 @@ test('BMP_TYPE_SPECS: SWMP-BMP Calc sheet per type', () => {
 });
 
 test('SWMP-BMP Calc skipIf follows BMP_TYPE_SPECS', () => {
-  for (const type of Object.keys(BMP_TYPE_SPECS)) {
-    assert.equal(swmp.skipIf({ bmps: [{ name: 'X', type }] }), null, type);
+  for (const [type, spec] of Object.entries(BMP_TYPE_SPECS)) {
+    assert.equal(swmp.skipIf({ bmps: [{ name: 'X', type }] }),
+      spec.swmpSheet ? null : 'no supported-type BMPs in template', type);
   }
   assert.equal(swmp.skipIf({ bmps: [{ name: 'X', type: 'Green Roof' }] }),
     'no supported-type BMPs in template');

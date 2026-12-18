@@ -18,6 +18,8 @@
 //   Wet Swale: permanent pool + extended-detention volume (template AG = AE + AF).
 //   Grass Channel: the design-storm volume (template CX; SWMP-BMP Calc
 //     '3.9 O-1' D22, Guidebook Eq. 3.22), only with a PARAMS row (AO gate).
+//   Rainwater Harvesting: the Sv from DOEE's RWH calculator (template CO;
+//     'Storage Volume Results (in ft3)' row 20), only with a PARAMS row.
 
 export const PP_TF_DAYS = 0.083;
 
@@ -32,6 +34,9 @@ export const BMP_TYPE_SPECS = {
   'Dry Swale':          { params: true,  swmpSheet: '3.9 O-2 Dry Swale' },
   'Wet Swale':          { params: true,  swmpSheet: '3.9 O-3 Wet Swale' },
   'Grass Channel':      { params: true,  swmpSheet: '3.9 O-1 Grass Channel' },
+  // '3.3 Rainwater Harvesting' has no inputs: the Sv comes from DOEE's
+  // separate RWH calculator (rainwater-harvesting.mjs), so no SWMP file.
+  'Rainwater Harvesting': { params: true, swmpSheet: null },
   'Planted Trees':      { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
   'Preserve Trees':     { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
 };
@@ -155,6 +160,9 @@ export function bmpSv(bmp, parsed) {
   }
   if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
     return _num(bmp.grassChannel.sv);
+  }
+  if (bmp.type === 'Rainwater Harvesting' && bmp.rwh) {
+    return _num(bmp.rwh.sv);
   }
   return null;
 }

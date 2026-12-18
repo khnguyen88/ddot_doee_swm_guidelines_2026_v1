@@ -28,6 +28,11 @@
 #     Actual is a documented deviation (the official sheet computes DOEE Eq.
 #     3.23) and is reported as expected, not as a mismatch. A SWMP-BMP Calc
 #     output that matches no template BMP counts as a mismatch.
+#   Rainwater Harvesting calculator per RWH BMP (Input L7 / L9 = its CDA):
+#     the 1.7" storm volume 'P" storm'!Q17 = L4·0.623377·(0.95·L7 + 0.25·L9)
+#     (gal; 0.623377 gal per SF-inch) converted back, Q17 / 0.623377 / 12 = AR
+#     (DOEE's General Retention P, same weights), and every cell of
+#     'Storage Volume Results (in ft3)' row 20 (Sv per cistern) is a number.
 # export-official.mjs also writes an MSI variant (<Name>-MSI) and an AWDZ variant
 # (<Name>-AWDZ, General Retention only) of each sample, plus the Edge variant
 # (populator/tools/edge_variant.py).
@@ -233,6 +238,22 @@ try {
         }
         Add-Check "$lbl Sv" $sv $t.AO
         Add-Check "$lbl Rv(structural)" $rv ((Get-Num $t.AQ) - $t.AN)
+      } elseif ($it.target -eq 'rainwater-harvesting') {
+        if ($null -eq $it.bmp -or -not $tBmp.ContainsKey($it.bmp.name)) {
+          [void]$mism.Add("$sample RWH output '$($it.file)' matches no template BMP"); continue
+        }
+        $t = $tBmp[$it.bmp.name]
+        $wb = Open-Calc $path
+        try {
+          $q17 = $wb.Worksheets.Item('P" storm').Range('Q17').Value2
+          $row20 = $wb.Worksheets.Item('Storage Volume Results (in ft3)').Range('C20:O20').Value2
+        } finally { $wb.Close($false) }
+        $lbl = "$sample RWH $($it.bmp.name)"
+        Add-Check "$lbl 1.7in storm volume (P storm Q17 / 0.623377 / 12) = AR" ((Get-Num $q17) / 0.623377 / 12) $t.AR
+        foreach ($v in $row20) {
+          $script:n++
+          if ($null -eq (Get-Num $v) -or -not ($v -is [double])) { [void]$mism.Add("$lbl row 20 Sv not a number: $v") }
+        }
       }
     }
   }
