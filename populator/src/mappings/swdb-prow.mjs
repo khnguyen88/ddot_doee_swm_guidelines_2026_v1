@@ -159,6 +159,10 @@ export const target = {
     {
       sheet: 'Drainage Areas',
       firstDataRow: 4,
+      maxRows: 500,   // rows 4..503
+      limitLabel: "SWDB 'Drainage Areas'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,
       columns: [
         // B = Drainage Area Number is an AUTO-FORMULA — do NOT write.
@@ -190,6 +194,10 @@ export const target = {
     {
       sheet: 'BMPs',
       firstDataRow: 4,
+      maxRows: 500,   // rows 4..503
+      limitLabel: "SWDB 'BMPs'",
+      rowNoun: 'BMP rows',
+      rowName: (r) => r.name,
       source: bmpRowsWithTreeRows,
       columns: [
         // B = BMP ID Number is an auto-formula in the blank — do NOT write.

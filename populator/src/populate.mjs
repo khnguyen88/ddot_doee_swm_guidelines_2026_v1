@@ -133,7 +133,15 @@ export async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}
   }
 
   for (const table of (effective.tables ?? [])) {
-    const rows = rowsForTable(table, parsed);
+    let rows = rowsForTable(table, parsed);
+    // maxRows: the official table's fixed data-row count. A row past it would
+    // land outside the workbook's formulas (or on a total row), so it is not
+    // written at all and one warning names what was dropped.
+    if (Number.isInteger(table.maxRows) && rows.length > table.maxRows) {
+      const dropped = rows.slice(table.maxRows);
+      rows = rows.slice(0, table.maxRows);
+      warnings.push(rowLimitWarning(table, dropped));
+    }
     rows.forEach((row, i) => {
       const rowNum = table.firstDataRow + i;
       for (const col of table.columns) {
@@ -151,6 +159,18 @@ export async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}
   const saved = await saveOutputs(xlsx, mapping.filename, mapping, options);
   if (saved.length > 1) return { targetId: mapping.id, outputs: saved, warnings };
   return { targetId: mapping.id, filename: saved[0].filename, blob: saved[0].blob, warnings };
+}
+
+// "General Retention '2. BMP Data' holds 49 BMP rows (rows 7–55); 1 row not
+// written: BMP-49". `limitLabel` / `rowNoun` / `rowName` come from the table.
+function rowLimitWarning(table, dropped) {
+  const last = table.firstDataRow + table.maxRows - 1;
+  const label = table.limitLabel ?? `'${table.sheet}'`;
+  const noun = table.rowNoun ?? 'rows';
+  const nameOf = table.rowName ?? ((r) => r?.name ?? r?.sdaId ?? '?');
+  const n = dropped.length;
+  return `${label} holds ${table.maxRows} ${noun} (rows ${table.firstDataRow}–${last}); ` +
+    `${n} row${n === 1 ? '' : 's'} not written: ${dropped.map(nameOf).join(', ')}`;
 }
 
 // The .xlsx output, plus — for mappings that offer it (SWMP-BMP Calc) and only

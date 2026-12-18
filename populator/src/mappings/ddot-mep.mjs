@@ -115,6 +115,10 @@ export const target = {
       tables.push({
         sheet: phase,
         firstDataRow: 12,
+        maxRows: 33,   // rows 12..44; row 45 is the DATOTAL row
+        limitLabel: `DDOT MEP '${phase}'`,
+        rowNoun: 'drainage areas',
+        rowName: (r) => r.sdaId,
         source: _uniqueSdaRows,
         columns,
       });

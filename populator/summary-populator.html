@@ -1418,7 +1418,15 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
   }
 
   for (const table of (effective.tables ?? [])) {
-    const rows = rowsForTable(table, parsed);
+    let rows = rowsForTable(table, parsed);
+    // maxRows: the official table's fixed data-row count. A row past it would
+    // land outside the workbook's formulas (or on a total row), so it is not
+    // written at all and one warning names what was dropped.
+    if (Number.isInteger(table.maxRows) && rows.length > table.maxRows) {
+      const dropped = rows.slice(table.maxRows);
+      rows = rows.slice(0, table.maxRows);
+      warnings.push(rowLimitWarning(table, dropped));
+    }
     rows.forEach((row, i) => {
       const rowNum = table.firstDataRow + i;
       for (const col of table.columns) {
@@ -1436,6 +1444,18 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
   const saved = await saveOutputs(xlsx, mapping.filename, mapping, options);
   if (saved.length > 1) return { targetId: mapping.id, outputs: saved, warnings };
   return { targetId: mapping.id, filename: saved[0].filename, blob: saved[0].blob, warnings };
+}
+
+// "General Retention '2. BMP Data' holds 49 BMP rows (rows 7–55); 1 row not
+// written: BMP-49". `limitLabel` / `rowNoun` / `rowName` come from the table.
+function rowLimitWarning(table, dropped) {
+  const last = table.firstDataRow + table.maxRows - 1;
+  const label = table.limitLabel ?? `'${table.sheet}'`;
+  const noun = table.rowNoun ?? 'rows';
+  const nameOf = table.rowName ?? ((r) => r?.name ?? r?.sdaId ?? '?');
+  const n = dropped.length;
+  return `${label} holds ${table.maxRows} ${noun} (rows ${table.firstDataRow}–${last}); ` +
+    `${n} row${n === 1 ? '' : 's'} not written: ${dropped.map(nameOf).join(', ')}`;
 }
 
 // The .xlsx output, plus — for mappings that offer it (SWMP-BMP Calc) and only
@@ -1756,7 +1776,7 @@ const target_0 = (() => {
 //     The blank ships example inputs D9 = 1, E9 = No, L9 = AB9 = 10000: cleared.
 //
 //   Sheet "2. BMP Data":
-//     Per-BMP table starts at row 7 (rows 7..24 available):
+//     Per-BMP table starts at row 7 (rows 7..55 available):
 //       B = BMP ID (auto = CONCATENATE(C,"-",D))
 //       C = SDA Number (integer)      D = BMP Number in SDA
 //       E = BMP Name (optional)       F = BMP Group (dropdown from 'BMP Types'!A)
@@ -1828,6 +1848,7 @@ return {
     ], warnings: [
       ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
+      ...sdaLookupRangeWarnings(parsed, ms4),
     ] };
   },
   // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
@@ -1853,6 +1874,10 @@ return {
     {
       sheet: '1. Site Drainage Areas',
       firstDataRow: 9,
+      maxRows: 17,   // rows 9..25
+      limitLabel: "General Retention '1. Site Drainage Areas'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,  // function source — see populate.mjs rowsForTable
       columns: [
         { col: 'D', from: '*derive:sdaNumber' },
@@ -1888,6 +1913,10 @@ return {
     {
       sheet: '2. BMP Data',
       firstDataRow: 7,
+      maxRows: 49,   // rows 7..55; each tree class is its own row
+      limitLabel: "General Retention '2. BMP Data'",
+      rowNoun: 'BMP rows',
+      rowName: (r) => r.name,
       source: bmpRowsWithTreeRows,
       columns: [
         { col: 'C', from: '*derive:bmpSdaNumber' },
@@ -1917,6 +1946,10 @@ return {
     {
       sheet: '3. Detention',
       firstDataRow: 8,
+      maxRows: 17,   // rows 8..24
+      limitLabel: "General Retention '3. Detention'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,
       columns: [
         { col: 'G', from: '*derive:detentionNaturalCn' },
@@ -2038,6 +2071,21 @@ function ms4Warnings(parsed) {
   return [`'1. Site Drainage Areas' D4 left blank: PROJECT B5 "Sewer System (DOEE MS4 / CSS)" = "${v ?? ''}" is not ` +
     `on DOEE's list (${DOEE_MS4.join(', ')}) — choose one in the official workbook; DOEE's ` +
     `vehicular access volume, 50% retention and detention checks depend on it`];
+}
+
+// DOEE quirk: '2. BMP Data' O7 (the BMP's ½·0.95·P/12·N minimum-requirement
+// volume) finds the BMP's SDA with VLOOKUP(C7,'1. Site Drainage Areas'!$D$5:$E$21,
+// 2,FALSE): only SDA rows 9..21 (the first 13 SDAs) are in range, so under an
+// MS4 sewer system a BMP in the 14th–17th SDA gets #N/A. Warn only.
+const VLOOKUP_SDA_ROWS = 13;
+function sdaLookupRangeWarnings(parsed, ms4) {
+  if (ms4 !== 'Tidal MS4' && ms4 !== 'Non-tidal MS4') return [];
+  const n = _uniqueSdaRows(parsed).length;
+  if (n <= VLOOKUP_SDA_ROWS) return [];
+  return [`General Retention '2. BMP Data' O7 looks up each BMP's SDA in ` +
+    `'1. Site Drainage Areas'!$D$5:$E$21, which reaches only the first ${VLOOKUP_SDA_ROWS} SDA rows (9–21): ` +
+    `this ${ms4} project has ${n} SDAs, so DOEE's minimum-requirement columns show #N/A for BMPs ` +
+    `in SDA rows 22–25 — DOEE calculator limitation, check those BMPs by hand`];
 }
 
 // Strip "SDA-" prefix and return an integer.  "SDA-7" → 7, "7" → 7.
@@ -2242,6 +2290,10 @@ return {
       tables.push({
         sheet: phase,
         firstDataRow: 12,
+        maxRows: 33,   // rows 12..44; row 45 is the DATOTAL row
+        limitLabel: `DDOT MEP '${phase}'`,
+        rowNoun: 'drainage areas',
+        rowName: (r) => r.sdaId,
         source: _uniqueSdaRows,
         columns,
       });
@@ -2516,6 +2568,10 @@ return {
     {
       sheet: 'Drainage Areas',
       firstDataRow: 4,
+      maxRows: 500,   // rows 4..503
+      limitLabel: "SWDB 'Drainage Areas'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,
       columns: [
         // B = Drainage Area Number is an AUTO-FORMULA — do NOT write.
@@ -2547,6 +2603,10 @@ return {
     {
       sheet: 'BMPs',
       firstDataRow: 4,
+      maxRows: 500,   // rows 4..503
+      limitLabel: "SWDB 'BMPs'",
+      rowNoun: 'BMP rows',
+      rowName: (r) => r.name,
       source: bmpRowsWithTreeRows,
       columns: [
         // B = BMP ID Number is an auto-formula in the blank — do NOT write.

@@ -25,7 +25,7 @@
 //     The blank ships example inputs D9 = 1, E9 = No, L9 = AB9 = 10000: cleared.
 //
 //   Sheet "2. BMP Data":
-//     Per-BMP table starts at row 7 (rows 7..24 available):
+//     Per-BMP table starts at row 7 (rows 7..55 available):
 //       B = BMP ID (auto = CONCATENATE(C,"-",D))
 //       C = SDA Number (integer)      D = BMP Number in SDA
 //       E = BMP Name (optional)       F = BMP Group (dropdown from 'BMP Types'!A)
@@ -99,6 +99,7 @@ export const target = {
     ], warnings: [
       ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
+      ...sdaLookupRangeWarnings(parsed, ms4),
     ] };
   },
   // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
@@ -124,6 +125,10 @@ export const target = {
     {
       sheet: '1. Site Drainage Areas',
       firstDataRow: 9,
+      maxRows: 17,   // rows 9..25
+      limitLabel: "General Retention '1. Site Drainage Areas'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,  // function source — see populate.mjs rowsForTable
       columns: [
         { col: 'D', from: '*derive:sdaNumber' },
@@ -159,6 +164,10 @@ export const target = {
     {
       sheet: '2. BMP Data',
       firstDataRow: 7,
+      maxRows: 49,   // rows 7..55; each tree class is its own row
+      limitLabel: "General Retention '2. BMP Data'",
+      rowNoun: 'BMP rows',
+      rowName: (r) => r.name,
       source: bmpRowsWithTreeRows,
       columns: [
         { col: 'C', from: '*derive:bmpSdaNumber' },
@@ -188,6 +197,10 @@ export const target = {
     {
       sheet: '3. Detention',
       firstDataRow: 8,
+      maxRows: 17,   // rows 8..24
+      limitLabel: "General Retention '3. Detention'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,
       columns: [
         { col: 'G', from: '*derive:detentionNaturalCn' },
@@ -309,6 +322,21 @@ function ms4Warnings(parsed) {
   return [`'1. Site Drainage Areas' D4 left blank: PROJECT B5 "Sewer System (DOEE MS4 / CSS)" = "${v ?? ''}" is not ` +
     `on DOEE's list (${DOEE_MS4.join(', ')}) — choose one in the official workbook; DOEE's ` +
     `vehicular access volume, 50% retention and detention checks depend on it`];
+}
+
+// DOEE quirk: '2. BMP Data' O7 (the BMP's ½·0.95·P/12·N minimum-requirement
+// volume) finds the BMP's SDA with VLOOKUP(C7,'1. Site Drainage Areas'!$D$5:$E$21,
+// 2,FALSE): only SDA rows 9..21 (the first 13 SDAs) are in range, so under an
+// MS4 sewer system a BMP in the 14th–17th SDA gets #N/A. Warn only.
+const VLOOKUP_SDA_ROWS = 13;
+function sdaLookupRangeWarnings(parsed, ms4) {
+  if (ms4 !== 'Tidal MS4' && ms4 !== 'Non-tidal MS4') return [];
+  const n = _uniqueSdaRows(parsed).length;
+  if (n <= VLOOKUP_SDA_ROWS) return [];
+  return [`General Retention '2. BMP Data' O7 looks up each BMP's SDA in ` +
+    `'1. Site Drainage Areas'!$D$5:$E$21, which reaches only the first ${VLOOKUP_SDA_ROWS} SDA rows (9–21): ` +
+    `this ${ms4} project has ${n} SDAs, so DOEE's minimum-requirement columns show #N/A for BMPs ` +
+    `in SDA rows 22–25 — DOEE calculator limitation, check those BMPs by hand`];
 }
 
 // Strip "SDA-" prefix and return an integer.  "SDA-7" → 7, "7" → 7.
