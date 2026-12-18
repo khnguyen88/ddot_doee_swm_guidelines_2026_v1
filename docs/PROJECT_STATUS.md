@@ -1,16 +1,16 @@
 # Project status
 
-**Status (2026-12-17):** v1 is the active version. A v2 rewrite is on hold; the open items below are the v1 backlog.
+**Status (2026-12-18):** v1 is the active version. A v2 rewrite is on hold; the open items below are the v1 backlog.
 
 ## What the project delivers
 
 | Artifact | What it is |
 |---|---|
 | `SW_Required_Provided_DOEE_EISA438.xlsx` | Blank project template (Python/openpyxl generator in `workbook/`) |
-| `..._SAMPLE_MinnesotaAve / _Trail / _TwoMethods.xlsx` | Filled, anonymous sample projects (the only copy of app test data) |
+| `..._SAMPLE_MinnesotaAve / _Trail / _TwoMethods / _BmpTypes.xlsx` | Filled, anonymous sample projects (the only copy of app test data) |
 | Summary Calculator | Filled template → print-ready DOEE submission deck |
 | Populator | Filled template → the five official DOEE/DDOT submission workbooks (macro-free `.xlsx`) |
-| Education | Four-block walkthrough of every calculation, EISA 438 in all three methods |
+| Education | Four-block walkthrough of every calculation (a page per BMP type), EISA 438 in all three methods; demos for MinnesotaAve, Trail and BmpTypes |
 | Comp Sheets | Per-BMP computation sheets (print + live-formula Excel) for Bioretention, Dry Swale, Permeable Pavement |
 | `docs/`, `summary/` | Source regulations, guidebooks, DOEE training decks and our digests |
 
@@ -31,15 +31,32 @@
 - **General Retention MS4 classification (D4)** — PROJECT B5 (`PROJECT_MS4`, now "Sewer System (DOEE MS4 / CSS)") offers DOEE's four values: Tidal MS4, Non-tidal MS4, CSS w/ GI, CSS w/ tunnels. The populator writes D4 only for one of those (older "MS4" / "CSS" / "Non-MS4" workbooks still parse; D4 is left blank with a warning). Samples: MinnesotaAve Tidal MS4, TwoMethods Non-tidal MS4, Trail CSS w/ GI. With DOEE's MS4 checks now active, MinnesotaAve's SDAs 1, 2, 6, 7, 9 and 10 retain under 50% of SWRv and TwoMethods' SDA 1 fails 'Runoff from Vehicular Access Areas' (BMP vehicular area 8,400 sf < SDA 15,100 sf), so DOEE reports those SDAs' minimum requirements as not met.
 - **DOEE MS4 minimum requirements in the template and apps** — DOEE_SDA N–O, DOEE_BMP_DATA L–R and DOEE_COMPLIANCE G–N mirror the official General Retention checks ('1. Site Drainage Areas' AK, AL, AT, AX–BD; '2. BMP Data' O, T, V, W, Y). DOEE_COMPLIANCE Status now reads "✗ FAIL — min. req." when an SDA retains its SWRv but fails them. A Tidal MS4 site skips the 2-yr detention check (official '3. Detention' AD7) in DOEE_DETENTION, DOEE_DETENTION_BMP, the deck, education and comp sheets. The summary deck and education show the same checks (`doeeMinimumRequirements`). Template and DOEE agree: MinnesotaAve SDAs 1, 2, 6, 7, 9, 10 and TwoMethods SDA 1 = No; Trail = Yes. The cross-check now compares these columns too.
 
+## Closed on 2026-12-18
+
+- **Five newer DOEE BMP types** (was backlog item 1) — Grass Channel (Guidebook §3.9 O-1), Rainwater Harvesting (§3.3), Impervious Surface Disconnection (§3.4), Green Roof (§3.2) and Infiltration (§3.8) are in the template, the engine, the summary deck (a page per type), the education app (a four-block page per type, worked from the BmpTypes sample, which is now a bundled demo) and the populator (General Retention, SWDB, the SWMP-BMP Calc fan-out sheets 3.2 / 3.4 / 3.8 / 3.9 O-1, and one RWH calculator per RWH BMP). The `SAMPLE_BmpTypes` sample holds one BMP per type / sub-type; the real-Excel cross-check covers it and the `NewTypesEdge` variant. Decisions approved along the way:
+  - **Disconnection:** no storage, so Sv := Rv = rate × SAp / 100 (D-1 A/B 4, D-1 C/D 2, D-2 6, D-3 4; official '3.4' D26:D29).
+  - **Grass Channel:** Sv is the typed design-storm volume (BMP col CX); Rv = 0.1·Sv, 0.3·Sv with amended soils (official '3.9 O-1' E22). DOEE GR counts the rest as "treated", but §3.9.8 does not accept it as a TSS practice; the apps say so.
+  - **Green Roof:** the §3.2.1 1:1 run-on limit is a warning only; the Max BMP Credit is not reduced.
+  - **Rainwater Harvesting:** Sv is typed from DOEE's RWH calculator ('Storage Volume Results (in ft3)' row 20); the populator builds one RWH calculator per RWH BMP and fills only Input L7 / L9.
+  - **Infiltration:** a blank Ksat falls back to the PARAMS_Ksat default of the CDA's most restrictive HSG, with a warning that infiltration needs a field-measured Ksat.
+  - **Guidebook-only limits** (CDA size, basin ponding, SAp minimum, rooftop maximum, footprint) are ⚠ warnings; only the official sheets' own checks and missing / invalid inputs are ✗.
+  - **DOEE 13-SDA lookup quirk** in the MS4 minimum requirements (item 7 below) is warned about, not reproduced.
+- **Populator row limits** — every official table is capped at its real rows (General Retention 17 SDAs / 49 BMP rows, SWDB 500, DDOT MEP 33 per phase); overflow rows are dropped with a warning naming them, never written past the table.
+- **Populator bundle fix** — the single-file populator did not bundle `src/mappings/train.mjs`, so General Retention and SWDB threw "trainWarnings is not defined" and were skipped for every project. `build.js` now bundles it, and the smoke test fails if any mapping other than Rainwater Harvesting is skipped.
+
 ## Open items (v1 backlog)
 
-1. **Template types the official SWMP-BMP Calc has but the template doesn't:** Green Roof, Rainwater Harvesting, Impervious Disconnection, Infiltration, Grass Channel. Needs new template BMP types and inputs before the populator can fill them.
-2. **Comp sheets** cover Bioretention, Dry Swale and Permeable Pavement (incl. Standard); not Wet Swale (no geometry to compute — Sv = pool + ED as entered).
+1. *(Closed 2026-12-18: the five newer BMP types — see above.)*
+2. **Comp sheets** cover Bioretention, Dry Swale and Permeable Pavement (incl. Standard); not Wet Swale (no geometry to compute — Sv = pool + ED as entered), and not yet Green Roof or Infiltration, the two newer types with real sizing geometry (Grass Channel, RWH and Disconnection have no geometry beyond one typed value).
 3. **PP Standard defaults:** the sizing check applies the template's 1.0 ft minimum reservoir depth (no DOEE rule either way), and Ksat has no HSG default (user-typed). Revisit if DOEE guidance says otherwise.
 4. **Mixed MLD + MSI sites:** the template's Trigger Type is project-wide, so a site with both can't be represented per SDA.
 5. **DOEE detention vs template mirror:** DOEE's '3. Detention' reads only MLD/PROW areas and zeroes PROW SDAs; the template's DOEE_DETENTION mirror computes every SDA. Project-specific detention CNs are not written (DOEE's CN cells are formulas).
 6. **The SWMP-BMP Calc output is `.xlsx` by default; an opt-in `.xlsm` copy is also offered.** The official file is `.xlsm`. Both downloads are macro-free: the VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block them; the `.xlsm` differs only in package type (Excel opens it as FileFormat 52 with no VBA project; `olevba` finds no macros). Still confirm which extension DOEE accepts; spot-check a download with Microsoft Defender.
 7. **DOEE quirk, '2. BMP Data' col O:** its VLOOKUP of the BMP's SDA reads only 'Site Data' D5:E21, the rows for SDAs 1–13 ('1. Site Drainage Areas' rows 9–21), so DOEE returns #N/A in O (and Y) for BMPs in SDAs 14–17. The template's DOEE_BMP_DATA N looks the SDA up over all 20 rows and computes a real minimum vehicular volume instead. Expect that difference only on sites with more than 13 SDAs; none of the samples has one.
+8. **Train routing past the BMP row limit:** when a project has more than 49 BMP rows, the populator drops the overflow rows from General Retention '2. BMP Data', but an upstream BMP that is written can still name a dropped downstream BMP in col X. DOEE's SUMIFS then routes its volume nowhere. Clear col X (with a warning) when the downstream BMP was dropped.
+9. **Infiltration ηr > 1:** the template (CZ) and the summary deck warn "⚠ Infil ηr > 1 (enter as a decimal)"; the populator does not.
+10. **PP / Bioretention Ksat typed as text:** the template's Sv errors (#VALUE!), but the apps treat the text as blank and fall back to the HSG default Ksat, so they credit storage the template does not. Read it as `isInvalidNumber` and credit 0, as Green Roof and Infiltration already do.
+11. **Case-sensitive lookups in the deck:** `_cdaFor` (summary deck and education) compares CDA_ID exactly and the engine's `bmpDesignFor` compares Type / Sub-Type exactly, while the template's lookups (and the one-CDA-per-BMP check) ignore case. A BMP whose CDA_ID or Sub-Type differs only in case loses its page's CDA cap trace or PARAMS row there.
 
 ## Lessons learned (keep for any rewrite)
 
