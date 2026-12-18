@@ -407,7 +407,8 @@ export function bioInfiltrationCheck({ subType, saTop, saBot, ksat, sv, dSump })
 // and Infiltration Trench / Basin, the PARAMS_Ksat value of the most
 // restrictive HSG (D > C > B > A) with area in the BMP's CDA on
 // CDA_Proposed; no HSG or any other sub-type → 0.
-const KSAT_SUBTYPES = {
+// Kept equal to the template's KSAT_SUBTYPES (tests/ksat-subtypes-sync.test.mjs).
+export const KSAT_SUBTYPES = {
   'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
   'Infiltration':       ['Trench', 'Basin'],
@@ -552,6 +553,7 @@ export function greenRoofSv(g, subType) {
 export const INF_TF_DAYS = 0.083;
 export const INF_TD_DAYS = 3;
 export const INF_MIN_KSAT = 0.1;
+export const INF_TRENCH_SUBTYPE = 'Trench';
 export const INF_BASIN_SUBTYPE = 'Basin';
 export const INF_BASIN_MAX_POND_FT = 2;   // Guidebook §3.8.4: ponding ≤ 24 in
 export const INF_CDA_MAX_AC = 2;          // Guidebook §3.8.1: CDA < 2 ac

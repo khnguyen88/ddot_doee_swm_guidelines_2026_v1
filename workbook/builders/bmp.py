@@ -155,13 +155,33 @@ BMP_PARAM_ROWS += [bmp2_entry(GR_TYPE, sub) for sub in GR_SUBTYPES]
 # but the template needs a sub-type for any PARAMS credit. PARAMS_BMP2 rows
 # 103 / 104: n_reservoir 0.40 (C41), multiplier 1.0 (Rv = Sv), td 3 (C45).
 INF_TYPE = "Infiltration"
-INF_SUBTYPES = ("Trench", "Basin")
+INF_TRENCH_SUBTYPE = "Trench"
 INF_BASIN_SUBTYPE = "Basin"
+INF_SUBTYPES = (INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE)
 INF_TF_DAYS = 0.083        # '3.8' C44: time to fill (days)
 INF_TD_DAYS = 3            # '3.8' C45: maximum drawdown (days)
 INF_MIN_KSAT = 0.1         # '3.8' E43: "Must exceed 0.1 ft/day"
 INF_BASIN_MAX_POND_FT = 2  # Guidebook §3.8.4: basin ponding ≤ 24 in
 BMP_PARAM_ROWS += [bmp2_entry(INF_TYPE, sub) for sub in INF_SUBTYPES]
+
+
+# Sub-types whose Ksat defaults to PARAMS_Ksat of the CDA's most restrictive
+# HSG (PP col I, Bio col AB, Infiltration col CT). The apps keep the same
+# lists (calc.mjs / bmp-sv.mjs KSAT_SUBTYPES; ksat-subtypes-sync test).
+KSAT_SUBTYPES = {
+    "Permeable Pavement": ("Enhanced", "Underdrained Enhanced"),
+    "Bioretention": ("Enhanced", "Enhanced w/ Underdrain"),
+    INF_TYPE: INF_SUBTYPES,
+}
+
+
+def _hsg_ksat_default(r: int, subtypes, other: str = "0") -> str:
+    """IF(OR(E=<sub>,...),VLOOKUP(<dominant HSG>,PARAMS_Ksat,2,FALSE),<other>):
+    the HSG default Ksat on one of `subtypes`, else `other`."""
+    subs = ",".join(f'E{r}="{s}"' for s in subtypes)
+    return (f"IF(OR({subs}),"
+            f"VLOOKUP({_cda_dominant_hsg_formula(f'C{r}')},PARAMS_Ksat,2,FALSE),"
+            f"{other})")
 
 
 # J (n_reservoir), S (n_media) and Z (n_gravel) read only PARAMS_BMP, so they
@@ -366,12 +386,7 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
         styles.inp(ws, r, c)
 
     # ── I: PP Ksat — AUTO + USER OK (default from HSG, overridable) ──
-    pp_ksat = (
-        f"=IFERROR("
-        f"IF(OR(E{r}=\"Enhanced\",E{r}=\"Underdrained Enhanced\"),"
-        f"VLOOKUP({_cda_dominant_hsg_formula(f'C{r}')},PARAMS_Ksat,2,FALSE),"
-        f"0),0)"
-    )
+    pp_ksat = f"=IFERROR({_hsg_ksat_default(r, KSAT_SUBTYPES['Permeable Pavement'])},0)"
     styles.inp(ws, r, 9)
     ws.cell(row=r, column=9).value = pp_ksat
 
@@ -439,12 +454,7 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     styles.inp(ws, r, 27)
 
     # ── AB: Bio Ksat — AUTO + USER OK (Enhanced + Enhanced w/ UD → VLOOKUP) ──
-    bio_ksat = (
-        f"=IFERROR("
-        f"IF(OR(E{r}=\"Enhanced\",E{r}=\"Enhanced w/ Underdrain\"),"
-        f"VLOOKUP({_cda_dominant_hsg_formula(f'C{r}')},PARAMS_Ksat,2,FALSE),"
-        f"0),0)"
-    )
+    bio_ksat = f"=IFERROR({_hsg_ksat_default(r, KSAT_SUBTYPES['Bioretention'])},0)"
     styles.inp(ws, r, 28)
     ws.cell(row=r, column=28).value = bio_ksat
 
@@ -511,13 +521,13 @@ def _populate_green_roof(ws, r: int) -> None:
 
 def _inf_ksat_formula(r: int) -> str:
     """CT default: as PP col I, PARAMS_Ksat of the CDA's most restrictive HSG
-    on an Infiltration Trench / Basin row (0 with no HSG or another
-    sub-type); "" on other types. The designer overwrites it with the field
-    Ksat (Guidebook §3.8.1, Appendix P)."""
-    subs = ",".join(f'E{r}="{s}"' for s in INF_SUBTYPES)
+    on an Infiltration Trench / Basin row (0 when the CDA has no HSG); ""
+    on another sub-type (no PARAMS row, so no credit: the Sizing Check then
+    stays "—" as for every PARAMS type with an unknown sub-type) and on
+    other types. The designer overwrites it with the field Ksat (Guidebook
+    §3.8.1, Appendix P)."""
     return (f'=IFERROR(IF(D{r}<>"{INF_TYPE}","",'
-            f'IF(OR({subs}),'
-            f'VLOOKUP({_cda_dominant_hsg_formula(f"C{r}")},PARAMS_Ksat,2,FALSE),0)),0)')
+            f'{_hsg_ksat_default(r, KSAT_SUBTYPES[INF_TYPE], other=chr(34) * 2)}),0)')
 
 
 def _inf_dmax_formula(r: int) -> str:
@@ -799,18 +809,21 @@ INF_BASIN_POND_MSG = "⚠ Basin ponding > 2 ft (§3.8.4)"
 INF_CDA_MAX_SF = 2 * SQFT_PER_ACRE
 INF_CDA_MSG = "⚠ CDA ≥ 2 ac (§3.8.1)"
 INF_FOOTPRINT_MSG = FOOTPRINT_MSG_FMT.format(sa="Infil SA")
+# A trench ηr above 1 was likely entered as a percentage (40 for 0.40).
+INF_ETA_PCT_MSG = "⚠ Infil ηr > 1 (enter as a decimal)"
 
 NO_SIZING_PARAMS_TYPES += (INF_TYPE,)
 NO_SIZING_PARAMS_RULES += [
     (INF_TYPE, lambda r: f"NOT(ISNUMBER(CR{r}))", INF_SA_MISSING_MSG, "fail"),
     (INF_TYPE, lambda r: f"NOT(ISNUMBER(CS{r}))", INF_D_MISSING_MSG, "fail"),
     (INF_TYPE, lambda r: f'AND(CT{r}<>"",NOT(ISNUMBER(CT{r})))', INF_KSAT_TEXT_MSG, "fail"),
-    (INF_TYPE, lambda r: f'AND(E{r}="Trench",NOT(N(CU{r})>0))', INF_ETA_MSG, "fail"),
+    (INF_TYPE, lambda r: f'AND(E{r}="{INF_TRENCH_SUBTYPE}",NOT(N(CU{r})>0))', INF_ETA_MSG, "fail"),
     (INF_TYPE, lambda r: f"AND(OR(ISNUMBER(CT{r}),ISBLANK(CT{r})),N(CT{r})<{INF_MIN_KSAT:g})",
      INF_KSAT_MIN_MSG, "fail"),
     (INF_TYPE, lambda r: f"AND(ISNUMBER(CS{r}),ISNUMBER(CV{r}),CS{r}>CV{r})", INF_DMAX_MSG, "fail"),
     (INF_TYPE, lambda r: (f'AND(E{r}="{INF_BASIN_SUBTYPE}",ISNUMBER(CS{r}),'
                           f'CS{r}>{INF_BASIN_MAX_POND_FT})'), INF_BASIN_POND_MSG, "warn"),
+    (INF_TYPE, lambda r: f'AND(E{r}="{INF_TRENCH_SUBTYPE}",N(CU{r})>1)', INF_ETA_PCT_MSG, "warn"),
     (INF_TYPE, lambda r: f"{_cda_total(r)}>={INF_CDA_MAX_SF:g}", INF_CDA_MSG, "warn"),
     *footprint_rules(INF_TYPE, "CR", "Infil SA"),
 ]

@@ -98,12 +98,13 @@
 //     C40 = SA (BMP col CR), C41 = ηr (CU; the PARAMS 0.40 when the template
 //     default is in place; not written for a basin whose ηr is not a number,
 //     as C47 / C49 do not use it there), C42 = d in feet (CS), C43 = Ksat
-//     (CT, typed, else the HSG default; written only when > 0, with the
-//     default-Ksat warning as for PP / Bio), C46 = Type "Trench" / "Basin".
+//     (CT, typed, else the HSG default; written whenever it is a number, a
+//     negative or 0 too, so the sheet computes what the template does; with
+//     the default-Ksat warning as for PP / Bio), C46 = Type "Trench" / "Basin".
 //     C44 tf (0.083) / C45 td (3) keep the blank's values; C47 dmax, C48
-//     range, C49 Sv, C50 Rv are formulas. A blank SA or d, or a Ksat / trench
-//     ηr that is not a number, gets no file and a warning; an unknown
-//     Sub-Type gets no file.
+//     range, C49 Sv, C50 Rv are formulas. A blank SA or d, a Ksat / trench
+//     ηr that is not a number, or a trench ηr ≤ 0 (C47 #DIV/0!) gets no
+//     file and a warning; an unknown Sub-Type gets no file.
 //
 // NOT populated:
 //   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
@@ -125,7 +126,7 @@
 
 import {
   ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS, DISC_SWMP_ROW, discReceivingArea,
-  greenRoofInputs, greenRoofMwrWarning, GR_IRRIGATED_SUBTYPE, infiltrationInputs, INF_BASIN_SUBTYPE,
+  greenRoofInputs, greenRoofMwrWarning, GR_IRRIGATED_SUBTYPE, infiltrationInputs, INF_BASIN_SUBTYPE, INF_TRENCH_SUBTYPE,
 } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
 import { fanOutNamer } from './fan-out.mjs';
@@ -302,12 +303,14 @@ export const target = {
             warnings.push(`${bmp.name}: Ksat (BMP col CT) is not a number (“${i.ksatInvalid}”) — no SWMP-BMP Calc file.`);
           } else if (!basin && i.etaRInvalid != null) {
             warnings.push(`${bmp.name}: ηr (BMP col CU) is not a number (“${i.etaRInvalid}”) — no SWMP-BMP Calc file.`);
+          } else if (!basin && !(i.etaR > 0)) {
+            warnings.push(`${bmp.name}: ηr (BMP col CU) is 0 or less; the official C47 / C48 would show #DIV/0! — no SWMP-BMP Calc file.`);
           } else {
             cells.push({ sheet, ref: 'C40', value: i.sa });
             if (i.etaRInvalid == null) cells.push({ sheet, ref: 'C41', value: i.etaR });
             cells.push({ sheet, ref: 'C42', value: i.d });
-            if (i.ksat > 0) cells.push({ sheet, ref: 'C43', value: i.ksat });
-            cells.push({ sheet, ref: 'C46', value: basin ? 'Basin' : 'Trench' });
+            if (Number.isFinite(i.ksat)) cells.push({ sheet, ref: 'C43', value: i.ksat });
+            cells.push({ sheet, ref: 'C46', value: basin ? INF_BASIN_SUBTYPE : INF_TRENCH_SUBTYPE });
             const kw = defaultKsatWarning(bmp, parsed);
             if (kw) warnings.push(kw);
           }

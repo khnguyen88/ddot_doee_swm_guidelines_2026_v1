@@ -91,6 +91,7 @@ def test_subtype_dropdown_lists_both_infiltration_sub_types(wb):
 def test_constants_cite_the_official_sheet():
     assert bmp.INF_TYPE == INF
     assert bmp.INF_SUBTYPES == ("Trench", "Basin")
+    assert bmp.INF_TRENCH_SUBTYPE == "Trench"
     assert bmp.INF_BASIN_SUBTYPE == "Basin"
     assert bmp.INF_TF_DAYS == 0.083     # C44
     assert bmp.INF_TD_DAYS == 3         # C45
@@ -112,13 +113,31 @@ def test_plain_inputs_have_no_default(wb, col):
 @pytest.mark.parametrize("r", [6, 31, 55])
 def test_ksat_default_is_the_dominant_hsg_lookup(wb, r):
     """CT: as PP col I, the CDA's most restrictive HSG in PARAMS_Ksat, on
-    an Infiltration Trench / Basin row; 0 when the CDA has no HSG."""
+    an Infiltration Trench / Basin row; 0 when the CDA has no HSG; "" on
+    another sub-type (no PARAMS row)."""
     hsg = bmp._cda_dominant_hsg_formula(f"C{r}")
     assert _f(wb, CT, r) == (
         f'=IFERROR(IF(D{r}<>"{INF}","",'
         f'IF(OR(E{r}="Trench",E{r}="Basin"),'
-        f'VLOOKUP({hsg},PARAMS_Ksat,2,FALSE),0)),0)')
+        f'VLOOKUP({hsg},PARAMS_Ksat,2,FALSE),"")),0)')
     assert hsg in _f(wb, 9, r)          # the same lookup as PP col I
+
+
+def test_one_hsg_ksat_default_helper_for_pp_bio_and_infiltration(wb):
+    """PP col I, Bio col AB and Infiltration col CT share _hsg_ksat_default
+    over KSAT_SUBTYPES; PP / Bio stay byte-identical to their old form."""
+    assert bmp.KSAT_SUBTYPES == {
+        "Permeable Pavement": ("Enhanced", "Underdrained Enhanced"),
+        "Bioretention": ("Enhanced", "Enhanced w/ Underdrain"),
+        INF: ("Trench", "Basin"),
+    }
+    hsg = bmp._cda_dominant_hsg_formula("C6")
+    assert _f(wb, 9) == (f'=IFERROR(IF(OR(E6="Enhanced",E6="Underdrained Enhanced"),'
+                         f'VLOOKUP({hsg},PARAMS_Ksat,2,FALSE),0),0)')
+    assert _f(wb, 28) == (f'=IFERROR(IF(OR(E6="Enhanced",E6="Enhanced w/ Underdrain"),'
+                          f'VLOOKUP({hsg},PARAMS_Ksat,2,FALSE),0),0)')
+    for col, t in ((9, "Permeable Pavement"), (28, "Bioretention")):
+        assert _f(wb, col) == f"=IFERROR({bmp._hsg_ksat_default(6, bmp.KSAT_SUBTYPES[t])},0)"
 
 
 @pytest.mark.parametrize("r", [6, 31, 55])
@@ -203,6 +222,7 @@ def test_infiltration_messages():
     assert bmp.INF_BASIN_POND_MSG == "⚠ Basin ponding > 2 ft (§3.8.4)"
     assert bmp.INF_CDA_MSG == "⚠ CDA ≥ 2 ac (§3.8.1)"
     assert bmp.INF_FOOTPRINT_MSG == "⚠ CDA BMP area ≠ Infil SA"
+    assert bmp.INF_ETA_PCT_MSG == "⚠ Infil ηr > 1 (enter as a decimal)"
 
 
 def test_infiltration_rules_in_order():
@@ -215,6 +235,7 @@ def test_infiltration_rules_in_order():
                      (bmp.INF_KSAT_MIN_MSG, "fail"),
                      (bmp.INF_DMAX_MSG, "fail"),
                      (bmp.INF_BASIN_POND_MSG, "warn"),
+                     (bmp.INF_ETA_PCT_MSG, "warn"),
                      (bmp.INF_CDA_MSG, "warn"),
                      (bmp.NO_BMP_COVER_MSG, "warn"),
                      (bmp.INF_FOOTPRINT_MSG, "warn")]
@@ -233,6 +254,7 @@ def test_infiltration_rule_conditions():
     # '3.8' C48 "Out of Range": d > dmax, read from CS / CV.
     assert cond[bmp.INF_DMAX_MSG] == "AND(ISNUMBER(CS6),ISNUMBER(CV6),CS6>CV6)"
     assert cond[bmp.INF_BASIN_POND_MSG] == 'AND(E6="Basin",ISNUMBER(CS6),CS6>2)'
+    assert cond[bmp.INF_ETA_PCT_MSG] == 'AND(E6="Trench",N(CU6)>1)'
     assert cond[bmp.INF_CDA_MSG] == bmp._cda_total(6) + ">=87120"
     want = {m: c(6) for _t, c, m, _s in bmp.footprint_rules(INF, "CR", "Infil SA")}
     assert cond[bmp.NO_BMP_COVER_MSG] == want[bmp.NO_BMP_COVER_MSG]
@@ -252,7 +274,7 @@ def test_infiltration_type_checks(wb):
              bmp.INF_ETA_MSG, bmp.INF_KSAT_MIN_MSG, bmp.INF_DMAX_MSG]
     assert [cy.index(m) for m in order] == sorted(cy.index(m) for m in order)
     i = cz.index(f'D6="{INF}"')
-    assert cz.index(bmp.INF_BASIN_POND_MSG, i) < cz.index(bmp.INF_CDA_MSG, i) \
+    assert cz.index(bmp.INF_BASIN_POND_MSG, i) < cz.index(bmp.INF_ETA_PCT_MSG, i) < cz.index(bmp.INF_CDA_MSG, i) \
         < cz.index(bmp.NO_BMP_COVER_MSG, i) < cz.index(bmp.INF_FOOTPRINT_MSG, i)
 
 

@@ -28,8 +28,10 @@
 #     Actual is a documented deviation (the official sheet computes DOEE Eq.
 #     3.23) and is reported as expected, not as a mismatch. A SWMP-BMP Calc
 #     output that matches no template BMP counts as a mismatch.
-#     Infiltration also compares '3.8' C48: "Out of Range" exactly when the
-#     template Sizing Check (AV) shows the d > dmax failure.
+#     Infiltration also compares '3.8' C48 with the template dmax condition
+#     (BMP CS d > CV dmax): "Out of Range" when it holds, "Within range"
+#     otherwise; when CV is "" (the official C47 is an error) C48 must not
+#     read "Within range".
 #   Rainwater Harvesting calculator per RWH BMP (Input L7 / L9 = its CDA):
 #     the 1.7" storm volume 'P" storm'!Q17 = L4·0.623377·(0.95·L7 + 0.25·L9)
 #     (gal; 0.623377 gal per SF-inch) converted back, Q17 / 0.623377 / 12 = AR
@@ -94,7 +96,7 @@ try {
         $tBmp[$name] = @{ Type = "$($b[$i,(Get-Col 'D')])"; AN = $an
           AO = $b[$i,(Get-Col 'AO')]; AQ = $b[$i,(Get-Col 'AQ')]; AR = $b[$i,(Get-Col 'AR')]; AS = $b[$i,(Get-Col 'AS')]
           CE = $b[$i,(Get-Col 'CE')]; CF = $b[$i,(Get-Col 'CF')]; CG = $b[$i,(Get-Col 'CG')]
-          AV = "$($b[$i,(Get-Col 'AV')])" }
+          CS = $b[$i,(Get-Col 'CS')]; CV = $b[$i,(Get-Col 'CV')] }
       }
       # DOEE_BMP_DATA A4:R53 (D name; N/P/Q/R = official O/V/W/Y).
       $bd = $twb.Worksheets.Item('DOEE_BMP_DATA').Range('A4:R53').Value2
@@ -253,12 +255,17 @@ try {
         Add-Check "$lbl Sv" $sv $t.AO
         Add-Check "$lbl Rv(structural)" $rv ((Get-Num $t.AQ) - $t.AN)
         if ($null -ne $range) {
-          # '3.8' C48 "Out of Range" <=> the template Sizing Check shows the dmax failure.
+          # '3.8' C48 vs the template dmax condition: CS d > CV dmax.
           $script:n++
-          $outOfRange = $range -eq 'Out of Range'
-          $tDmax = $t.AV -like '*d > dmax*'
-          if ($range -notin @('Within range', 'Out of Range') -or $outOfRange -ne $tDmax) {
-            [void]$mism.Add("$lbl C48 '$range' vs template Sizing Check '$($t.AV)'")
+          $isNum = { param($v) $v -is [double] -or $v -is [int] -or $v -is [long] -or $v -is [decimal] }
+          if (-not (& $isNum $t.CV)) {
+            $ok = $range -ne 'Within range'          # C47 error: C48 is not "Within range"
+          } else {
+            $want = if ((& $isNum $t.CS) -and [double]$t.CS -gt [double]$t.CV) { 'Out of Range' } else { 'Within range' }
+            $ok = $range -eq $want
+          }
+          if (-not $ok) {
+            [void]$mism.Add("$lbl C48 '$range' vs template d $($t.CS) / dmax '$($t.CV)'")
           }
         }
       } elseif ($it.target -eq 'rainwater-harvesting') {

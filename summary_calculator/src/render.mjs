@@ -18,7 +18,7 @@ import {
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED,
   bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT, disconnectionRv, DISC_RATE, DISC_SWMP_ROW,
   greenRoofSv, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_MIN_MEDIA_IN,
-  infiltrationDmax, infiltrationSv, INF_TF_DAYS, INF_TD_DAYS, INF_MIN_KSAT, INF_BASIN_SUBTYPE,
+  infiltrationDmax, infiltrationSv, INF_TF_DAYS, INF_TD_DAYS, INF_MIN_KSAT, INF_BASIN_SUBTYPE, INF_TRENCH_SUBTYPE,
   INF_BASIN_MAX_POND_FT, INF_CDA_MAX_AC,
 } from './calc.mjs';
 import { isInvalidNumber } from './parse.mjs';
@@ -287,6 +287,7 @@ export const INF_DMAX = '✗ Infil d > dmax (72-hour)';
 export const INF_BASIN_POND = '⚠ Basin ponding > 2 ft (§3.8.4)';
 export const INF_CDA = '⚠ CDA ≥ 2 ac (§3.8.1)';
 export const INF_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'Infil SA');
+export const INF_ETA_PCT = '⚠ Infil ηr > 1 (enter as a decimal)';
 // Informational (deck and populator only; not a template Sizing Check).
 export const INF_KSAT_DEFAULT = 'ⓘ Ksat is the HSG default, not field-verified';
 const INF_AUTH_NOTE = 'Rv = Sv (Guidebook §3.8.8; official C50 = C49). The DOEE spreadsheet is the ' +
@@ -964,7 +965,8 @@ function _infWarnings(bmp, inp, dmax, cda, cdas, hsg) {
   if (isInvalidNumber(inp.ksat)) {
     out.push(`${INF_KSAT_TEXT} — BMP col CT holds “${inp.ksat.text}”; the official C47 / C49 are #VALUE!, so the practice gets no Sv.`);
   }
-  if (bmp.subType === 'Trench' && !(isNum(inp.etaR) && inp.etaR > 0)) {
+  const trench = bmp.subType === INF_TRENCH_SUBTYPE;
+  if (trench && !(isNum(inp.etaR) && inp.etaR > 0)) {
     out.push(`${INF_ETA} — BMP col CU (stone porosity, typically 0.40, ‘3.8’ C41) must be a positive number; ` +
       'the official C47 divides by it.');
   }
@@ -978,6 +980,9 @@ function _infWarnings(bmp, inp, dmax, cda, cdas, hsg) {
   }
   if (basin && isNum(inp.d) && inp.d > INF_BASIN_MAX_POND_FT) {
     out.push(`${INF_BASIN_POND} — a basin should pond at most 24 in (Guidebook §3.8.4); d = ${inp.d} ft.`);
+  }
+  if (trench && isNum(inp.etaR) && inp.etaR > 1) {
+    out.push(`${INF_ETA_PCT} — η_r = ${inp.etaR} looks like a percentage; enter the porosity as a decimal (0.40, ‘3.8’ C41).`);
   }
   if (cda && cda.postIn >= INF_CDA_MAX_AC * SQFT_PER_ACRE) {
     out.push(`${INF_CDA} — CDA ${bmp.cdaId} is ${fmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac; Guidebook §3.8.1 ` +

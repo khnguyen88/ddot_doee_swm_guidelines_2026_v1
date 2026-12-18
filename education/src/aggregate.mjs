@@ -47,6 +47,7 @@ function _ksatFor(bmp, sub, cdaRows, params) {
   });
 }
 
+// Mirrored by populator/src/mappings/bmp-sv.mjs infiltrationInputs.
 // Infiltration inputs the template's CV / CW use (cols CR..CU): SA / d as
 // entered (null when blank), Ksat entered (CT), else the HSG default, and ηr
 // entered (CU), else the PARAMS_BMP2 n_reservoir of the row's sub-type.

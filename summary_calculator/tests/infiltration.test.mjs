@@ -18,12 +18,12 @@ import {
 } from '../src/aggregate.mjs';
 import {
   infiltrationDmax, infiltrationSv, defaultKsat,
-  INF_TF_DAYS, INF_TD_DAYS, INF_MIN_KSAT, INF_BASIN_SUBTYPE, INF_BASIN_MAX_POND_FT, INF_CDA_MAX_AC,
+  INF_TF_DAYS, INF_TD_DAYS, INF_MIN_KSAT, INF_BASIN_SUBTYPE, INF_TRENCH_SUBTYPE, INF_BASIN_MAX_POND_FT, INF_CDA_MAX_AC,
 } from '../src/calc.mjs';
 import { parseWorkbook, isInvalidNumber } from '../src/parse.mjs';
 import {
   renderBmpSheets, INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX,
-  INF_BASIN_POND, INF_CDA, INF_FOOTPRINT, INF_KSAT_DEFAULT, NO_BMP_COVER,
+  INF_BASIN_POND, INF_CDA, INF_FOOTPRINT, INF_KSAT_DEFAULT, NO_BMP_COVER, INF_ETA_PCT,
 } from '../src/render.mjs';
 
 const approx = (a, b, tol = 1e-3) =>
@@ -50,6 +50,7 @@ test('calc: Infiltration constants = SWMP-BMP Calc 3.8 C44 / C45 / E43; Guideboo
   assert.equal(INF_TD_DAYS, 3);
   assert.equal(INF_MIN_KSAT, 0.1);
   assert.equal(INF_BASIN_SUBTYPE, 'Basin');
+  assert.equal(INF_TRENCH_SUBTYPE, 'Trench');
   assert.equal(INF_BASIN_MAX_POND_FT, 2);
   assert.equal(INF_CDA_MAX_AC, 2);
 });
@@ -205,6 +206,10 @@ test('deck: Infiltration ✗ / ⚠ checks', async () => {
   assert.ok(render(w(tr, { etaR: BAD })).includes(esc(INF_ETA)));
   assert.ok(render(w(tr, { etaR: 0 })).includes(esc(INF_ETA)));
   assert.ok(!render(w(ba, { etaR: BAD })).includes(esc(INF_ETA)));    // a basin does not use ηr
+  // ηr typed as a percentage (40 for 0.40): ⚠ on a trench only.
+  assert.ok(render(w(tr, { etaR: 40, ksat: 100 })).includes(esc(INF_ETA_PCT)));
+  assert.ok(!render(w(tr, { etaR: 0.4 })).includes(esc(INF_ETA_PCT)));
+  assert.ok(!render(w(ba, { etaR: 40 })).includes(esc(INF_ETA_PCT)));
   assert.ok(render(w(ba, { ksat: 0.09 })).includes(esc(INF_KSAT_MIN)));
   assert.ok(render(w(ba, { ksat: 0 })).includes(esc(INF_KSAT_MIN)));
   assert.ok(!render(w(ba, { ksat: 0.1 })).includes(esc(INF_KSAT_MIN)));
@@ -227,13 +232,21 @@ test('deck: Infiltration ✗ / ⚠ checks', async () => {
   assert.ok(render(ba, big).includes(esc(INF_CDA)));
 });
 
+test('deck: a blank Infiltration sub-type shows no Ksat / ηr check (template CT "", AV "—")', async () => {
+  const d = await parseRootSample('BmpTypes');
+  const tr = of(d, 'BMP-11-INF-TR');
+  const html = renderBmpSheets(d.project, [{ ...tr, subType: '' }], d.cdas, d.params)[0];
+  assert.ok(html.includes('BMP-11-INF-TR'));
+  for (const m of [INF_KSAT_MIN, INF_ETA, INF_ETA_PCT, INF_DMAX]) assert.ok(!html.includes(esc(m)), m);
+});
+
 test('deck Infiltration messages are the ones in the template Type Checks (BMP!CY ✗ / CZ ⚠)', async () => {
   const wb = await template();
   for (const r of ['6', '55']) {
     for (const m of [INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX]) {
       assert.ok(wb.Sheets.BMP[`CY${r}`].f.includes(`"${m}"`), `${r}: ${m}`);
     }
-    for (const m of [INF_BASIN_POND, INF_CDA, NO_BMP_COVER, INF_FOOTPRINT]) {
+    for (const m of [INF_BASIN_POND, INF_ETA_PCT, INF_CDA, NO_BMP_COVER, INF_FOOTPRINT]) {
       assert.ok(wb.Sheets.BMP[`CZ${r}`].f.includes(`"${m}"`), `${r}: ${m}`);
     }
   }

@@ -59,7 +59,9 @@ test('parse: text in Ksat reads as an invalid number', () => {
 });
 
 test('spec: Infiltration is a PARAMS type filling SWMP-BMP Calc 3.8', () => {
-  assert.deepEqual(BMP_TYPE_SPECS[INF], { params: true, swmpSheet: SHEET });
+  assert.deepEqual(BMP_TYPE_SPECS[INF], { params: true, swmpSheet: SHEET, ksatSub: 'infiltration' });
+  assert.equal(BMP_TYPE_SPECS['Permeable Pavement'].ksatSub, 'pp');
+  assert.equal(BMP_TYPE_SPECS['Bioretention'].ksatSub, 'bio');
 });
 
 test('constants are the summary engine’s (calc.mjs)', () => {
@@ -130,6 +132,8 @@ test('SWMP-BMP Calc: a missing SA / d or a non-numeric Ksat / trench ηr writes 
     [w(basin, { d: null }), 'BMP-12-INF-BA: depth d (BMP col CS) blank — no SWMP-BMP Calc file.'],
     [w(basin, { ksat: BAD }), 'BMP-12-INF-BA: Ksat (BMP col CT) is not a number (“n/a”) — no SWMP-BMP Calc file.'],
     [w(trench, { etaR: BAD, ksat: 0.8 }), 'BMP-11-INF-TR: ηr (BMP col CU) is not a number (“n/a”) — no SWMP-BMP Calc file.'],
+    [w(trench, { etaR: 0, ksat: 0.8 }),
+      'BMP-11-INF-TR: ηr (BMP col CU) is 0 or less; the official C47 / C48 would show #DIV/0! — no SWMP-BMP Calc file.'],
   ];
   for (const [b, msg] of cases) {
     const r = swmp.build({ ...parsed, bmps: [b] });
@@ -139,6 +143,12 @@ test('SWMP-BMP Calc: a missing SA / d or a non-numeric Ksat / trench ηr writes 
   // A basin with a non-numeric ηr: C41 is left at the blank's 0.40 (unused).
   const r = swmp.build({ ...parsed, bmps: [w(basin, { etaR: BAD })] });
   assert.deepEqual(r.fanOut[0].cells.map(c => c.ref), ['C40', 'C42', 'C43', 'C46']);
+  // Ksat written whenever it is a finite number (a negative entry too, so
+  // the official sheet computes what the template does), 0 included.
+  const neg = swmp.build({ ...parsed, bmps: [w(basin, { ksat: -0.2 })] });
+  assert.deepEqual(neg.fanOut[0].cells.find(c => c.ref === 'C43'), { sheet: SHEET, ref: 'C43', value: -0.2 });
+  const zero = swmp.build({ ...parsed, bmps: [w(basin, { ksat: 0 })] });
+  assert.deepEqual(zero.fanOut[0].cells.find(c => c.ref === 'C43'), { sheet: SHEET, ref: 'C43', value: 0 });
   // Unknown sub-type: no file, the no-credit warning.
   const r2 = swmp.build({ ...parsed, bmps: [{ ...trench, name: 'INF-X', subType: '' }] });
   assert.equal(r2.fanOut.length, 0);
