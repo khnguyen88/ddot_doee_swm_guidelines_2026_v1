@@ -1413,7 +1413,9 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
       for (const [sheet, entries] of Object.entries(bySheet)) {
         await setCells(workbook, sheet, entries);
       }
-      outputs.push(...await saveOutputs(workbook, entry.filename, mapping, options));
+      for (const o of await saveOutputs(workbook, entry.filename, mapping, options)) {
+        outputs.push(entry.bmpName === undefined ? o : { ...o, bmpName: entry.bmpName });
+      }
     }
     return { targetId: mapping.id, outputs, warnings };
   }
@@ -1520,7 +1522,9 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
         for (const o of result.outputs) {
           // An .xlsm copy repeats its .xlsx twin; show the warnings once.
           const warnings = o.copy ? [] : result.warnings;
-          outputs.push({ targetId: result.targetId, filename: o.filename, blob: o.blob, warnings });
+          const out = { targetId: result.targetId, filename: o.filename, blob: o.blob, warnings };
+          if (o.bmpName !== undefined) out.bmpName = o.bmpName;
+          outputs.push(out);
         }
       } else {
         outputs.push(result);
@@ -1917,6 +1921,33 @@ function officialDownstreamId(row, parsed) {
 }
 
 return { TRAIN, SHARED_CDA_WARNING, trainChecks, sharedCdaBmps, trainWarnings, officialBmpId, officialDownstreamId };
+})();
+
+// ─ src/mappings/fan-out.mjs ─
+const { sanitizeFilename, fanOutNamer } = (() => {
+// src/mappings/fan-out.mjs — file naming for per-BMP fan-out outputs
+// (SWMP-BMP Calc, Rainwater Harvesting calculator): "<base> - <BMP>.xlsx",
+// the BMP name with the characters Windows forbids replaced by "_", and
+// "-2", "-3" … when two BMP names give the same file name. Each fan-out
+// entry also carries `bmpName`, so nothing has to parse a filename back.
+function sanitizeFilename(name) {
+  return String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
+}
+
+// One namer per build(): remembers the names it has handed out.
+function fanOutNamer(base) {
+  const used = new Set();
+  return (bmpName) => {
+    const first = `${base} - ${sanitizeFilename(bmpName)}.xlsx`;
+    let name = first;
+    let i = 2;
+    while (used.has(name)) name = first.replace(/\.xlsx$/, `-${i++}.xlsx`);
+    used.add(name);
+    return name;
+  };
+}
+
+return { sanitizeFilename, fanOutNamer };
 })();
 
 // ─ src/mappings/general-retention.mjs ─
@@ -3110,6 +3141,7 @@ const target_3 = (() => {
 //     "Standard"            → "Standard"
 
 
+
 const TREE_SHEET = '3.14 Tree Planting Preservation';
 
 return {
@@ -3148,19 +3180,7 @@ return {
   build(parsed, _options) {
     const warnings = [...bmpParamWarnings(parsed)];
     const fanOut = [];
-
-
-    const sanitize = (name) =>
-      String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
-
-    const usedFilenames = new Set();
-    const uniqueFilename = (base) => {
-      let name = base;
-      let i = 2;
-      while (usedFilenames.has(name)) name = base.replace(/\.xlsx$/, `-${i++}.xlsx`);
-      usedFilenames.add(name);
-      return name;
-    };
+    const fileFor = fanOutNamer('SWMP-BMP Calc Spreadsheet');
 
     for (const bmp of (parsed.bmps ?? [])) {
       const sheet = BMP_TYPE_SPECS[bmp.type]?.swmpSheet;
@@ -3255,8 +3275,7 @@ return {
 
       if (cells.length === 0) continue;
 
-      const base = `SWMP-BMP Calc Spreadsheet - ${sanitize(bmp.name)}.xlsx`;
-      fanOut.push({ filename: uniqueFilename(base), cells });
+      fanOut.push({ filename: fileFor(bmp.name), bmpName: bmp.name, cells });
     }
 
     return { staticCells: [], tables: [], warnings, fanOut };
@@ -3372,15 +3391,7 @@ return {
   build(parsed) {
     const warnings = [];
     const fanOut = [];
-    const used = new Set();
-    const sanitize = (name) => String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
-    const unique = (base) => {
-      let name = base;
-      let i = 2;
-      while (used.has(name)) name = base.replace(/\.xlsx$/, `-${i++}.xlsx`);
-      used.add(name);
-      return name;
-    };
+    const fileFor = fanOutNamer(BASE);
     for (const bmp of (parsed.bmps ?? [])) {
       if (bmp.type !== 'Rainwater Harvesting') continue;
       const cells = [];
@@ -3388,10 +3399,16 @@ return {
         for (const [ref, uses] of Object.entries(INPUT_LAND_USES)) {
           cells.push({ sheet: SHEET, ref, value: _cdaSf(parsed.cdas, bmp.cdaId, uses) });
         }
+        // An unlisted CDA, or one with natural cover only: the calculator's
+        // total CDA L11 = 0 and its runoff coefficient TS!C9 divides by it.
+        if (cells.every(c => c.value === 0)) {
+          warnings.push(`${bmp.name}: CDA ${bmp.cdaId} has no impervious/compacted cover on CDA_Proposed — ` +
+            'RWH calculator Input L7 / L9 are 0 (TS!C9 will show #DIV/0!).');
+        }
       } else {
         warnings.push(`${bmp.name}: no CDA — Rainwater Harvesting calculator Input L7 / L9 left blank.`);
       }
-      fanOut.push({ filename: unique(`${BASE} - ${sanitize(bmp.name)}.xlsx`), cells });
+      fanOut.push({ filename: fileFor(bmp.name), bmpName: bmp.name, cells });
     }
     return { staticCells: [], tables: [], warnings, fanOut };
   },
