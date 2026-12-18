@@ -8,6 +8,7 @@
 //   • src/parse.mjs
 //     src/xlsx-surgical.mjs
 //     src/populate.mjs
+//     src/mappings/{bmp-sv,tree-rows,train}.mjs  (shared helpers, exports exposed)
 //     src/mappings/*.mjs  (each export const target → const target_N)
 //     const ALL_MAPPINGS = [target_0..target_4];
 //     src/ui.mjs          (its ALL_MAPPINGS line stripped; BUNDLED_BLANK_URLS patched)
@@ -31,6 +32,7 @@ const paths = {
   // Shared by several mappings (imported, not targets themselves).
   bmpSv:    join(SRC,  'mappings', 'bmp-sv.mjs'),
   treeRows: join(SRC,  'mappings', 'tree-rows.mjs'),
+  train:    join(SRC,  'mappings', 'train.mjs'),
   mappings: [
     join(SRC, 'mappings', 'general-retention.mjs'),
     join(SRC, 'mappings', 'ddot-mep.mjs'),
@@ -88,7 +90,7 @@ async function toMacroFreeDataUrl(filePath) {
 }
 
 async function main() {
-  const [devHtml, stylesCss, parseJs, xlsxJs, populateJs, uiJs, bmpSvJs, treeRowsJs, sheetjs, jszip, ...mappingJs] =
+  const [devHtml, stylesCss, parseJs, xlsxJs, populateJs, uiJs, bmpSvJs, treeRowsJs, trainJs, sheetjs, jszip, ...mappingJs] =
     await Promise.all([
       readFile(paths.dev,      'utf8'),
       readFile(paths.styles,   'utf8'),
@@ -98,6 +100,7 @@ async function main() {
       readFile(paths.ui,       'utf8'),
       readFile(paths.bmpSv,    'utf8'),
       readFile(paths.treeRows, 'utf8'),
+      readFile(paths.train,    'utf8'),
       readFile(paths.sheetjs,  'utf8'),
       readFile(paths.jszip,    'utf8'),
       ...paths.mappings.map(p => readFile(p, 'utf8')),
@@ -147,6 +150,7 @@ return { ${exports.join(', ')} };
     stripRelativeImports(populateJs),
     sharedModule('bmp-sv.mjs', bmpSvJs),
     sharedModule('tree-rows.mjs', treeRowsJs),
+    sharedModule('train.mjs', trainJs),   // after tree-rows: imports bmpSuffix
     ...mappingJs.flatMap((m, i) => [
       `// ─ src/mappings/${MAPPING_NAMES[i]}.mjs ─`,
       stripMappingFile(m, i),
