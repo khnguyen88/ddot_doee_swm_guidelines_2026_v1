@@ -541,23 +541,54 @@ function _numOrNull(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-// A number the user typed into an "AUTO + USER OK" cell (Ksat):
-//   - cell absent, or holding a formula (an openpyxl formula stub, or a
-//     cached value after an Excel save) → null: the template default, which
-//     the engine recomputes;
-//   - cell present but blank with no formula (the user cleared it: a stub
-//     cell when read with sheetStubs: true, or an empty string) → 0, because
-//     Excel reads a blank cell as 0 in the Sv formula;
-//   - a typed number → that number.
+// A non-blank value in a typed numeric cell that is not a number (text, a
+// boolean or an error value). Excel's arithmetic on it is #VALUE! (or it
+// reads 0 under N()), so the engine credits it as 0 and the apps flag it.
+function isInvalidNumber(v) {
+  return v != null && typeof v === 'object' && v.invalid === 'text';
+}
+function _invalidNumber(text) {
+  return Object.freeze({ invalid: 'text', text: String(text) });
+}
+
+// A number the user typed into an "AUTO + USER OK" cell (Ksat, green roof
+// ŋ1 / ŋ2):
+//   - cell absent → null: the template default, which the engine recomputes;
+//   - holding the template's own default formula (an openpyxl formula stub,
+//     or a cached value after an Excel save) → null. `isDefaultFormula(f)`
+//     tells the template's formula from one the user typed; without it
+//     every formula counts as the default;
+//   - holding the user's own formula → its cached value, as below (no
+//     cached value: null, the default, as nothing else is known);
+//   - blank with no formula (the user cleared it: a stub cell when read
+//     with sheetStubs: true, or an empty string) → 0, because Excel reads a
+//     blank cell as 0 in the Sv formula;
+//   - a number → that number;
+//   - anything else (text, boolean, error) → an invalid marker
+//     (isInvalidNumber), which the engine treats as Excel does.
 // The apps read with { sheetStubs: true }; without it a cleared cell is
 // indistinguishable from an absent one and falls back to the default.
-function _typedNumOrNull(sheet, r, c) {
+function _typedNumOrNull(sheet, r, c, isDefaultFormula = null) {
   if (c == null) return null;
   const x = sheet[`${colToLetters(c)}${r}`];
-  if (x == null || x.f != null) return null;
-  if (x.t === 'z') return 0;
-  if (typeof x.v === 'string' && x.v.trim() === '') return 0;
-  return _numOrNull(x.v);
+  if (x == null) return null;
+  if (x.f != null) {
+    if (!isDefaultFormula || isDefaultFormula(String(x.f))) return null;
+    if (x.t !== 'e' && x.v == null) return null;
+  }
+  if (x.t === 'e') return _invalidNumber(x.w ?? '#ERROR');
+  if (x.t === 'z' || x.v == null) return 0;
+  if (typeof x.v === 'string') return x.v.trim() === '' ? 0 : _invalidNumber(x.v);
+  if (typeof x.v === 'number') return Number.isFinite(x.v) ? x.v : _invalidNumber(x.v);
+  return _invalidNumber(x.v);
+}
+
+// isDefaultFormula for a template "AUTO + USER OK" default of the form
+// IF(D<r>="<type>",<value>,"") (green roof CK / CM), ignoring case, "$",
+// surrounding spaces and a leading "=".
+function _ifTypeDefault(r, type, value) {
+  const want = `IF(D${r}="${type}",${value},"")`.toUpperCase();
+  return (f) => f.trim().replace(/^=/, '').replace(/\$/g, '').toUpperCase() === want;
 }
 
 const _TREE_LABELS = [
@@ -574,7 +605,7 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
   const raw = (c) => (c == null ? null : cell(sheet, r, c));
   const opt = (label, nth) => _numOrNull(raw(col(label, nth)));
   const req = (label, nth) => opt(label, nth) ?? 0;
-  const typed = (label) => _typedNumOrNull(sheet, r, col(label));
+  const typed = (label, isDefaultFormula) => _typedNumOrNull(sheet, r, col(label), isDefaultFormula);
   // The swale's "15-yr head (ft)" is the occurrence AFTER "Swale L_s (ft)".
   const swaleStart = col('Swale L_s (ft)');
   const swaleHeadCol = (hdr.get('15-yr head (ft)') || [])
@@ -680,13 +711,14 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     // Template cols CI..CM (official '3.2 Green Roof' C29..C33). SA / d /
     // DL blank stay null (the deck flags a missing SA / d; DL counts 0).
     // ŋ1 / ŋ2 are "AUTO + USER OK": null while the template's DOEE default
-    // formula is in place (CK 0.10 / CM 0.0), else the typed value.
+    // formula is in place (CK 0.10 / CM 0.0), else the typed value (a
+    // user formula's cached value; text → an isInvalidNumber marker).
     row.greenRoof = {
       sa:   opt('GR SA (SF)'),
       d:    opt('GR media d (in)'),
-      eta1: typed('GR ŋ1 media MWR'),
+      eta1: typed('GR ŋ1 media MWR', _ifTypeDefault(r, 'Green Roof', '0.1')),
       dl:   opt('GR DL drainage layer (in)'),
-      eta2: typed('GR ŋ2 drainage MWR'),
+      eta2: typed('GR ŋ2 drainage MWR', _ifTypeDefault(r, 'Green Roof', '0')),
     };
   }
   // Tree counts: tree rows always; any other row only when it has counts
@@ -1651,15 +1683,20 @@ const GR_SWDB_TYPE = Object.freeze({
 
 // The values the template's CN uses: ŋ1 / ŋ2 typed, else the DOEE default
 // (parse gives null while the template's default formula is in place);
-// a blank DL is 0. SA / d stay null when blank.
+// a blank DL is 0. SA / d stay null when blank. A non-numeric ŋ1 / ŋ2
+// (parse's invalid marker) is reported in eta1Invalid / eta2Invalid and
+// counts 0 (ŋ1 makes CN #VALUE!, so bmpSv gives no Sv; CN reads ŋ2 with N()).
 function greenRoofInputs(bmp) {
   const g = bmp.greenRoof || {};
+  const invalid = (v) => v != null && typeof v !== 'number';
   return {
     sa:   _isNum(g.sa) ? g.sa : null,
     d:    _isNum(g.d) ? g.d : null,
     eta1: g.eta1 == null ? GR_ETA1_DEFAULT : _num(g.eta1),
     dl:   _num(g.dl),
     eta2: g.eta2 == null ? GR_ETA2_DEFAULT : _num(g.eta2),
+    eta1Invalid: invalid(g.eta1) ? String(g.eta1.text ?? g.eta1) : null,
+    eta2Invalid: invalid(g.eta2) ? String(g.eta2.text ?? g.eta2) : null,
   };
 }
 
@@ -1804,6 +1841,7 @@ function bmpSv(bmp, parsed) {
   }
   if (bmp.type === 'Green Roof' && bmp.greenRoof) {
     const g = greenRoofInputs(bmp);
+    if (g.eta1Invalid != null) return 0;
     const f = bmp.subType === GR_IRRIGATED_SUBTYPE ? GR_IRRIGATED_FACTOR : 1;
     return _num(g.sa) * ((_num(g.d) * g.eta1) + (g.dl * g.eta2)) / 12 * f;
   }
@@ -3255,7 +3293,8 @@ const target_3 = (() => {
 //     drainage layer combined with the media), C33 = ŋ2 (CM; default 0.0),
 //     C34 = Irrigation, from the list in I4:I5: "Irrigated" for Sub-Type
 //     "Intensive Irrigated", else "Non-irrigated". C35 Sv / C36 Rv / C37 are
-//     formulas — not written. A blank SA or d gets no file and a warning;
+//     formulas — not written. A blank SA or d, or a ŋ1 / ŋ2 that is not a
+//     number, gets no file and a warning;
 //     an unknown Sub-Type gets no file. MWR defaults used → an informational
 //     warning to replace them with the tested values.
 //
@@ -3421,6 +3460,10 @@ return {
             warnings.push(`${bmp.name}: SA (BMP col CI) blank — no SWMP-BMP Calc file.`);
           } else if (g.d == null) {
             warnings.push(`${bmp.name}: media depth d (BMP col CJ) blank — no SWMP-BMP Calc file.`);
+          } else if (g.eta1Invalid != null) {
+            warnings.push(`${bmp.name}: ŋ1 (BMP col CK) is not a number (“${g.eta1Invalid}”) — no SWMP-BMP Calc file.`);
+          } else if (g.eta2Invalid != null) {
+            warnings.push(`${bmp.name}: ŋ2 (BMP col CM) is not a number (“${g.eta2Invalid}”) — no SWMP-BMP Calc file.`);
           } else {
             cells.push(
               { sheet, ref: 'C29', value: g.sa },
