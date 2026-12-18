@@ -1530,7 +1530,7 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
 
 
 // ─ src/mappings/bmp-sv.mjs ─
-const { PP_TF_DAYS, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
+const { PP_TF_DAYS, BMP_TYPE_SPECS, PARAM_BMP_TYPES, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
 // src/mappings/bmp-sv.mjs
 // DOEE storage volume (Sv, CF) for one parsed BMP — the value written to the
 // compliance cells General Retention '2. BMP Data'!S and SWDB 'BMPs'!V.
@@ -1553,10 +1553,22 @@ const { PP_TF_DAYS, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWa
 //     '3.9 O-1' D22, Guidebook Eq. 3.22), only with a PARAMS row (AO gate).
 const PP_TF_DAYS = 0.083;
 
-// BMP types whose design values come from PARAMS_BMP / PARAMS_BMP2
-// (template J/S/Z/AP).
-const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-  'Grass Channel']);
+// One spec per BMP type the populator handles:
+//   params    — credited through PARAMS_BMP / PARAMS_BMP2 (template J/S/Z/AP):
+//               exactly the template's BMP_PARAM_ROWS types
+//               (summary_calculator/tests/param-types-sync.test.mjs);
+//   swmpSheet — the SWMP-BMP Calc sheet its file fills (swmp-bmp-calc.mjs).
+const BMP_TYPE_SPECS = {
+  'Permeable Pavement': { params: true,  swmpSheet: '3.5 Permeable Pavement' },
+  'Bioretention':       { params: true,  swmpSheet: '3.6 Bioretention' },
+  'Dry Swale':          { params: true,  swmpSheet: '3.9 O-2 Dry Swale' },
+  'Wet Swale':          { params: true,  swmpSheet: '3.9 O-3 Wet Swale' },
+  'Grass Channel':      { params: true,  swmpSheet: '3.9 O-1 Grass Channel' },
+  'Planted Trees':      { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
+  'Preserve Trees':     { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
+};
+const PARAM_BMP_TYPES = new Set(
+  Object.keys(BMP_TYPE_SPECS).filter(t => BMP_TYPE_SPECS[t].params));
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -1678,7 +1690,7 @@ function bmpSv(bmp, parsed) {
   return null;
 }
 
-return { PP_TF_DAYS, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
+return { PP_TF_DAYS, BMP_TYPE_SPECS, PARAM_BMP_TYPES, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
 })();
 
 // ─ src/mappings/tree-rows.mjs ─
@@ -3105,12 +3117,9 @@ return {
   // pristine blank SWMP-BMP Calc download with no indication that nothing
   // was populated.
   skipIf(parsed) {
-    const SUPPORTED = new Set([
-      'Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-      'Grass Channel', 'Planted Trees', 'Preserve Trees',
-    ]);
+    // Supported types: those with a SWMP-BMP Calc sheet in BMP_TYPE_SPECS.
     const anySupported = (parsed.bmps ?? [])
-      .some(b => SUPPORTED.has(b.type) || treeClassesOf(b).length > 0);
+      .some(b => BMP_TYPE_SPECS[b.type]?.swmpSheet || treeClassesOf(b).length > 0);
     if (!anySupported) {
       return 'no supported-type BMPs in template';
     }
@@ -3123,15 +3132,6 @@ return {
     const warnings = [...bmpParamWarnings(parsed)];
     const fanOut = [];
 
-    const typeToSheet = {
-      'Permeable Pavement': '3.5 Permeable Pavement',
-      'Bioretention':       '3.6 Bioretention',
-      'Dry Swale':          '3.9 O-2 Dry Swale',
-      'Wet Swale':          '3.9 O-3 Wet Swale',
-      'Grass Channel':      '3.9 O-1 Grass Channel',
-      'Planted Trees':      '3.14 Tree Planting Preservation',
-      'Preserve Trees':     '3.14 Tree Planting Preservation',
-    };
 
     const sanitize = (name) =>
       String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
@@ -3146,7 +3146,7 @@ return {
     };
 
     for (const bmp of (parsed.bmps ?? [])) {
-      const sheet = typeToSheet[bmp.type];
+      const sheet = BMP_TYPE_SPECS[bmp.type]?.swmpSheet;
       const treeClasses = treeClassesOf(bmp);
       if (!sheet && treeClasses.length === 0) continue;
 
