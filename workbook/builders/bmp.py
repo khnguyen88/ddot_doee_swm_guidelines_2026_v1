@@ -402,6 +402,15 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
         f'=IFERROR(IF(AB{r}=0,"",(R{r}+U{r})/AB{r}),"")')
 
 
+# Sv Total (AO) term per newer type, gated on ISNUMBER(AP) in AO. Each type
+# task appends its (BMP Type, term) here; "{r}" is the row number.
+#   Grass Channel: the design-storm volume CX (SWMP-BMP Calc '3.9 O-1' D22,
+#   Guidebook Eq. 3.22).
+NEW_TYPE_SV_TERMS = [
+    ("Grass Channel", "N(CX{r})"),
+]
+
+
 def _populate_outputs(ws, r: int) -> None:
     """Populate Wet Swale (AE-AG), Trees (AH-AN), Outputs (AO-AT) for row r."""
     # ── AE-AF: WS Pool, ED — USER ──
@@ -433,14 +442,16 @@ def _populate_outputs(ws, r: int) -> None:
     # add (CC - CB).  Default "DOEE" mode adds nothing.  ISNUMBER(AP): a
     # Type/Sub-Type with no PARAMS_BMP row leaves AC at 0 (IFERROR), so the
     # swap must not add CC - CB on its own — the row gets no credit.
-    # Grass Channel: Sv = CX, the design-storm volume (SWMP-BMP Calc
-    # '3.9 O-1' D22, Guidebook Eq. 3.22), on a Grass Channel row only and,
-    # by the same rule, only when its Sub-Type has a PARAMS row.
+    # Newer types (NEW_TYPE_SV_TERMS): one ISNUMBER(AP) gate, by the same
+    # rule, around a nested IF picking the row type's Sv term.
+    new_terms = "0"
+    for bmp_type, term in reversed(NEW_TYPE_SV_TERMS):
+        new_terms = f'IF(D{r}="{bmp_type}",{term.format(r=r)},{new_terms})'
     ao_formula = (
         f'=IFERROR(K{r}+AC{r}+AG{r}'
         f'+IF(AND(D{r}="Dry Swale",CA{r}="Actual",ISNUMBER(AP{r}),ISNUMBER(CC{r})),'
         f'CC{r}-CB{r},0)'
-        f'+IF(ISNUMBER(AP{r}),IF(D{r}="Grass Channel",N(CX{r}),0),0),0)'
+        f'+IF(ISNUMBER(AP{r}),{new_terms},0),0)'
     )
     styles.calc_c(ws, r, 41, ao_formula)
 
@@ -504,6 +515,22 @@ TREE_TYPES = ("Planted Trees", "Preserve Trees")
 SQFT_PER_ACRE = 43560
 GC_CDA_MAX_SF = 2.5 * SQFT_PER_ACRE
 GC_CDA_MSG = "⚠ CDA > 2.5 ac (§3.9.1)"
+
+
+def _cda_total(r: int) -> str:
+    """Total CDA post area (SF) of row r's CDA: Area_Summary CDA section col D
+    (the same lookup SA:CDA % uses); 0 when the CDA is not listed."""
+    return (f"IFERROR(VLOOKUP(C{r},"
+            f"'{AREA_SHEET}'!$A${AREA_CDA_FIRST}:$D${AREA_CDA_LAST},4,FALSE),0)")
+
+
+# Structural types with no ✗ check share one Sizing Check branch: shared
+# CDA first, then their ⚠ rules in order, else "—". A rule is (BMP Type,
+# condition(r), message); each type task appends its Guidebook-only limits.
+WARN_ONLY_TYPES = ("Wet Swale", "Grass Channel")
+WARN_ONLY_RULES = [
+    ("Grass Channel", lambda r: f"{_cda_total(r)}>{GC_CDA_MAX_SF:g}", GC_CDA_MSG),
+]
 
 
 def first_tree_credit(ref) -> str:
@@ -640,13 +667,14 @@ def _sizing_check_formula(r: int) -> str:
     # earns no retention (DOEE R = 0) — flagged first: C blank → no CDA;
     # C filled but not listed on Area_Summary (AR = "") → "not listed". Then pick the branch
     # by BMP Type; Wet Swale and Trees → "—".
-    # Grass Channel: shared CDA, then the §3.9.1 CDA area warning (total CDA
-    # post area, Area_Summary CDA col D), else "—" (the official sheet has
-    # no check; flow depth / residence time are out of scope).
-    cda_total = (f"IFERROR(VLOOKUP(C{r},"
-                 f"'{AREA_SHEET}'!$A${AREA_CDA_FIRST}:$D${AREA_CDA_LAST},4,FALSE),0)")
-    gc_check = (f'IF({shared},"{SHARED_CDA_MSG}",'
-                f'IF({cda_total}>{GC_CDA_MAX_SF:g},"{GC_CDA_MSG}","—"))')
+    # Warning-only types (WARN_ONLY_TYPES): shared CDA, then each ⚠ rule,
+    # else "—". Grass Channel: §3.9.1 CDA area (the official sheet has no
+    # check; flow depth / residence time are out of scope).
+    warn_chain = '"—"'
+    for bmp_type, cond, msg in reversed(WARN_ONLY_RULES):
+        warn_chain = f'IF(AND(D{r}="{bmp_type}",{cond(r)}),"{msg}",{warn_chain})'
+    warn_types = ",".join(f'D{r}="{t}"' for t in WARN_ONLY_TYPES)
+    warn_check = f'IF({shared},"{SHARED_CDA_MSG}",{warn_chain})'
     top = (
         f'=IFERROR('
         f'IF(D{r}="","",'
@@ -655,8 +683,7 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(D{r}="Bioretention",{bio_check},'
         f'IF(D{r}="Dry Swale",{swale_check},'
         f'IF(D{r}="Permeable Pavement",{pp_check},'
-        f'IF(D{r}="Wet Swale",IF({shared},"{SHARED_CDA_MSG}","—"),'
-        f'IF(D{r}="Grass Channel",{gc_check},"—")))))))'
+        f'IF(OR({warn_types}),{warn_check},"—"))))))'
         f',"—")'
     )
     return top

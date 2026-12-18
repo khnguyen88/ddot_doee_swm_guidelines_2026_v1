@@ -117,39 +117,60 @@ def test_rv_applied_caps_at_cf_for_every_type(wb):
 GC_CDA_MAX_SF = 2.5 * 43560   # Guidebook §3.9.1: CDA ≤ 2.5 ac
 
 
-def _gc_branch(f):
-    return f.split('IF(D6="Grass Channel",', 1)[1]
+def _warn_branch(f, r=6):
+    """The shared branch of the structural types with no ✗ checks."""
+    return f.split(f'IF(OR(D{r}="Wet Swale",D{r}="Grass Channel"),', 1)[1]
 
 
-def test_sizing_check_has_a_grass_channel_branch(wb):
+def test_cda_total_helper_reads_area_summary_col_d():
+    assert bmp._cda_total(6) == (
+        "IFERROR(VLOOKUP(C6,'Area_Summary'!$A$28:$D$47,4,FALSE),0)")
+
+
+def test_warning_only_types_share_one_branch(wb):
+    """Wet Swale and Grass Channel have no ✗ check: one branch, shared CDA
+    first, then each type's ⚠ chain, else "—"."""
     f = _f(wb, 48)
-    assert 'IF(D6="Grass Channel",' in f
-    body = _gc_branch(f)
-    # Shared CDA first, then the Guidebook CDA limit (warning only), else "—".
-    i_shared = body.index(bmp.SHARED_CDA_MSG)
-    i_cda = body.index(bmp.GC_CDA_MSG)
-    assert i_shared < i_cda
-    assert bmp.shared_cda_condition(6) in body
-    assert body.index('"—"') > i_cda
+    shared = bmp.shared_cda_condition(6)
+    assert f.count('D6="Wet Swale"') == 1
+    assert (f'IF(OR(D6="Wet Swale",D6="Grass Channel"),IF({shared},"{bmp.SHARED_CDA_MSG}",'
+            f'IF(AND(D6="Grass Channel",{bmp._cda_total(6)}>108900),"{bmp.GC_CDA_MSG}","—")),"—")'
+            in f)
 
 
 def test_grass_channel_cda_limit_is_a_warning_on_total_cda_area(wb):
     assert bmp.GC_CDA_MSG == "⚠ CDA > 2.5 ac (§3.9.1)"
     assert bmp.GC_CDA_MAX_SF == GC_CDA_MAX_SF
-    body = _flat(_gc_branch(_f(wb, 48)))
-    # Total CDA post area = Area_Summary CDA section col D (as SA:CDA % uses).
-    assert (f"IFERROR(VLOOKUP(C6,'Area_Summary'!$A$28:$D$47,4,FALSE),0)>{int(GC_CDA_MAX_SF)}"
-            in body)
-    assert "✗" not in body.split('"—"')[0]
+    body = _warn_branch(_f(wb, 48))
+    assert "✗" not in body
 
 
-def test_grass_channel_branch_does_not_touch_other_branches(wb):
-    """The existing branches keep their text: the Grass Channel arm replaces
-    only the final "—" fallback after the Wet Swale arm."""
-    f = _f(wb, 48)
-    shared = bmp.shared_cda_condition(6)
-    assert (f'IF(D6="Wet Swale",IF({shared},"{bmp.SHARED_CDA_MSG}","—"),'
-            f'IF(D6="Grass Channel",') in f
+def test_wet_swale_result_unchanged(wb):
+    """Wet Swale still reads shared-CDA or "—": its only ⚠ rule is the
+    shared CDA (no rule in WARN_ONLY_RULES names it)."""
+    assert "Wet Swale" in bmp.WARN_ONLY_TYPES
+    assert all(t != "Wet Swale" for t, _c, _m in bmp.WARN_ONLY_RULES)
+
+
+# AV budget: the 86-col AV (before the newer types) was 3,788 characters at
+# row 55; tests/test_bmp_sizing_check.py caps it at 8192 - 1000 = 7,192.
+# The remaining 3,404 characters are shared by the five newer types.
+AV_CAP = 8192 - 1000
+AV55_BEFORE_NEW_TYPES = 3788
+NEW_TYPES = ("Green Roof", "Rainwater Harvesting",
+             "Impervious Surface Disconnection", "Infiltration", "Grass Channel")
+PER_TYPE_BUDGET = (AV_CAP - AV55_BEFORE_NEW_TYPES) // len(NEW_TYPES)   # 680
+
+
+def test_new_type_branches_stay_within_their_budget(wb):
+    f = _f(wb, 48, bmp.BMP_LAST)
+    present = [t for t in NEW_TYPES if f'D{bmp.BMP_LAST}="{t}"' in f]
+    assert "Grass Channel" in present
+    used = len(f) - AV55_BEFORE_NEW_TYPES
+    assert used <= PER_TYPE_BUDGET * len(present), (
+        f"newer types use {used} chars of AV{bmp.BMP_LAST}; budget "
+        f"{PER_TYPE_BUDGET} x {len(present)}; {AV_CAP - len(f)} chars left")
+    assert len(f) <= AV_CAP
 
 
 def test_sizing_check_still_fits_the_length_cap(wb):
@@ -164,3 +185,12 @@ def test_mep_max_other_sv_adds_grass_channel_sv(wb):
     f = ws.cell(row=12, column=35).value
     assert '"Wet Swale"' in f
     assert "'BMP'!$AO$6:$AO$55" in f and '"Grass Channel"' in f
+
+
+def test_mep_other_sv_types_constant():
+    from workbook.builders import correct_mep_summary as mep
+    assert mep.OTHER_SV_TYPES == (("Wet Swale", "AG"), ("Grass Channel", "AO"))
+
+
+def test_sv_total_new_type_terms_come_from_one_table():
+    assert bmp.NEW_TYPE_SV_TERMS == [("Grass Channel", "N(CX{r})")]

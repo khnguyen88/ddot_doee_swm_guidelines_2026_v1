@@ -52,7 +52,7 @@ PROJECT = {
     "MS4":             "Non-tidal MS4",
     "AWDZ":            "No",
     "DOEEReview":      "N/A (sample)",
-    "TotalLOD":        50000,
+    "TotalLOD":        None,      # = Σ SDA rows, set below SDA_ROWS
     "RainfallRetention": 1.2,
     "RainfallEisa":      1.7,
     "Trigger":         "MLD",
@@ -70,6 +70,8 @@ SDA_ROWS = [
     ("SDA-1", "No", "Compacted (Open Space)",   "C", 16000,  4000),
     ("SDA-1", "No", "Natural (Woods)",          "C",  8000,  8000),
 ]
+PROJECT["TotalLOD"] = sum(row[5] for row in SDA_ROWS)
+assert PROJECT["TotalLOD"] == sum(row[4] for row in SDA_ROWS), "pre / post LOD differ"
 
 
 # CDA land cover, one CDA per structural BMP. Tuple:

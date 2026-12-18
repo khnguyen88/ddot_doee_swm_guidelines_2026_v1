@@ -79,3 +79,9 @@ def test_grass_channel_cdas_are_under_2_5_acres():
     for cda_id, _sda, _ex, prop in bt.CDA_ROWS:
         if cda_id.startswith("CDA-GC"):
             assert sum(a for _lu, _h, a in prop) <= 2.5 * 43560
+
+
+def test_total_lod_is_computed_from_the_sda_rows():
+    pre = sum(row[4] for row in bt.SDA_ROWS)
+    post = sum(row[5] for row in bt.SDA_ROWS)
+    assert bt.PROJECT["TotalLOD"] == pre == post

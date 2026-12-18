@@ -111,6 +111,12 @@ for _r in range(DATA_FIRST, TOTAL_ROW + 1):
     _ROW_HEIGHTS[_r] = 16.25
 
 
+
+# MEP AI "Max Other Sv" — (BMP Type, BMP Sv column) per type that is neither
+# bioretention (AG) nor PP (AH): Wet Swale's pool + ED (AG) and Grass
+# Channel's Sv Total (AO = the design-storm Sv CX; 0 for an unknown sub-type).
+OTHER_SV_TYPES = (("Wet Swale", "AG"), ("Grass Channel", "AO"))
+
 def _set_dimensions(ws) -> None:
     for col_num, w in _COL_WIDTHS.items():
         styles.cw(ws, col_num, w)
@@ -626,12 +632,10 @@ def _write_da_rows(ws) -> None:
             f"SUMIFS('BMP'!$K${BD1}:$K${BDL},'BMP'!$B${BD1}:$B${BDL},{a},'BMP'!$D${BD1}:$D${BDL},\"Permeable Pavement\")",
             a))
 
-        # AI — Max Other Sv: Wet Swale (BMP col AG) + Grass Channel (Sv
-        # Total AO = the design-storm Sv CX, 0 for an unknown sub-type).
-        ws.cell(row=r, column=35, value=_guard(
-            f"SUMIFS('BMP'!$AG${BD1}:$AG${BDL},'BMP'!$B${BD1}:$B${BDL},{a},'BMP'!$D${BD1}:$D${BDL},\"Wet Swale\")"
-            f"+SUMIFS('BMP'!$AO${BD1}:$AO${BDL},'BMP'!$B${BD1}:$B${BDL},{a},'BMP'!$D${BD1}:$D${BDL},\"Grass Channel\")",
-            a))
+        # AI — Max Other Sv: Σ of each OTHER_SV_TYPES type's Sv column.
+        ws.cell(row=r, column=35, value=_guard("+".join(
+            f"SUMIFS('BMP'!${c}${BD1}:${c}${BDL},'BMP'!$B${BD1}:$B${BDL},{a},'BMP'!$D${BD1}:$D${BDL},\"{t}\")"
+            for t, c in OTHER_SV_TYPES), a))
 
         # AJ — # Planted Small. BMP col AH in new schema.
         ws.cell(row=r, column=36, value=_guard(
