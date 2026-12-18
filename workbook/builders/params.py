@@ -5,6 +5,25 @@ from openpyxl.workbook.defined_name import DefinedName
 from workbook import styles, calculations as calc
 
 
+# PARAMS Section 12 (rows 95-106, named range PARAMS_BMP2): BMP Type,
+# Sub-Type, n_media, n_gravel, n_reservoir, Ret. Multiplier, Max Drawdown (d).
+# None → em-dash. Row order is fixed: INDEX(PARAMS_BMP2,k,…) uses k = row − 94.
+BMP2_ROWS = [
+    ("Green Roof",                       "Extensive",           None, None, None, 1.0, None),
+    ("Green Roof",                       "Intensive",           None, None, None, 1.0, None),
+    ("Green Roof",                       "Intensive Irrigated", None, None, None, 1.0, None),
+    ("Rainwater Harvesting",             "—",                   None, None, None, 1.0, None),
+    ("Impervious Surface Disconnection", "D-1 (A/B)",           None, None, None, 1.0, None),
+    ("Impervious Surface Disconnection", "D-1 (C/D)",           None, None, None, 1.0, None),
+    ("Impervious Surface Disconnection", "D-2",                 None, None, None, 1.0, None),
+    ("Impervious Surface Disconnection", "D-3",                 None, None, None, 1.0, None),
+    ("Infiltration",                     "Trench",              None, None, 0.40, 1.0, 3),
+    ("Infiltration",                     "Basin",               None, None, 0.40, 1.0, 3),
+    ("Grass Channel",                    "—",                   None, None, None, 0.1, None),
+    ("Grass Channel",                    "Amended Soils",       None, None, None, 0.3, None),
+]
+
+
 def build_params_sheet(wb: Workbook) -> None:
     ws = wb.create_sheet("PARAMS")
     ws.sheet_view.showGridLines = False
@@ -219,12 +238,38 @@ def build_params_sheet(wb: Workbook) -> None:
             else:
                 styles.lbl(ws, r, j + 1, v, styles.GRY)
 
+    # ── Section 12: BMP design parameters (cont.) ──
+    # PARAMS_BMP (rows 36-43) is full: row 44 is the Tree Credits header and
+    # the parsers hard-code every section's rows, so the five newer DOEE types
+    # live here instead (named range PARAMS_BMP2, same 7 columns).
+    # Ret. multipliers = official General Retention Compliance Calculator
+    # 'BMP Types' D2 Green Roof 1, D3 Rainwater Harvesting 1, D8 Infiltration 1,
+    # D9 Grass Channel 0.1, D10 Grass Channel - Amended Soils 0.3 (SWMP-BMP
+    # Calc '3.9 O-1 Grass Channel' E22 0.1 / 0.3). Disconnection's Rv is
+    # rate*SAp/100 ('3.4 Impervious Surface Discon.' D26:D29), held as its Sv,
+    # so its multiplier is 1. Infiltration: '3.8 Infiltration' C41 ηr = 0.40,
+    # C45 td = 3 d. Irrigated green roofs halve Sv inside '3.2 Green Roof' C35,
+    # not through the multiplier.
+    styles.hdr(ws, 93, 1, "BMP Design Parameters (cont.)", styles.BS, span=7)
+    for i, h in enumerate([
+        "BMP Type", "Sub-Type", "n_media", "n_gravel", "n_reservoir",
+        "Ret. Multiplier", "Max Drawdown (days)",
+    ], 1):
+        styles.lbl(ws, 94, i, h, styles.BL, bold=True)
+    for i, row in enumerate(BMP2_ROWS):
+        r = 95 + i
+        for j, v in enumerate(row):
+            if v is None:
+                styles.locked(ws, r, j + 1, "—")
+            else:
+                styles.lbl(ws, r, j + 1, v, styles.GRY)
+
     # ── Named ranges ──
     _add_named_ranges(wb)
 
     # ── Section separator borders ──
     # Thick top border above each section header so sections are visually distinct.
-    section_header_rows = (5, 13, 20, 28, 34, 44, 53, 59, 66, 74, 83)
+    section_header_rows = (5, 13, 20, 28, 34, 44, 53, 59, 66, 74, 83, 93)
     for r in section_header_rows:
         styles.apply_top_divider(ws, r, 1, 7)
 
@@ -244,6 +289,7 @@ def _add_named_ranges(wb: Workbook) -> None:
         "PARAMS_Ksat":            "'PARAMS'!$A$68:$B$71",
         "PARAMS_TR55":            "'PARAMS'!$A$76:$D$81",
         "PARAMS_BMPSizingRules":  "'PARAMS'!$A$85:$I$91",
+        "PARAMS_BMP2":            "'PARAMS'!$A$95:$G$106",
     }
     for name, addr in ranges.items():
         wb.defined_names.add(DefinedName(name, attr_text=addr))

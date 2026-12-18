@@ -91,3 +91,29 @@ def test_validator_model_approx_does_not_fail_on_pp_underdrained():
     assert result.returncode == 0, result.stderr
     # In verbose output, the model-approximation tag should be surfaced.
     assert "MODEL_APPROX" in result.stdout or "model-approx" in result.stdout.lower()
+
+
+def test_validator_audits_params_bmp2():
+    """PARAMS_BMP2 (Section 12, the five newer DOEE types) is its own block."""
+    result = _run("-v")
+    assert result.returncode == 0, result.stderr
+    assert "PARAMS_BMP2" in result.stdout
+
+
+def test_validator_flags_params_bmp2_multiplier_drift(tmp_path):
+    """Grass Channel - Amended Soils must stay 0.3 ('BMP Types' D10)."""
+    from workbook.builders import params as params_builder
+
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    params_builder.build_params_sheet(wb)
+    ws = wb["PARAMS"]
+    assert ws.cell(row=106, column=2).value == "Amended Soils", "fixture precondition"
+    ws.cell(row=106, column=6).value = 0.2
+    bad_path = tmp_path / "bad_bmp2.xlsx"
+    wb.save(bad_path)
+
+    result = _run("--workbook-path", str(bad_path))
+    assert result.returncode == 1, result.stdout
+    assert "PARAMS_BMP2" in result.stdout
+    assert "D10" in result.stdout

@@ -76,9 +76,9 @@ try {
     $items = @($manifest | Where-Object { $_.sample -eq $sample })
     $twb = Open-Calc $items[0].template
     try {
-      # Template BMP sheet (A6:CH55): A name, D type, AN tree credit, AO Sv,
+      # Template BMP sheet (A6:CX55): A name, D type, AN tree credit, AO Sv,
       # AQ Rv, AR max credit, AS retention, CE upstream, CF max to BMP, CG remaining.
-      $b = $twb.Worksheets.Item('BMP').Range('A6:CH55').Value2
+      $b = $twb.Worksheets.Item('BMP').Range('A6:CX55').Value2
       $tBmp = @{}
       for ($i = 1; $i -le 50; $i++) {
         $name = "$($b[$i,(Get-Col 'A')])"; if ($name -eq '') { continue }

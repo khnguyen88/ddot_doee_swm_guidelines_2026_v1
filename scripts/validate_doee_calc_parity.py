@@ -6,7 +6,7 @@ Reads:
   - docs/doee_spreadsheet_calculators/2020 General Retention Compliance Calculator 2-5-21.xlsx
   - docs/doee_spreadsheet_calculators/2020 SWMP-BMP Calc Spreadsheet 11-30-2020.xlsm
 
-Compares every `PARAMS_Rv`, `PARAMS_BMP`, `PARAMS_DetentionCN`, `PARAMS_TR55` cell
+Compares every `PARAMS_Rv`, `PARAMS_BMP`, `PARAMS_BMP2`, `PARAMS_DetentionCN`, `PARAMS_TR55` cell
 against the authoritative DOEE source (literal cell or formula-embedded coefficient)
 per docs/superpowers/notes/2026-11-18-doee-cell-audit.md.
 
@@ -338,6 +338,134 @@ def validate_rv_block(our_wb, verbose=False) -> Iterable[tuple]:
             )
 
 
+# PARAMS_BMP2 — PARAMS Section 12, rows 95-106, columns C..G (the five newer
+# DOEE types; plan docs/superpowers/plans/2026-12-18-new-bmp-types.md).
+# Each entry: (our_row, our_col, label, sources, expected_value, tag) where
+# `sources` is a list of (file, sheet, cell, label_cell, label_text):
+# every source cell must resolve to `expected_value`; when label_cell is given
+# its text must equal label_text (guards against DOEE rows shifting).
+# expected_value=None asserts the em-dash placeholder.
+_GR_TYPES = "BMP Types"
+
+
+def _gr(cell, label):
+    """General Retention 'BMP Types' multiplier cell D<n>, labelled in C<n>."""
+    return (DOEE_RETENTION_CALC, _GR_TYPES, cell, "C" + cell[1:], label)
+
+
+def _swmp(sheet, cell):
+    return (DOEE_BMP_CALC, sheet, cell, None, None)
+
+
+_BMP2_TYPES = [
+    # row, label, n_reservoir, ret-mult sources, ret mult, drawdown, tag
+    (95,  "GreenRoof/Extensive",
+     None, [_gr("D2", "Green Roof"), _swmp("3.2 Green Roof", "C36")], 1.0, None,
+     "'BMP Types' D2; SWMP '3.2 Green Roof' C36 = C35 (full Sv)"),
+    (96,  "GreenRoof/Intensive",
+     None, [_gr("D2", "Green Roof"), _swmp("3.2 Green Roof", "C36")], 1.0, None,
+     "'BMP Types' D2; SWMP C36 = C35"),
+    (97,  "GreenRoof/Intensive Irrigated",
+     None, [_gr("D2", "Green Roof"), _swmp("3.2 Green Roof", "C36")], 1.0, None,
+     "'BMP Types' D2; the irrigated 0.5 factor is inside Sv (SWMP C35)"),
+    (98,  "RWH",
+     None, [_gr("D3", "Rainwater Harvesting")], 1.0, None, "'BMP Types' D3"),
+    (99,  "Disconnection/D-1 (A/B)", None, [], 1.0, None,
+     "SWMP '3.4' D26 Rv = 4*SAp/100, held as Sv (Sv := Rv) → multiplier 1"),
+    (100, "Disconnection/D-1 (C/D)", None, [], 1.0, None,
+     "SWMP '3.4' D27 Rv = 2*SAp/100, held as Sv → multiplier 1"),
+    (101, "Disconnection/D-2", None, [], 1.0, None,
+     "SWMP '3.4' D28 Rv = 6*SAp/100, held as Sv → multiplier 1"),
+    (102, "Disconnection/D-3", None, [], 1.0, None,
+     "SWMP '3.4' D29 Rv = 4*SAp/100, held as Sv → multiplier 1"),
+    (103, "Infiltration/Trench",
+     0.40, [_gr("D8", "Infiltration"), _swmp("3.8 Infiltration", "C50")], 1.0, 3,
+     "'BMP Types' D8; SWMP '3.8' C50 = C49; C41 ηr; C45 td"),
+    (104, "Infiltration/Basin",
+     0.40, [_gr("D8", "Infiltration"), _swmp("3.8 Infiltration", "C50")], 1.0, 3,
+     "'BMP Types' D8; SWMP '3.8' C50 = C49; C41 ηr (unused by basin Sv); C45 td"),
+    (105, "GrassChannel",
+     None, [_gr("D9", "Grass Channel"), _swmp("3.9 O-1 Grass Channel", "E22")], 0.1, None,
+     "'BMP Types' D9; SWMP '3.9 O-1' E22 not-amended branch D22*0.1"),
+    (106, "GrassChannel/Amended Soils",
+     None, [_gr("D10", "Grass Channel - Amended Soils"),
+            _swmp("3.9 O-1 Grass Channel", "E22")], 0.3, None,
+     "'BMP Types' D10; SWMP '3.9 O-1' E22 amended branch D22*0.3"),
+]
+
+BMP2_ROWS = []
+for _r, _lbl, _nres, _src, _mult, _dd, _tag in _BMP2_TYPES:
+    BMP2_ROWS.append((_r, 3, f"{_lbl} n_media", [], None, "em-dash"))
+    BMP2_ROWS.append((_r, 4, f"{_lbl} n_gravel", [], None, "em-dash"))
+    BMP2_ROWS.append((_r, 5, f"{_lbl} n_reservoir",
+                      [_swmp("3.8 Infiltration", "C41")] if _nres else [],
+                      _nres, "SWMP '3.8 Infiltration' C41" if _nres else "em-dash"))
+    BMP2_ROWS.append((_r, 6, f"{_lbl} Ret.Mult", _src, _mult, _tag))
+    BMP2_ROWS.append((_r, 7, f"{_lbl} Drawdown",
+                      [_swmp("3.8 Infiltration", "C45")] if _dd else [],
+                      _dd, "SWMP '3.8 Infiltration' C45 td" if _dd else "em-dash"))
+
+BMP2_CFG = {
+    "source_file": DOEE_RETENTION_CALC,
+    "citation": (
+        "General Retention Compliance Calculator 'BMP Types' C2:D15 retention "
+        "multipliers + SWMP-BMP Calc 3.2 Green Roof, 3.4 Impervious Surface "
+        "Discon., 3.8 Infiltration, 3.9 O-1 Grass Channel."
+    ),
+    "rows": BMP2_ROWS,
+}
+
+
+def _resolve_bmp2_cell_value(raw, expected_value):
+    """Literal number → itself; '=C35' → 1.0; '=…D22*0.3…D22*0.1' → the
+    coefficient equal to expected_value (E22 carries both branches)."""
+    if isinstance(raw, (int, float)):
+        return raw
+    if not isinstance(raw, str):
+        return raw
+    s = raw.strip()
+    if re.match(r"^=\s*[A-Z]+[0-9]+\s*$", s):
+        return 1.0
+    coefs = [float(c) for c in re.findall(r"[A-Z]+[0-9]+\s*\*\s*([0-9]*\.?[0-9]+)", s)]
+    for c in coefs:
+        if num_eq(c, expected_value):
+            return c
+    return raw
+
+
+def validate_bmp2_block(our_wb, verbose=False) -> Iterable[tuple]:
+    books = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for path in (DOEE_RETENTION_CALC, DOEE_BMP_CALC):
+            books[path] = load_workbook(path, keep_vba=path.suffix == ".xlsm",
+                                        data_only=False)
+
+    ws_ours = our_wb["PARAMS"]
+    for row, col, label, sources, expected_value, tag in BMP2_ROWS:
+        actual = ws_ours.cell(row=row, column=col).value
+        if expected_value is None:
+            if actual != "—":
+                yield (label, "—", actual,
+                       f"generator em-dash placeholder ({tag})", None)
+            continue
+        if not sources:
+            # Design-pinned (no single DOEE scalar cell); see tag.
+            if not num_eq(actual, expected_value):
+                yield (label, expected_value, actual, tag, None)
+            continue
+        for path, sheet, cell, label_cell, label_text in sources:
+            ws = books[path][sheet]
+            ref = f"{path.name} '{sheet}'!{cell}"
+            if label_cell and ws[label_cell].value != label_text:
+                yield (label, label_text, ws[label_cell].value,
+                       f"{path.name} '{sheet}'!{label_cell} (row label)", tag)
+                continue
+            doee_value = _resolve_bmp2_cell_value(ws[cell].value, expected_value)
+            if not num_eq(actual, doee_value):
+                yield (label, doee_value, actual, ref, tag)
+
+
 def validate_bmp_block(our_wb, verbose=False) -> Iterable[tuple]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -540,6 +668,7 @@ def validate_tr55_block(our_wb, verbose=False) -> Iterable[tuple]:
 BLOCK_VALIDATORS = [
     ("PARAMS_Rv",          5,  validate_rv_block,            RV_CFG),
     ("PARAMS_BMP",         26, validate_bmp_block,           BMP_CFG),
+    ("PARAMS_BMP2",        len(BMP2_ROWS), validate_bmp2_block, BMP2_CFG),
     ("PARAMS_DetentionCN", 4,  validate_detention_cn_block,  DETCN_CFG),
     ("PARAMS_TR55",        18, validate_tr55_block,          TR55_CFG),
 ]

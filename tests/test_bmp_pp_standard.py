@@ -47,16 +47,16 @@ def test_params_bmp_named_range_covers_row_43(wb):
 
 
 def test_bmp_param_rows_maps_pp_standard_to_row_8():
-    assert ("Permeable Pavement", "Standard", 8) in bmp.BMP_PARAM_ROWS
+    assert ("Permeable Pavement", "Standard", 8, "PARAMS_BMP") in bmp.BMP_PARAM_ROWS
     # Existing indices unchanged.
     assert bmp.BMP_PARAM_ROWS[:7] == [
-        ("Permeable Pavement", "Enhanced",                1),
-        ("Permeable Pavement", "Underdrained Enhanced",   2),
-        ("Bioretention",       "Standard",                3),
-        ("Bioretention",       "Enhanced",                4),
-        ("Bioretention",       "Enhanced w/ Underdrain",  5),
-        ("Dry Swale",          "—",                       6),
-        ("Wet Swale",          "—",                       7),
+        ("Permeable Pavement", "Enhanced",                1, "PARAMS_BMP"),
+        ("Permeable Pavement", "Underdrained Enhanced",   2, "PARAMS_BMP"),
+        ("Bioretention",       "Standard",                3, "PARAMS_BMP"),
+        ("Bioretention",       "Enhanced",                4, "PARAMS_BMP"),
+        ("Bioretention",       "Enhanced w/ Underdrain",  5, "PARAMS_BMP"),
+        ("Dry Swale",          "—",                       6, "PARAMS_BMP"),
+        ("Wet Swale",          "—",                       7, "PARAMS_BMP"),
     ]
 
 

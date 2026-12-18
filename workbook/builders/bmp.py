@@ -7,13 +7,16 @@ from openpyxl.comments import Comment
 from workbook import styles
 
 # Columns that mark the right edge of each BMP zone (1-based column numbers).
-# Updated for the 86-col layout:
+# Updated for the 102-col layout:
 # ID (A-E=5), PP (F-M=13), Bio/Dry Swale (N-AD=30), Wet Swale (AE-AG=33),
 # Trees (AH-AN=40), Outputs (AO-AT=46), Checks (AU-AV=48),
 # Supplemental Bio (AW-BE=57), Supplemental Swale (BF-BZ=78), Swale Pond (CA-CC=81),
-# Treatment Train (CD-CH=86)
-_ZONE_DIVIDER_COLS = (5, 13, 30, 33, 40, 46, 48, 57, 78, 81, 86)
-N_COLS = 86
+# Treatment Train (CD-CH=86), Green Roof (CI-CN=92), Rainwater Harvesting
+# (CO=93), Disconnection (CP-CQ=95), Infiltration (CR-CW=101),
+# Grass Channel (CX=102). CI..CX are appended so no older column moves.
+_ZONE_DIVIDER_COLS = (5, 13, 30, 33, 40, 46, 48, 57, 78, 81, 86,
+                      92, 93, 95, 101, 102)
+N_COLS = 102
 
 _MEDIUM_RIGHT = Side(style="medium", color="000000")
 
@@ -70,18 +73,21 @@ BMP_TYPES = [
     "Preserve Trees",
 ]
 
-# (BMP Type, Sub-Type) → PARAMS_BMP row index (1-based within named range).
+# (BMP Type, Sub-Type) → (1-based row index within the named range, range).
 # PARAMS_BMP covers rows 36-43 on PARAMS sheet (8 BMP sub-type rows). PP
 # Standard is appended last (row 43) so the older indices 1-7 never shift.
+# PARAMS_BMP2 (rows 95-106, PARAMS Section 12) holds the newer DOEE types;
+# each type's task adds its entries here, together with its dropdown names
+# (the Sub-Type dropdown is built from this list).
 BMP_PARAM_ROWS = [
-    ("Permeable Pavement", "Enhanced",                1),
-    ("Permeable Pavement", "Underdrained Enhanced",   2),
-    ("Bioretention",       "Standard",                3),
-    ("Bioretention",       "Enhanced",                4),
-    ("Bioretention",       "Enhanced w/ Underdrain",  5),
-    ("Dry Swale",          "—",                       6),
-    ("Wet Swale",          "—",                       7),
-    ("Permeable Pavement", "Standard",                8),
+    ("Permeable Pavement", "Enhanced",                1, "PARAMS_BMP"),
+    ("Permeable Pavement", "Underdrained Enhanced",   2, "PARAMS_BMP"),
+    ("Bioretention",       "Standard",                3, "PARAMS_BMP"),
+    ("Bioretention",       "Enhanced",                4, "PARAMS_BMP"),
+    ("Bioretention",       "Enhanced w/ Underdrain",  5, "PARAMS_BMP"),
+    ("Dry Swale",          "—",                       6, "PARAMS_BMP"),
+    ("Wet Swale",          "—",                       7, "PARAMS_BMP"),
+    ("Permeable Pavement", "Standard",                8, "PARAMS_BMP"),
 ]
 
 # ---------------------------------------------------------------------------
@@ -99,10 +105,15 @@ ZONE_BANNERS = [
     (58, 78, "Supplemental Swale Info"),
     (79, 81, "Swale Pond Method + Sv"),
     (82, 86, "Treatment Train (official General Retention '2. BMP Data' P–U, X)"),
+    (87, 92, "Green Roof"),
+    (93, 93, "Rainwater Harvesting"),
+    (94, 95, "Impervious Surface Disconnection"),
+    (96, 101, "Infiltration"),
+    (102, 102, "Grass Channel"),
 ]
 
 # ---------------------------------------------------------------------------
-# Row 4 column headers — 86 entries (cols A through CH)
+# Row 4 column headers — 102 entries (cols A through CX)
 # ---------------------------------------------------------------------------
 HEADERS = [
     # A-E: ID (5)
@@ -151,12 +162,24 @@ HEADERS = [
     # CD-CH: Treatment Train (5)
     "Downstream BMP", "Upstream Volume In (CF)", "Max Volume To BMP (CF)",
     "Volume Remaining (CF)", "Train Check",
+    # CI-CN: Green Roof (6) — SWMP-BMP Calc '3.2 Green Roof' C29..C35
+    "GR SA (SF)", "GR media d (in)", "GR ŋ1 media MWR",
+    "GR DL drainage layer (in)", "GR ŋ2 drainage MWR", "GR Sv (CF)",
+    # CO: Rainwater Harvesting (1) — RWH calculator storage volume
+    "RWH Sv (CF)",
+    # CP-CQ: Impervious Surface Disconnection (2) — '3.4' C26..D29
+    "Disc SAp receiving area (SF)", "Disc Rv (CF)",
+    # CR-CW: Infiltration (6) — '3.8 Infiltration' C40..C49
+    "Infil SA (SF)", "Infil depth d (ft)", "Infil Ksat (ft/d)",
+    "Infil ηr", "Infil dmax (ft)", "Infil Sv (CF)",
+    # CX: Grass Channel (1) — '3.9 O-1 Grass Channel' D22
+    "GC Design-storm Sv (CF)",
 ]
 assert len(HEADERS) == N_COLS, f"Expected {N_COLS} headers, got {len(HEADERS)}"
 
 
 # ---------------------------------------------------------------------------
-# Row 5 INPUT/AUTO tags — 86 entries (same order as HEADERS)
+# Row 5 INPUT/AUTO tags — 102 entries (same order as HEADERS)
 # ---------------------------------------------------------------------------
 ROW5_TAGS = [
     # A-E
@@ -193,6 +216,16 @@ ROW5_TAGS = [
     "DROPDOWN", "AUTO", "AUTO",
     # CD-CH (Treatment train)
     "DROPDOWN", "AUTO", "AUTO", "AUTO", "AUTO",
+    # CI-CN (Green Roof)
+    "USER", "USER", "AUTO + USER OK", "USER", "AUTO + USER OK", "AUTO",
+    # CO (Rainwater Harvesting)
+    "USER",
+    # CP-CQ (Disconnection)
+    "USER", "AUTO",
+    # CR-CW (Infiltration)
+    "USER", "USER", "AUTO + USER OK", "AUTO + USER OK", "AUTO", "AUTO",
+    # CX (Grass Channel)
+    "USER",
 ]
 assert len(ROW5_TAGS) == N_COLS, f"Expected {N_COLS} tags, got {len(ROW5_TAGS)}"
 
@@ -824,12 +857,13 @@ def _apply_zone_dividers(ws, row_first: int, row_last: int) -> None:
             )
 
 
-def _ifs_bmp_param(cell_type: str, cell_sub: str, param_col: int) -> str:
-    """Emit a nested-IF formula pulling param_col from PARAMS_BMP, with one
-    nested-IF arm per BMP_PARAM_ROWS entry.
+def _ifs_bmp_param(cell_type: str, cell_sub: str, param_col: int,
+                   rows=None) -> str:
+    """Emit a nested-IF formula pulling param_col from PARAMS_BMP /
+    PARAMS_BMP2, with one nested-IF arm per BMP_PARAM_ROWS entry (or *rows*).
 
     Each arm checks AND(D{r}="Type", E{r}="SubType") and returns
-    INDEX(PARAMS_BMP, row_idx, param_col).  A final TRUE arm returns
+    INDEX(<range>, row_idx, param_col).  A final TRUE arm returns
     an empty string so blank BMP rows show nothing.
 
     Wrapped in IFERROR to suppress any residual errors on blank rows.
@@ -837,9 +871,10 @@ def _ifs_bmp_param(cell_type: str, cell_sub: str, param_col: int) -> str:
     # Build a nested IF cascade (not IFS) for compatibility with Excel 2016
     # and earlier, which trigger #NAME? on IFS.
     result = '""'   # innermost fallback — matches old TRUE,"" arm
-    for bmp_type, sub_type, idx in reversed(BMP_PARAM_ROWS):
+    for bmp_type, sub_type, idx, rng in reversed(
+            BMP_PARAM_ROWS if rows is None else rows):
         condition = f'AND({cell_type}="{bmp_type}",{cell_sub}="{sub_type}")'
-        value = f"INDEX(PARAMS_BMP,{idx},{param_col})"
+        value = f"INDEX({rng},{idx},{param_col})"
         result = f'IF({condition},{value},{result})'
     return f'=IFERROR({result},"")'
 
@@ -848,10 +883,10 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     """Add the BMP sheet to *wb*.
 
     Layout:
-      Row 1: title banner (spans all 81 cols)
+      Row 1: title banner (spans all N_COLS cols)
       Row 2: legend bar (text-only, single wide cell)
       Row 3: zone banners
-      Row 4: column headers (81 cols)
+      Row 4: column headers (N_COLS cols)
       Row 5: INPUT/AUTO tags
       Rows 6..(5+n_rows): one BMP per row — placeholder inputs for now
                           (formulas populated in Tasks 4-9)
@@ -942,7 +977,7 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     dv_type.sqref = f"D{data_start}:D{data_end}"
 
     # Sub-Type column E — DROPDOWN (unique sub-types from PARAMS_BMP rows)
-    sub_types = [sub for (_t, sub, _idx) in BMP_PARAM_ROWS]
+    sub_types = [sub for (_t, sub, _idx, _rng) in BMP_PARAM_ROWS]
     # Preserve order while deduping
     seen = set()
     unique_subs = []
