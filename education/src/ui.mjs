@@ -16,6 +16,8 @@ import {
   renderSiteDaPage, renderSdaCdaExplainedPage, renderRvValuesPage, renderSwrvPerSdaPage,
   renderAreaSummaryEduPage,
   renderBmpCatalogPage, renderPpSizingPage, renderBioSizingPage, renderDrySwaleSizingPage,
+  renderGrassChannelEduPage, renderRwhEduPage, renderDisconnectionEduPage,
+  renderGreenRoofEduPage, renderInfiltrationEduPage,
   renderTreeCreditPage, renderRvProvidedPage, renderTreatmentTrainPage,
   renderMepEduPage, renderEisaIntroPage,
   renderEisaDirectEduPage, renderEisaTr55EduPage, renderEisaTr16EduPage, renderEisaComparisonEduPage,
@@ -54,6 +56,7 @@ function renderEmptyState() {
       <div style="margin-top: 14px; display: flex; gap: 10px; justify-content: center;">
         <button class="btn-primary" id="demoBtnMinn">Load Minnesota Ave demo</button>
         <button class="btn-primary" id="demoBtnTrail">Load Multi-Use Trail demo (EISA 438)</button>
+        <button class="btn-primary" id="demoBtnBmpTypes">Load BMP Types demo</button>
       </div>
       <div style="margin-top: 6px; font-size: 11px; color: var(--muted);">
         Minnesota Ave = DDOT PROW streetscape (10 SDAs, DOEE MLD, mixed BMPs) · Multi-Use Trail = federal/park retrofit (mixed-HSG, EISA 438 applies)
@@ -62,6 +65,7 @@ function renderEmptyState() {
   main.querySelector('input[type=file]').addEventListener('change', onFileChosen);
   document.getElementById('demoBtnMinn').addEventListener('click',  () => loadDemo('minnesota'));
   document.getElementById('demoBtnTrail').addEventListener('click', () => loadDemo('trail'));
+  document.getElementById('demoBtnBmpTypes').addEventListener('click', () => loadDemo('bmpTypes'));
 }
 
 function renderTopbar() {
@@ -149,6 +153,11 @@ const DEMO_SPECS = {
     label: 'Multi-Use Trail (EISA 438 demo)',
     devPath: '../SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx',
     b64Var: 'DEMO_XLSX_TRAIL_B64',    // injected by build.js
+  },
+  bmpTypes: {
+    label: 'BMP Types (demo: one BMP per newer type)',
+    devPath: '../SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx',
+    b64Var: 'DEMO_XLSX_BMPTYPES_B64', // injected by build.js
   },
 };
 
@@ -276,7 +285,10 @@ function buildAndRender() {
   const laterLabels = [
     'Compliance Landscape', 'Project Triggers',
     'Site DA', 'Area Summary', 'SDA & CDA Explained', 'Rv Values', 'SWRv per SDA',
-    'BMP Catalog', 'Permeable Pavement Sizing', 'Bioretention Sizing', 'Dry Swale Sizing', 'Tree Credit', 'Rv Provided',
+    'BMP Catalog', 'Permeable Pavement Sizing', 'Bioretention Sizing', 'Dry Swale Sizing',
+    'Grass Channel Sizing', 'Rainwater Harvesting', 'Impervious Surface Disconnection',
+    'Green Roof Sizing', 'Infiltration Sizing',
+    'Tree Credit', 'Rv Provided',
     'DDOT MEP (PROW)',
     'EISA 438 Intro', 'EISA Direct Determination', 'EISA Direct Timestep',
     'EISA TR-55', 'EISA TR-16 Lookup', 'EISA Three-Method Comparison',
@@ -306,6 +318,11 @@ function buildAndRender() {
   push('Permeable Pavement Sizing',      renderPpSizingPage(project, bmps, cdas, params));
   push('Bioretention Sizing',            renderBioSizingPage(project, bmps, cdas, params));
   push('Dry Swale Sizing',               renderDrySwaleSizingPage(project, bmps, cdas, params));
+  push('Grass Channel Sizing',           renderGrassChannelEduPage(project, bmps, cdas, params));
+  push('Rainwater Harvesting',           renderRwhEduPage(project, bmps, cdas, params));
+  push('Impervious Surface Disconnection', renderDisconnectionEduPage(project, bmps, cdas, params));
+  push('Green Roof Sizing',              renderGreenRoofEduPage(project, bmps, cdas, params));
+  push('Infiltration Sizing',            renderInfiltrationEduPage(project, bmps, cdas, params));
   push('Tree Credit',                    renderTreeCreditPage(project, bmps, params));
   push('Treatment Trains',               renderTreatmentTrainPage(project, bmps, cdas, params));
   push('Rv Provided',                    renderRvProvidedPage(project, bmps, cdas, params));

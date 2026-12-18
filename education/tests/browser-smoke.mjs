@@ -63,3 +63,23 @@ test('smoke: EISA TR-16 Lookup shows highlighted P=1.7″ cell', async ({ page }
   const highlighted = await page.$('.main .tr16-highlight');
   expect(highlighted).not.toBeNull();
 });
+
+test('smoke: BMP Types demo — the five newer-type pages show the sample numbers', async ({ page }) => {
+  await page.goto(distUrl);
+  await page.click('#demoBtnBmpTypes');
+  await page.waitForSelector('.nav-btn');
+  const expectations = [
+    ['Grass Channel Sizing',             ['205.00 cf', '372.00 cf', '§3.9.8']],
+    ['Rainwater Harvesting',             ['100.41 cf', 'Storage Volume Results (in ft3)']],
+    ['Impervious Surface Disconnection', ['16.00 cf', '8.00 cf', '36.00 cf']],
+    ['Green Roof Sizing',                ['66.67 cf', '237.50 cf', '250.00 cf']],
+    ['Infiltration Sizing',              ['1009.80 cf', '1241.50 cf', '7.50 ft']],
+  ];
+  for (const [label, texts] of expectations) {
+    await page.locator('.nav-btn', { hasText: label }).first().click();
+    const sheet = page.locator('.main .calc-sheet');
+    for (const t of texts) await expect(sheet).toContainText(t);
+    await expect(sheet).toContainText('authoritative compliance source');
+    expect(await page.$('.banner.error')).toBeNull();
+  }
+});
