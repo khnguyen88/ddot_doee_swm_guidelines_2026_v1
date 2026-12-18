@@ -41,6 +41,22 @@ Row 20 for the 3,000-gal cistern (column E) is 100.41486 CF, entered as
 CO = 100.41 CF. Rv = 1.0 * Sv = 100.41 CF, well under the CDA's
 P = 1.7/12 * 0.95 * 5,000 = 672.92 CF, so T = 100.41 CF.
 
+Impervious Surface Disconnection (Guidebook §3.4; SWMP-BMP Calc '3.4
+Impervious Surface Discon.' D26:D29): Rv = rate * SAp / 100, rate 4 / 2 /
+6 / 4 CF per 100 SF for D-1 (A/B) / D-1 (C/D) / D-2 / D-3. One per
+sub-type, each on its own CDA: a roof of at most 1,000 SF (Table 3-8)
+draining to the receiving area, compacted cover for D-1 / D-3 and
+natural cover for D-2 (§3.4.8). The D-1 CDAs sit on B and C soils, as
+their sub-types say.
+
+    CDA-DISC-1  D-1 (A/B)  900 SF roof + 400 SF compacted (B)  Rv = 16 CF
+    CDA-DISC-2  D-1 (C/D)  900 SF roof + 400 SF compacted (C)  Rv =  8 CF
+    CDA-DISC-3  D-2        800 SF roof + 600 SF natural (C)    Rv = 36 CF
+    CDA-DISC-4  D-3        900 SF roof + 400 SF compacted (C)  Rv = 16 CF
+
+Each Rv is well under its CDA's P (e.g. CDA-DISC-1: 1.7/12 * (0.95 * 900
++ 0.25 * 400) = 135.29 CF), so T = Rv, and the Sizing Check reads "—".
+
 Run with:
 
     python -m workbook.sample_bmp_types
@@ -76,14 +92,16 @@ PROJECT = {
 
 # SDA land cover. Tuple: (sda_id, in_prow, land_use, hsg, pre_in, post_in)
 # Pre-development the CDAs were compacted open space; the 8,000 SF of woods
-# is kept. The 5,000 SF roof of the cistern's CDA is in the non-vehicular
-# row (17,000 = 12,000 + 5,000). Totals: 55,000 SF pre and post.
+# is kept. The 5,000 SF roof of the cistern's CDA and the 3,500 SF of
+# disconnected roofs are in the non-vehicular row (20,500 = 12,000 + 5,000
+# + 3,500); the disconnections' receiving areas add 400 SF compacted B,
+# 800 SF compacted C and 600 SF natural C. Totals: 60,300 SF pre and post.
 SDA_ROWS = [
     ("SDA-1", "No", "Impervious Vehicular",     "",      0, 20000),
-    ("SDA-1", "No", "Impervious Non-Vehicular", "",      0, 17000),
-    ("SDA-1", "No", "Compacted (Open Space)",   "B", 26000,  6000),
-    ("SDA-1", "No", "Compacted (Open Space)",   "C", 21000,  4000),
-    ("SDA-1", "No", "Natural (Woods)",          "C",  8000,  8000),
+    ("SDA-1", "No", "Impervious Non-Vehicular", "",      0, 20500),
+    ("SDA-1", "No", "Compacted (Open Space)",   "B", 27300,  6400),
+    ("SDA-1", "No", "Compacted (Open Space)",   "C", 24400,  4800),
+    ("SDA-1", "No", "Natural (Woods)",          "C",  8600,  8600),
 ]
 PROJECT["TotalLOD"] = sum(row[5] for row in SDA_ROWS)
 assert PROJECT["TotalLOD"] == sum(row[4] for row in SDA_ROWS), "pre / post LOD differ"
@@ -103,6 +121,18 @@ CDA_ROWS = [
     ("CDA-RWH-1", "SDA-1",
      [("Compacted (Open Space)", "C", 5000)],
      [("Impervious Non-Vehicular", "C", 5000)]),
+    ("CDA-DISC-1", "SDA-1",
+     [("Compacted (Open Space)", "B", 1300)],
+     [("Impervious Non-Vehicular", "B", 900), ("Compacted (Open Space)", "B", 400)]),
+    ("CDA-DISC-2", "SDA-1",
+     [("Compacted (Open Space)", "C", 1300)],
+     [("Impervious Non-Vehicular", "C", 900), ("Compacted (Open Space)", "C", 400)]),
+    ("CDA-DISC-3", "SDA-1",
+     [("Compacted (Open Space)", "C", 800), ("Natural (Woods)", "C", 600)],
+     [("Impervious Non-Vehicular", "C", 800), ("Natural (Woods)", "C", 600)]),
+    ("CDA-DISC-4", "SDA-1",
+     [("Compacted (Open Space)", "C", 1300)],
+     [("Impervious Non-Vehicular", "C", 900), ("Compacted (Open Space)", "C", 400)]),
 ]
 
 
@@ -118,6 +148,18 @@ BMPS = [
     {"name": "BMP-03-RWH",   "sda": "SDA-1", "cda": "CDA-RWH-1",
      "type": "Rainwater Harvesting", "sub": "—",
      "cells": {"CO": 100.41}},        # RWH Sv (CF): 3,000-gal cistern, row 20
+    {"name": "BMP-04-DISC-D1AB", "sda": "SDA-1", "cda": "CDA-DISC-1",
+     "type": "Impervious Surface Disconnection", "sub": "D-1 (A/B)",
+     "cells": {"CP": 400}},           # Disc SAp receiving area (SF)
+    {"name": "BMP-05-DISC-D1CD", "sda": "SDA-1", "cda": "CDA-DISC-2",
+     "type": "Impervious Surface Disconnection", "sub": "D-1 (C/D)",
+     "cells": {"CP": 400}},
+    {"name": "BMP-06-DISC-D2",   "sda": "SDA-1", "cda": "CDA-DISC-3",
+     "type": "Impervious Surface Disconnection", "sub": "D-2",
+     "cells": {"CP": 600}},
+    {"name": "BMP-07-DISC-D3",   "sda": "SDA-1", "cda": "CDA-DISC-4",
+     "type": "Impervious Surface Disconnection", "sub": "D-3",
+     "cells": {"CP": 400}},
 ]
 
 

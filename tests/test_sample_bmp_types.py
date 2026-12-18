@@ -70,9 +70,9 @@ def test_existing_and_proposed_totals_match(sample):
             if k and isinstance(ws.cell(r, 5).value, (int, float)):
                 out[k] = out.get(k, 0) + ws.cell(r, 5).value
         return out
-    assert totals(sample["SDA_Existing"], 1) == totals(sample["SDA_Proposed"], 1) == {"SDA-1": 55000}
+    assert totals(sample["SDA_Existing"], 1) == totals(sample["SDA_Proposed"], 1) == {"SDA-1": 60300}
     assert totals(sample["CDA_Existing"], 1) == totals(sample["CDA_Proposed"], 1)
-    assert sample["PROJECT"]["B8"].value == 55000
+    assert sample["PROJECT"]["B8"].value == 60300
 
 
 def test_grass_channel_cdas_are_under_2_5_acres():
@@ -96,3 +96,37 @@ def test_rainwater_harvesting_row(sample):
     assert rwh == [("BMP-03-RWH", "CDA-RWH-1", "—", 100.41)]
     prop = {c: p for c, _s, _e, p in bt.CDA_ROWS}["CDA-RWH-1"]
     assert prop == [("Impervious Non-Vehicular", "C", 5000)]
+
+
+DISC = "Impervious Surface Disconnection"
+
+
+def test_disconnection_rows(sample):
+    """One disconnection per sub-type, each on its own CDA; SAp ≥ 150 SF."""
+    ws = sample["BMP"]
+    disc = [(ws.cell(r, 1).value, ws.cell(r, 3).value, ws.cell(r, 5).value, ws.cell(r, 94).value)
+            for r in _bmp_rows(ws) if ws.cell(r, 4).value == DISC]
+    assert disc == [
+        ("BMP-04-DISC-D1AB", "CDA-DISC-1", "D-1 (A/B)", 400),
+        ("BMP-05-DISC-D1CD", "CDA-DISC-2", "D-1 (C/D)", 400),
+        ("BMP-06-DISC-D2",   "CDA-DISC-3", "D-2",       600),
+        ("BMP-07-DISC-D3",   "CDA-DISC-4", "D-3",       400),
+    ]
+
+
+def test_disconnection_cdas_match_the_guidebook_checks():
+    """Roof ≤ 1,000 SF (Table 3-8); the receiving area is compacted cover for
+    D-1 / D-3 and natural cover for D-2, as large as SAp; CDA soils match
+    the D-1 soil choice."""
+    prop = {c: p for c, _s, _e, p in bt.CDA_ROWS}
+    sap = {b["cda"]: (b["sub"], b["cells"]["CP"]) for b in bt.BMPS if b["type"] == DISC}
+    for cda, (sub, cp) in sap.items():
+        cover = prop[cda]
+        assert sum(a for lu, _h, a in cover if lu.startswith("Impervious")) <= 1000
+        recv = "Natural (Woods)" if sub == "D-2" else "Compacted (Open Space)"
+        assert sum(a for lu, _h, a in cover if lu == recv) == cp >= 150
+        hsgs = {h for _lu, h, _a in cover}
+        if sub == "D-1 (A/B)":
+            assert hsgs <= {"A", "B"}
+        if sub == "D-1 (C/D)":
+            assert hsgs <= {"C", "D"}

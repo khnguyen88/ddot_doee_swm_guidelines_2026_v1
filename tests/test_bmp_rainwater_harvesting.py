@@ -77,7 +77,7 @@ def test_sv_total_new_type_terms_include_rwh():
 def test_sv_total_adds_co_only_on_a_credited_rwh_row(wb, r):
     f = _f(wb, 41, r)
     assert (f'+IF(ISNUMBER(AP{r}),IF(D{r}="Grass Channel",N(CX{r}),'
-            f'IF(D{r}="{RWH}",N(CO{r}),0)),0),0)') in f
+            f'IF(D{r}="{RWH}",N(CO{r}),') in f
 
 
 def test_rv_uncapped_needs_no_rwh_branch(wb):
@@ -98,15 +98,15 @@ def test_rwh_shares_the_branch_of_types_without_params_sizing_rules():
                for t, _c, m, _s in bmp.NO_SIZING_PARAMS_RULES)
 
 
-def test_every_rule_type_is_a_warn_only_type():
+def test_every_rule_type_is_a_no_sizing_params_type():
     assert {t for t, _c, _m, _s in bmp.NO_SIZING_PARAMS_RULES} <= set(bmp.NO_SIZING_PARAMS_TYPES)
 
 
 def test_every_rule_has_an_explicit_severity_matching_its_message():
     """(type, cond, msg, severity): "fail" rules read ✗, "warn" rules ⚠."""
     sev = {(t, m): s for t, _c, m, s in bmp.NO_SIZING_PARAMS_RULES}
-    assert sev == {("Grass Channel", bmp.GC_CDA_MSG): "warn",
-                   (RWH, bmp.RWH_SV_MISSING_MSG): "fail"}
+    assert sev[("Grass Channel", bmp.GC_CDA_MSG)] == "warn"
+    assert sev[(RWH, bmp.RWH_SV_MISSING_MSG)] == "fail"
     for _t, _c, m, s in bmp.NO_SIZING_PARAMS_RULES:
         assert m[0] == {"fail": "✗", "warn": "⚠"}[s], m
 
@@ -153,17 +153,21 @@ def test_rwh_branch_sv_missing_first_then_shared_cda_then_dash(wb):
     want = (
         f'IF(OR({types}),'
         f'IF(AND(D6="{RWH}",IFERROR(NOT(ISNUMBER(CO6)),FALSE)),"{bmp.RWH_SV_MISSING_MSG}",'
-        f'IF({shared},"{bmp.SHARED_CDA_MSG}",'
-        f'IF(AND(D6="Grass Channel",IFERROR({bmp._cda_total(6)}>108900,FALSE)),'
-        f'"{bmp.GC_CDA_MSG}","—"))),"—")'
     )
     assert want in f
+    tail = (
+        f'IF({shared},"{bmp.SHARED_CDA_MSG}",'
+        f'IF(AND(D6="Grass Channel",IFERROR({bmp._cda_total(6)}>108900,FALSE)),'
+        f'"{bmp.GC_CDA_MSG}",'
+    )
+    assert tail in f
+    assert f.index(want) < f.index(tail)
 
 
 # ── Template MEP mirror ──────────────────────────────────────────────────
 
 def test_mep_max_other_sv_adds_rwh_sv(wb):
     from workbook.builders import correct_mep_summary as mep
-    assert mep.OTHER_SV_TYPES[-1] == (RWH, "AO")
+    assert (RWH, "AO") in mep.OTHER_SV_TYPES
     f = wb["CORRECT_MEP_SUMMARY"].cell(row=12, column=35).value
     assert f"'BMP'!$D$6:$D$55,\"{RWH}\")" in f

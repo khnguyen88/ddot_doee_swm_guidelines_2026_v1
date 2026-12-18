@@ -153,11 +153,18 @@ def test_new_column_header_and_tag(wb, letter, header, tag):
     assert ws[f"{letter}5"].value == tag
 
 
+# AUTO columns that a type task has filled with a formula.
+FORMULA_COLS = {95}   # CQ Disconnection Rv
+
+
 def test_new_columns_data_cells_blank(wb):
     # Input columns (CX) carry input styling but no value or default.
     ws = wb["BMP"]
     for r in range(6, 56):
         for c in range(87, 103):
+            if c in FORMULA_COLS:
+                assert str(ws.cell(r, c).value).startswith("="), ws.cell(r, c).coordinate
+                continue
             assert ws.cell(r, c).value is None, ws.cell(r, c).coordinate
 
 

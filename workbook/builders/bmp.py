@@ -74,6 +74,7 @@ BMP_TYPES = [
     "Preserve Trees",
     "Grass Channel",
     "Rainwater Harvesting",
+    "Impervious Surface Disconnection",
 ]
 
 # (BMP Type, Sub-Type) → (1-based row index within the named range, range).
@@ -115,6 +116,16 @@ BMP_PARAM_ROWS += [
 # Rainwater Harvesting (Guidebook §3.3.4; General Retention 'BMP Types'
 # factor 1): Rv = 1.0·Sv, Sv from DOEE's separate RWH calculator (col CO).
 BMP_PARAM_ROWS += [bmp2_entry("Rainwater Harvesting", "—")]
+
+# Impervious Surface Disconnection (SWMP-BMP Calc '3.4 Impervious Surface
+# Discon.' D26:D29; Guidebook §3.4.8 / Table 3-10): Rv = rate·SAp/100 with
+# the rate in CF per 100 SF of receiving area (D-1 simple disconnection to a
+# pervious compacted cover area on A/B or C/D soils, D-2 to a conserved
+# natural cover area, D-3 to a soil compost amended filter path). The Rv is
+# held as the row's Sv (col CQ), so the PARAMS_BMP2 multiplier is 1.0.
+DISC_TYPE = "Impervious Surface Disconnection"
+DISC_RATE = {"D-1 (A/B)": 4, "D-1 (C/D)": 2, "D-2": 6, "D-3": 4}
+BMP_PARAM_ROWS += [bmp2_entry(DISC_TYPE, sub) for sub in DISC_RATE]
 
 
 # J (n_reservoir), S (n_media) and Z (n_gravel) read only PARAMS_BMP, so they
@@ -414,10 +425,22 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
 #   Rainwater Harvesting: CO, the Sv from DOEE's Rainwater Harvesting
 #   calculator ('Storage Volume Results (in ft3)' row 20, the chosen cistern
 #   size; Guidebook §3.3.4). The SWMP-BMP Calc '3.3' sheet has no inputs.
+#   Impervious Surface Disconnection: CQ, the Rv rate·SAp/100 ('3.4' D26:D29),
+#   held as its Sv (the official sheet has no Sv).
 NEW_TYPE_SV_TERMS = [
     ("Grass Channel", "N(CX{r})"),
     ("Rainwater Harvesting", "N(CO{r})"),
+    (DISC_TYPE, "N(CQ{r})"),
 ]
+
+
+def _disc_rv_formula(r: int) -> str:
+    """CQ: Disconnection Rv = rate·CP/100 by sub-type ('3.4' D26:D29); "" on
+    other types; rate 0 for an unknown sub-type."""
+    rate = "0"
+    for sub, k in reversed(list(DISC_RATE.items())):
+        rate = f'IF(E{r}="{sub}",{k:g},{rate})'
+    return f'=IFERROR(IF(D{r}<>"{DISC_TYPE}","",{rate}*CP{r}/100),"")'
 
 
 def _populate_outputs(ws, r: int) -> None:
@@ -560,6 +583,48 @@ def _check_rules(rules) -> None:
         assert bmp_type in NO_SIZING_PARAMS_TYPES, bmp_type
         assert msg[:1] == _SEVERITY_MARK[severity], (msg, severity)
 
+
+# Impervious Surface Disconnection (Guidebook §3.4.1 / Table 3-8). The
+# official '3.4' sheet has no checks, so the Guidebook limits are ⚠ only;
+# a missing SAp leaves the row with no Rv, so it is a ✗. The receiving
+# area is compacted / natural cover, not "BMP" cover: no footprint check.
+DISC_SAP_MISSING_MSG = "✗ Disc SAp missing"
+DISC_SAP_MIN_SF = 150
+DISC_SAP_MIN_MSG = "⚠ SAp < 150 SF (Table 3-8)"
+DISC_SOIL_MSG = "⚠ D-1 soil ≠ CDA HSG"
+# Table 3-8 limits a rooftop CDA to 1,000 SF per disconnection. CDA land
+# cover does not tell roof from other impervious cover, so the warning
+# fires on the CDA's impervious area and says the limit is the roof's.
+DISC_ROOF_MAX_SF = 1000
+DISC_ROOF_MSG = "⚠ CDA impervious > 1,000 SF: rooftop max (Table 3-8)"
+
+
+def _cda_proposed_sum(r: int, col: str, crit: str) -> str:
+    """SUMIFS of CDA_Proposed area (E) on row r's CDA whose <col> matches <crit>."""
+    def rng(c):
+        return f"'CDA_Proposed'!${c}${CDA_D1}:${c}${CDA_DL}"
+    return f"SUMIFS({rng('E')},{rng('A')},C{r},{rng(col)},{crit})"
+
+
+def _disc_soil_condition(r: int) -> str:
+    """D-1 sub-type soil vs the CDA's dominant HSG — the most conservative
+    present (D > C > B > A, as _cda_dominant_hsg_formula picks it): any C/D
+    soil makes the CDA C/D (warn on D-1 (A/B)); else any A/B soil makes it
+    A/B (warn on D-1 (C/D)). No HSG in the CDA → no warning."""
+    cd = "SUM(" + _cda_proposed_sum(r, "D", '{"C","D"}') + ")"
+    ab = "SUM(" + _cda_proposed_sum(r, "D", '{"A","B"}') + ")"
+    return f'IF({cd}>0,E{r}="D-1 (A/B)",AND(E{r}="D-1 (C/D)",{ab}>0))'
+
+
+NO_SIZING_PARAMS_TYPES += (DISC_TYPE,)
+NO_SIZING_PARAMS_RULES += [
+    (DISC_TYPE, lambda r: f"NOT(ISNUMBER(CP{r}))", DISC_SAP_MISSING_MSG, "fail"),
+    (DISC_TYPE, lambda r: f"AND(ISNUMBER(CP{r}),CP{r}<{DISC_SAP_MIN_SF})",
+     DISC_SAP_MIN_MSG, "warn"),
+    (DISC_TYPE, _disc_soil_condition, DISC_SOIL_MSG, "warn"),
+    (DISC_TYPE, lambda r: _cda_proposed_sum(r, "C", '"Impervious*"') + f">{DISC_ROOF_MAX_SF}",
+     DISC_ROOF_MSG, "warn"),
+]
 
 _check_rules(NO_SIZING_PARAMS_RULES)
 
@@ -1074,6 +1139,9 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
         _populate_treatment_train(ws, r)
         # CO (93): RWH calculator Sv — USER, no default
         styles.inp(ws, r, 93)
+        # CP-CQ (94-95): Disconnection SAp — USER; Rv = rate·SAp/100
+        styles.inp(ws, r, 94)
+        styles.calc_c(ws, r, 95, _disc_rv_formula(r))
         # CX (102): Grass Channel design-storm Sv — USER, no default
         styles.inp(ws, r, 102)
 

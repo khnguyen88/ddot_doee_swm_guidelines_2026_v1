@@ -134,9 +134,10 @@ def test_warning_only_types_share_one_branch(wb):
     f = _f(wb, 48)
     shared = bmp.shared_cda_condition(6)
     assert f.count('D6="Wet Swale"') == 1
+    # Later types' ⚠ rules follow the Grass Channel rule, then "—".
     assert (f'IF({shared},"{bmp.SHARED_CDA_MSG}",'
             f'IF(AND(D6="Grass Channel",IFERROR({bmp._cda_total(6)}>108900,FALSE)),'
-            f'"{bmp.GC_CDA_MSG}","—"))' in f)
+            f'"{bmp.GC_CDA_MSG}",' in f)
     assert f'IF(OR(D6="Wet Swale",D6="Grass Channel",' in f
 
 
