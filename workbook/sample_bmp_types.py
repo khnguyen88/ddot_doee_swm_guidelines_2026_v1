@@ -57,6 +57,26 @@ their sub-types say.
 Each Rv is well under its CDA's P (e.g. CDA-DISC-1: 1.7/12 * (0.95 * 900
 + 0.25 * 400) = 135.29 CF), so T = Rv, and the Sizing Check reads "—".
 
+Green Roof (Guidebook §3.2; SWMP-BMP Calc '3.2 Green Roof' C35, Eq. 3.1):
+Sv = SA * (d * ŋ1 + DL * ŋ2) / 12, halved for an irrigated roof; Rv = Sv.
+One roof per sub-type, each on its own CDA: the roof is the CDA's "BMP"
+land cover (equal to SA, the footprint check) and an adjacent roof drains
+onto it, at most 1:1 with the green roof (§3.2.1). The extensive roof keeps
+DOEE's baseline MWR defaults (ŋ1 0.10, ŋ2 0.0, so the populator flags
+them); the intensive roof has a 1 in drainage layer with ŋ2 0.15; the
+irrigated roof has deep media with a tested ŋ1 of 0.2.
+
+    CDA-GR-1  Extensive            2,000 SF roof + 1,000 SF roof draining on
+              SA 2,000, d 4 in, ŋ1 0.10      Sv = 2,000*0.4/12          =  66.67 CF
+    CDA-GR-2  Intensive            3,000 SF roof + 2,000 SF roof draining on
+              SA 3,000, d 8 in, ŋ1 0.10, DL 1 in, ŋ2 0.15
+                                            Sv = 3,000*(0.8+0.15)/12   = 237.50 CF
+    CDA-GR-3  Intensive Irrigated  2,500 SF roof + 1,500 SF roof draining on
+              SA 2,500, d 12 in, ŋ1 0.2     Sv = 2,500*2.4/12*0.5      = 250.00 CF
+
+Each Rv is under its CDA's P (e.g. CDA-GR-1: 1.7/12 * 0.95 * 3,000 =
+403.75 CF), so T = Rv, and the Sizing Check reads "—".
+
 Run with:
 
     python -m workbook.sample_bmp_types
@@ -92,16 +112,19 @@ PROJECT = {
 
 # SDA land cover. Tuple: (sda_id, in_prow, land_use, hsg, pre_in, post_in)
 # Pre-development the CDAs were compacted open space; the 8,000 SF of woods
-# is kept. The 5,000 SF roof of the cistern's CDA and the 3,500 SF of
-# disconnected roofs are in the non-vehicular row (20,500 = 12,000 + 5,000
-# + 3,500); the disconnections' receiving areas add 400 SF compacted B,
-# 800 SF compacted C and 600 SF natural C. Totals: 60,300 SF pre and post.
+# is kept. The 5,000 SF roof of the cistern's CDA, the 3,500 SF of
+# disconnected roofs and the 4,500 SF of roofs draining onto the green roofs
+# are in the non-vehicular row (25,000 = 12,000 + 5,000 + 3,500 + 4,500);
+# the disconnections' receiving areas add 400 SF compacted B, 800 SF
+# compacted C and 600 SF natural C; the 7,500 SF of green roofs are BMP
+# cover. Totals: 72,300 SF pre and post.
 SDA_ROWS = [
     ("SDA-1", "No", "Impervious Vehicular",     "",      0, 20000),
-    ("SDA-1", "No", "Impervious Non-Vehicular", "",      0, 20500),
+    ("SDA-1", "No", "Impervious Non-Vehicular", "",      0, 25000),
     ("SDA-1", "No", "Compacted (Open Space)",   "B", 27300,  6400),
-    ("SDA-1", "No", "Compacted (Open Space)",   "C", 24400,  4800),
+    ("SDA-1", "No", "Compacted (Open Space)",   "C", 36400,  4800),
     ("SDA-1", "No", "Natural (Woods)",          "C",  8600,  8600),
+    ("SDA-1", "No", "BMP",                      "",      0,  7500),
 ]
 PROJECT["TotalLOD"] = sum(row[5] for row in SDA_ROWS)
 assert PROJECT["TotalLOD"] == sum(row[4] for row in SDA_ROWS), "pre / post LOD differ"
@@ -133,6 +156,15 @@ CDA_ROWS = [
     ("CDA-DISC-4", "SDA-1",
      [("Compacted (Open Space)", "C", 1300)],
      [("Impervious Non-Vehicular", "C", 900), ("Compacted (Open Space)", "C", 400)]),
+    ("CDA-GR-1", "SDA-1",
+     [("Compacted (Open Space)", "C", 3000)],
+     [("BMP", "", 2000), ("Impervious Non-Vehicular", "C", 1000)]),
+    ("CDA-GR-2", "SDA-1",
+     [("Compacted (Open Space)", "C", 5000)],
+     [("BMP", "", 3000), ("Impervious Non-Vehicular", "C", 2000)]),
+    ("CDA-GR-3", "SDA-1",
+     [("Compacted (Open Space)", "C", 4000)],
+     [("BMP", "", 2500), ("Impervious Non-Vehicular", "C", 1500)]),
 ]
 
 
@@ -160,6 +192,17 @@ BMPS = [
     {"name": "BMP-07-DISC-D3",   "sda": "SDA-1", "cda": "CDA-DISC-4",
      "type": "Impervious Surface Disconnection", "sub": "D-3",
      "cells": {"CP": 400}},
+    # Green roofs: CI SA (SF), CJ media d (in), CK ŋ1, CL DL (in), CM ŋ2.
+    # CK / CM not given keep the template's DOEE default formulas.
+    {"name": "BMP-08-GR-EXT", "sda": "SDA-1", "cda": "CDA-GR-1",
+     "type": "Green Roof", "sub": "Extensive",
+     "cells": {"CI": 2000, "CJ": 4}},
+    {"name": "BMP-09-GR-INT", "sda": "SDA-1", "cda": "CDA-GR-2",
+     "type": "Green Roof", "sub": "Intensive",
+     "cells": {"CI": 3000, "CJ": 8, "CL": 1, "CM": 0.15}},
+    {"name": "BMP-10-GR-IRR", "sda": "SDA-1", "cda": "CDA-GR-3",
+     "type": "Green Roof", "sub": "Intensive Irrigated",
+     "cells": {"CI": 2500, "CJ": 12, "CK": 0.2}},
 ]
 
 

@@ -70,9 +70,9 @@ def test_existing_and_proposed_totals_match(sample):
             if k and isinstance(ws.cell(r, 5).value, (int, float)):
                 out[k] = out.get(k, 0) + ws.cell(r, 5).value
         return out
-    assert totals(sample["SDA_Existing"], 1) == totals(sample["SDA_Proposed"], 1) == {"SDA-1": 60300}
+    assert totals(sample["SDA_Existing"], 1) == totals(sample["SDA_Proposed"], 1) == {"SDA-1": 72300}
     assert totals(sample["CDA_Existing"], 1) == totals(sample["CDA_Proposed"], 1)
-    assert sample["PROJECT"]["B8"].value == 60300
+    assert sample["PROJECT"]["B8"].value == 72300
 
 
 def test_grass_channel_cdas_are_under_2_5_acres():
@@ -130,3 +130,36 @@ def test_disconnection_cdas_match_the_guidebook_checks():
             assert hsgs <= {"A", "B"}
         if sub == "D-1 (C/D)":
             assert hsgs <= {"C", "D"}
+
+
+GR = "Green Roof"
+
+
+def test_green_roof_rows(sample):
+    """One green roof per sub-type, each on its own roof CDA: SA (CI), media
+    d (CJ), ŋ1 (CK: the DOEE default formula unless entered), DL (CL), ŋ2 (CM)."""
+    ws = sample["BMP"]
+    gr = [(ws.cell(r, 1).value, ws.cell(r, 3).value, ws.cell(r, 5).value,
+           *[ws.cell(r, c).value for c in range(87, 92)])
+          for r in _bmp_rows(ws) if ws.cell(r, 4).value == GR]
+    k1 = lambda r: f'=IF(D{r}="{GR}",0.1,"")'
+    k2 = lambda r: f'=IF(D{r}="{GR}",0,"")'
+    rows = [r for r in _bmp_rows(ws) if ws.cell(r, 4).value == GR]
+    assert gr == [
+        ("BMP-08-GR-EXT", "CDA-GR-1", "Extensive",           2000, 4,  k1(rows[0]), None, k2(rows[0])),
+        ("BMP-09-GR-INT", "CDA-GR-2", "Intensive",           3000, 8,  k1(rows[1]), 1,    0.15),
+        ("BMP-10-GR-IRR", "CDA-GR-3", "Intensive Irrigated", 2500, 12, 0.2,         None, k2(rows[2])),
+    ]
+
+
+def test_green_roof_cdas_pass_the_sizing_checks():
+    """The roof is the CDA's BMP land cover, equal to SA (footprint check),
+    and the impervious cover draining onto it is at most 1:1 (§3.2.1);
+    media d ≥ 3 in (Eq. 3.1)."""
+    prop = {c: p for c, _s, _e, p in bt.CDA_ROWS}
+    for b in (b for b in bt.BMPS if b["type"] == GR):
+        cover = prop[b["cda"]]
+        sa = b["cells"]["CI"]
+        assert sum(a for lu, _h, a in cover if lu == "BMP") == sa
+        assert sum(a for lu, _h, a in cover if lu.startswith("Impervious")) <= sa
+        assert b["cells"]["CJ"] >= 3

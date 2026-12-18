@@ -80,6 +80,7 @@ BMP_TYPES = [
     "Grass Channel",
     "Rainwater Harvesting",
     "Impervious Surface Disconnection",
+    "Green Roof",
 ]
 
 # (BMP Type, Sub-Type) → (1-based row index within the named range, range).
@@ -131,6 +132,20 @@ BMP_PARAM_ROWS += [bmp2_entry("Rainwater Harvesting", "—")]
 DISC_TYPE = "Impervious Surface Disconnection"
 DISC_RATE = {"D-1 (A/B)": 4, "D-1 (C/D)": 2, "D-2": 6, "D-3": 4}
 BMP_PARAM_ROWS += [bmp2_entry(DISC_TYPE, sub) for sub in DISC_RATE]
+
+# Green Roof (SWMP-BMP Calc '3.2 Green Roof' C29:C36; Guidebook §3.2.4
+# Eq. 3.1, §3.2.8 Rv = Sv): Sv = SA·(d·ŋ1 + DL·ŋ2)/12, halved for an
+# irrigated roof (C35). Only intensive roofs may be irrigated (§3.2.5), so
+# the irrigated sub-type is "Intensive Irrigated". The PARAMS_BMP2
+# multiplier is 1.0 (Rv = Sv).
+GR_TYPE = "Green Roof"
+GR_SUBTYPES = ("Extensive", "Intensive", "Intensive Irrigated")
+GR_IRRIGATED_SUBTYPE = "Intensive Irrigated"
+GR_ETA1_DEFAULT = 0.10     # '3.2' E31: "If unknown, enter 0.10 as a baseline default."
+GR_ETA2_DEFAULT = 0.0      # '3.2' E33: "If unknown, enter 0.0 as a baseline default."
+GR_IRRIGATED_FACTOR = 0.5  # '3.2' C35: Sv × 0.5 when C34 = "Irrigated"
+GR_MIN_MEDIA_IN = 3        # '3.2' E30: "Minimum of 3 inches" (Eq. 3.1)
+BMP_PARAM_ROWS += [bmp2_entry(GR_TYPE, sub) for sub in GR_SUBTYPES]
 
 
 # J (n_reservoir), S (n_media) and Z (n_gravel) read only PARAMS_BMP, so they
@@ -438,10 +453,12 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
 #   size; Guidebook §3.3.4). The SWMP-BMP Calc '3.3' sheet has no inputs.
 #   Impervious Surface Disconnection: CQ, the Rv rate·SAp/100 ('3.4' D26:D29),
 #   held as its Sv (the official sheet has no Sv).
+#   Green Roof: CN, the Sv of '3.2 Green Roof' C35 (Eq. 3.1).
 NEW_TYPE_SV_TERMS = [
     ("Grass Channel", "N(CX{r})"),
     ("Rainwater Harvesting", "N(CO{r})"),
     (DISC_TYPE, "N(CQ{r})"),
+    (GR_TYPE, "N(CN{r})"),
 ]
 
 
@@ -452,6 +469,26 @@ def _disc_rv_formula(r: int) -> str:
     for sub, k in reversed(list(DISC_RATE.items())):
         rate = f'IF(E{r}="{sub}",{k:g},{rate})'
     return f'=IFERROR(IF(D{r}<>"{DISC_TYPE}","",{rate}*CP{r}/100),"")'
+
+
+def _gr_sv_formula(r: int) -> str:
+    """CN: Green Roof Sv = SA·(d·ŋ1 + DL·ŋ2)/12, × 0.5 on "Intensive
+    Irrigated" ('3.2' C35). A blank DL / ŋ2 counts 0 (N()); "" on other types."""
+    return (f'=IFERROR(IF(D{r}<>"{GR_TYPE}","",'
+            f'CI{r}*((CJ{r}*CK{r})+(N(CL{r})*N(CM{r})))/12'
+            f'*IF(E{r}="{GR_IRRIGATED_SUBTYPE}",{GR_IRRIGATED_FACTOR:g},1)),"")')
+
+
+def _populate_green_roof(ws, r: int) -> None:
+    """CI-CN (87-92): Green Roof inputs and Sv ('3.2 Green Roof' C29:C35)."""
+    for c in (87, 88, 90):            # CI SA, CJ d, CL DL — USER
+        styles.inp(ws, r, c)
+    # CK ŋ1 / CM ŋ2 — AUTO + USER OK: DOEE's baseline defaults on a Green
+    # Roof row ('3.2' E31 / E33), overwritten by the designer's values.
+    for c, default in ((89, GR_ETA1_DEFAULT), (91, GR_ETA2_DEFAULT)):
+        styles.inp(ws, r, c)
+        ws.cell(row=r, column=c).value = f'=IF(D{r}="{GR_TYPE}",{default:g},"")'
+    styles.calc_c(ws, r, 92, _gr_sv_formula(r))
 
 
 def _populate_outputs(ws, r: int) -> None:
@@ -633,10 +670,46 @@ NO_SIZING_PARAMS_RULES += [
      DISC_ROOF_MSG, "warn"),
 ]
 
+# Green Roof (SWMP-BMP Calc '3.2 Green Roof'; Guidebook §3.2). Missing SA
+# or media depth leaves the row with no Sv, and '3.2' E30 / Eq. 3.1 require
+# d ≥ 3 in: those are ✗. §3.2.1 lets a roof take impervious CDA runoff at
+# most 1:1 with its own area (a Guidebook limit, warning only; the Max BMP
+# Credit is not capped by it). The roof is the CDA's "BMP" land cover, so
+# the footprint warnings of bioretention / dry swale (BMP cover vs SA top)
+# apply with the roof area CI.
+GR_SA_MISSING_MSG = "✗ GR SA missing"
+GR_D_MISSING_MSG = "✗ GR media d missing"
+GR_D_MIN_MSG = "✗ GR media d < 3 in (Eq. 3.1)"
+GR_CDA_RATIO_MSG = "⚠ CDA impervious > GR SA (1:1, §3.2.1)"
+GR_NO_BMP_COVER_MSG = "⚠ No BMP land cover in CDA"
+GR_FOOTPRINT_MSG = "⚠ CDA BMP area ≠ GR SA"
+
+NO_SIZING_PARAMS_TYPES += (GR_TYPE,)
+NO_SIZING_PARAMS_RULES += [
+    (GR_TYPE, lambda r: f"NOT(ISNUMBER(CI{r}))", GR_SA_MISSING_MSG, "fail"),
+    (GR_TYPE, lambda r: f"NOT(ISNUMBER(CJ{r}))", GR_D_MISSING_MSG, "fail"),
+    (GR_TYPE, lambda r: f"AND(ISNUMBER(CJ{r}),CJ{r}<{GR_MIN_MEDIA_IN})", GR_D_MIN_MSG, "fail"),
+    (GR_TYPE, lambda r: (f"AND(ISNUMBER(CI{r}),"
+                         + _cda_proposed_sum(f"C{r}", "C", '"Impervious*"') + f">CI{r})"),
+     GR_CDA_RATIO_MSG, "warn"),
+    (GR_TYPE, lambda r: f"{_cda_bmp_area(r)}=0", GR_NO_BMP_COVER_MSG, "warn"),
+    (GR_TYPE, lambda r: f"AND(ISNUMBER(CI{r}),ABS({_cda_bmp_area(r)}-CI{r})>1)",
+     GR_FOOTPRINT_MSG, "warn"),
+]
+
 _check_rules(NO_SIZING_PARAMS_RULES)
 
 # Type Check helper columns (1-based): CY = first ✗ message, CZ = first ⚠.
 TYPE_CHECK_COLS = {"fail": 103, "warn": 104}
+# Row-4 header notes: the helpers are inputs to the Sizing Check, not results.
+TYPE_CHECK_HEADER_NOTES = {
+    "fail": ("Helper for Sizing Check (AV): the first ✗ rule of this BMP type, "
+             "else blank. AV is the result; this column may show a message AV "
+             "outranks (No CDA, or CDA not listed on Area_Summary)."),
+    "warn": ("Helper for Sizing Check (AV): the first ⚠ rule of this BMP type, "
+             "else blank. AV is the result; this column may show a message AV "
+             "outranks (No CDA, shared CDA, or a ✗ in CY)."),
+}
 
 
 def type_rule_chain(r: int, rules) -> str:
@@ -743,7 +816,7 @@ def _sizing_check_formula(r: int) -> str:
 
     def footprint(rest: str) -> str:
         return (f'IF({shared},"{SHARED_CDA_MSG}",'
-                f'IF({bmp_area}=0,"⚠ No BMP land cover in CDA",'
+                f'IF({bmp_area}=0,"{GR_NO_BMP_COVER_MSG}",'
                 f'IF(ABS({bmp_area}-N{r})>1,"⚠ CDA BMP area ≠ SA top",{rest})))')
 
     # Bio checks: SA:CDA, pond, media, gravel, official 72-hour rules
@@ -1162,6 +1235,8 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
         _populate_swale_method(ws, r)
         # CD-CH (82-86): Treatment train
         _populate_treatment_train(ws, r)
+        # CI-CN (87-92): Green Roof inputs, MWR defaults, Sv
+        _populate_green_roof(ws, r)
         # CO (93): RWH calculator Sv — USER, no default
         styles.inp(ws, r, 93)
         # CP-CQ (94-95): Disconnection SAp — USER; Rv = rate·SAp/100
@@ -1232,6 +1307,10 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     ws.cell(row=4, column=82).comment = Comment(TRAIN_HEADER_NOTE, "SWM template")
     ws.cell(row=4, column=82).comment.width = 420
     ws.cell(row=4, column=82).comment.height = 300
+    for sev, col in TYPE_CHECK_COLS.items():
+        ws.cell(row=4, column=col).comment = Comment(TYPE_CHECK_HEADER_NOTES[sev], "SWM template")
+        ws.cell(row=4, column=col).comment.width = 320
+        ws.cell(row=4, column=col).comment.height = 120
 
     # Zone dividers on header rows and data rows
     _apply_zone_dividers(ws, 3, data_end)

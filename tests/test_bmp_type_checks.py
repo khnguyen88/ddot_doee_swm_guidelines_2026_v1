@@ -63,6 +63,18 @@ def test_bmp_sheet_is_104_columns(wb):
         assert ws.cell(r, 104).border.right.style == "medium"
 
 
+@pytest.mark.parametrize("col", ["CY", "CZ"])
+def test_helper_headers_carry_a_note_that_av_is_the_result(wb, col):
+    c = wb["BMP"][f"{col}4"].comment
+    assert c is not None, col
+    text = c.text
+    assert "Sizing Check (AV)" in text
+    assert "AV is the result" in text
+    assert "No CDA" in text
+    if col == "CZ":   # AV: No CDA → CY → shared CDA → CZ
+        assert "shared CDA" in text and "✗ in CY" in text
+
+
 @pytest.mark.parametrize("r", [6, 55])
 def test_helper_cells_are_auto_styled(wb, r):
     for c in (CY, CZ):
@@ -107,22 +119,41 @@ def test_av_shared_branch_is_fixed_size(wb, r):
     f = _f(wb, AV, r)
     assert want in f
     assert f.endswith(want + "))))),\"—\")")
+    # The footprint message of the bioretention / dry swale branches is
+    # reused by Green Roof; it appears in AV once per branch, never more.
+    footprint = bmp.GR_NO_BMP_COVER_MSG
+    assert f.count(f'"{footprint}"') == 2
     for _t, _c, m, _s in bmp.NO_SIZING_PARAMS_RULES:
-        assert m not in f, m
+        if m != footprint:
+            assert m not in f, m
 
 
 # ── Size limits ──────────────────────────────────────────────────────────
 
-TYPE_CHAIN_SHARE = 1500   # characters per type, per helper column
 LENGTH_CAP = 8192 - 1000
 MAX_NESTING = 40
+# Every type the helper columns will branch on once the new-type plan is
+# done: Wet Swale, Grass Channel, Rainwater Harvesting, Disconnection,
+# Green Roof and Infiltration. Each type's share of a helper column is an
+# equal slice of LENGTH_CAP less the IFERROR wrapper, so the shares of all
+# planned types together always fit the column cap.
+PLANNED_RULE_TYPES = 6
+_WRAPPER = len('=IFERROR(,"")') + len('""')
+TYPE_CHAIN_SHARE = (LENGTH_CAP - _WRAPPER) // PLANNED_RULE_TYPES
+
+
+def test_planned_types_cover_the_current_ones():
+    assert len(bmp.NO_SIZING_PARAMS_TYPES) <= PLANNED_RULE_TYPES
 
 
 @pytest.mark.parametrize("t", bmp.NO_SIZING_PARAMS_TYPES)
 @pytest.mark.parametrize("severity", ["fail", "warn"])
-def test_each_type_chain_stays_under_its_share(t, severity):
+def test_each_type_branch_stays_under_its_share(t, severity):
+    """The type's whole branch, IF(D55="<type>",<chain>,) with its rules."""
+    r = bmp.BMP_LAST
     rules = [x for x in bmp.NO_SIZING_PARAMS_RULES if x[0] == t and x[3] == severity]
-    assert len(_chain(bmp.BMP_LAST, rules)) <= TYPE_CHAIN_SHARE
+    branch = f'IF(D{r}="{t}",{_chain(r, rules)},)' if rules else ""
+    assert len(branch) <= TYPE_CHAIN_SHARE, (t, severity, len(branch))
 
 
 @pytest.mark.parametrize("col", [CY, CZ, AV])

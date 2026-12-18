@@ -131,7 +131,7 @@ def test_sv_total_adds_cq_only_on_a_credited_disconnection_row(wb, r):
     f = _f(wb, 41, r)
     assert (f'+IF(ISNUMBER(AP{r}),IF(D{r}="Grass Channel",N(CX{r}),'
             f'IF(D{r}="Rainwater Harvesting",N(CO{r}),'
-            f'IF(D{r}="{DISC}",N(CQ{r}),0))),0),0)') in f
+            f'IF(D{r}="{DISC}",N(CQ{r}),') in f
 
 
 def test_rv_uncapped_needs_no_disconnection_branch(wb):
