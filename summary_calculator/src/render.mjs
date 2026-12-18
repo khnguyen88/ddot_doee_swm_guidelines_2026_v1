@@ -328,7 +328,7 @@ function _renderPp(project, bmp, cda, params, link = null) {
     ['η_r (reservoir porosity)', `${design.nReservoir}`],
     ['Ksat',          `${ksat} ft/d (${ksatSource})`],
     ['t_f (fill time)', `${PP_TF_DAYS} d`],
-    ['Ret. Multiplier', `${design.retMultiplier}`],
+    ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
   const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
     nReservoir: design.nReservoir, ksat });
@@ -406,7 +406,7 @@ function _renderBio(project, bmp, cda, params, link = null) {
     ['d_pond',    `${fmtN(bmp.bio.dPond, 2)} ft`],
     ['η_media',   `${design.nMedia}`],
     ['η_gravel',  `${design.nGravel}`],
-    ['Ret. Multiplier', `${design.retMultiplier}`],
+    ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
 
   const svBreakdown = _scMediaPondLines(bmp.bio, design, svTrace, 'Eq. 3.5');
@@ -538,7 +538,7 @@ function _renderDrySwale(project, bmp, cda, params, link = null) {
     ['d_pond',   `${fmtN(s.dPond, 2)} ft`],
     ['η_media',  `${design.nMedia}`],
     ['η_gravel', `${design.nGravel}`],
-    ['Ret. Multiplier', `${design.retMultiplier}`],
+    ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
 
   const doeeBlock = renderBlock('STORAGE VOLUME — DOEE Eq. 3.23',
@@ -601,7 +601,7 @@ function _renderWetSwale(project, bmp, cda, params, link = null) {
         ['CDA', bmp.cdaId || '—'],
         ['Permanent pool volume', `${fmtN(pool)} cf`],
         ['Extended detention volume', `${fmtN(ed)} cf`],
-        ['Ret. Multiplier', `${design.retMultiplier}`],
+        ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
       ])) +
       renderBlock('STEP 1 — Storage Volume (Sv)',
         _scLine(`Sv = pool volume + ED volume = ${_scF(pool)} + ${_scF(ed)} = ${_scF(sv)} cf`, true)) +

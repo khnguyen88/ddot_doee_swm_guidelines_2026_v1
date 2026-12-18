@@ -601,12 +601,16 @@ function parseParams(sheet) {
     const subType = cell(sheet, r, 2);
     if (!type) continue;
     const key = `${type} / ${subType}`;
+    // First row wins, like the template's nested IF (first matching arm).
+    if (Object.prototype.hasOwnProperty.call(bmpDesign, key)) continue;
+    // Em-dash placeholders ("—") read as null.
+    const num = (c) => (typeof cell(sheet, r, c) === 'number' ? cell(sheet, r, c) : null);
     bmpDesign[key] = {
-      nMedia:      typeof cell(sheet, r, 3) === 'number' ? cell(sheet, r, 3) : null,
-      nGravel:     typeof cell(sheet, r, 4) === 'number' ? cell(sheet, r, 4) : null,
-      nReservoir:  typeof cell(sheet, r, 5) === 'number' ? cell(sheet, r, 5) : null,
-      retMultiplier: cell(sheet, r, 6),
-      maxDrawdownDays: cell(sheet, r, 7),
+      nMedia:      num(3),
+      nGravel:     num(4),
+      nReservoir:  num(5),
+      retMultiplier: num(6),
+      maxDrawdownDays: num(7),
     };
   }
 

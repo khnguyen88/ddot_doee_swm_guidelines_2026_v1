@@ -57,3 +57,25 @@ test('parseParams: a workbook without PARAMS_BMP2 rows still parses', async () =
   assert.ok(params.bmpDesign['Bioretention / Standard']);
   assert.equal(params.bmpDesign['Grass Channel / —'], undefined);
 });
+
+test('parseParams: numeric-only multiplier / drawdown; "—" placeholders read as null', async () => {
+  const bytes = await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438.xlsx'));
+  const { params } = parseWorkbook(XLSX.read(new Uint8Array(bytes), { type: 'array' }));
+  const d = params.bmpDesign;
+  assert.equal(d['Permeable Pavement / Standard'].retMultiplier, null);
+  assert.equal(d['Permeable Pavement / Standard'].maxDrawdownDays, null);
+  assert.equal(d['Wet Swale / —'].maxDrawdownDays, null);
+  assert.equal(d['Green Roof / Extensive'].maxDrawdownDays, null);
+  assert.equal(d['Bioretention / Enhanced'].maxDrawdownDays, 3);
+});
+
+test('parseParams: a duplicate (type, sub-type) keeps the first row, like the nested IF', async () => {
+  const bytes = await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438.xlsx'));
+  const wb = XLSX.read(new Uint8Array(bytes), { type: 'array' });
+  const ws = wb.Sheets.PARAMS;
+  ws.A95 = { t: 's', v: 'Permeable Pavement' };
+  ws.B95 = { t: 's', v: 'Enhanced' };
+  ws.F95 = { t: 'n', v: 0.5 };
+  const { params } = parseWorkbook(wb);
+  assert.equal(params.bmpDesign['Permeable Pavement / Enhanced'].retMultiplier, 1);
+});
