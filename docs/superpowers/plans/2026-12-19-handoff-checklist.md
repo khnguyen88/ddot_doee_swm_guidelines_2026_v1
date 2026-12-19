@@ -17,7 +17,7 @@ The handoff is complete when every box below is ticked. Tick a box only after ch
 
 ## B. Remaining follow-ups (not bugs; do only when the user asks)
 
-- [ ] **Comp sheets, Ksat typed as text:** `bmpKsat` returns 0 or flags the text, as the deck does, instead of using the HSG default. Add a test in `comp_sheets/tests`.
+- [x] **Comp sheets, Ksat typed as text:** `bmpKsat` returns null for text, and the BMP is listed without a comp sheet, showing the template's ✗ message. Evidence: 7e1e9c2, `comp_sheets/tests/comp-text-ksat.test.mjs`.
 - [ ] **#15 SWDB 'BMPs' X / Y:** fill Y ("Infiltration sump") from the Infiltration inputs and X ("Enhanced w/ underdrain") from the PP / Bio sub-type. Check both against the official blank; the cross-check must stay at 0 mismatches.
 - [ ] **#2 Comp sheets for Green Roof and Infiltration:** a new Excel blank (`python -m workbook.comp_sheets`), `in_` / `cs_` / `ck_` names that pass `blank-sync.test.mjs`, a print page, and an export check.
 - [ ] **#3–#7 DOEE open questions:** each one is answered by DOEE or explicitly parked by the user, and `docs/PROJECT_STATUS.md` is updated. The questions:

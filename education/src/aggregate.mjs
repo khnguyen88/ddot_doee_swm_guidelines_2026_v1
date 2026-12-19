@@ -410,7 +410,8 @@ export function bmpKsat(bmp, cdas, params) {
     : bmp.type === 'Bioretention' ? bmp.bio : null;
   if (!sub) return null;
   const k = _ksatFor(bmp, sub, cdas, params);
-  return isInvalidNumber(k) ? _ksatFor(bmp, { ksat: null }, cdas, params) : k;
+  // Text Ksat: no HSG default (the template errors); comp sheets skip the BMP.
+  return isInvalidNumber(k) ? null : k;
 }
 
 // = template BMP!AV's PP / Bio branch messages for text in Ksat (cols I / AB).
