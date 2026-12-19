@@ -553,8 +553,9 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     };
   } else if (type === 'Grass Channel' && col('GC Design-storm Sv (CF)') != null) {
     // Template col CX: the design-storm volume (official '3.9 O-1' D22).
-    // Workbooks without the column get no grassChannel sub-object.
-    row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
+    // Workbooks without the column get no grassChannel sub-object. Blank
+    // (or text) stays null (template AV "✗ GC Sv missing"); the credit reads 0.
+    row.grassChannel = { sv: opt('GC Design-storm Sv (CF)') };
   } else if (type === 'Rainwater Harvesting' && col('RWH Sv (CF)') != null) {
     // Template col CO: the Sv from DOEE's Rainwater Harvesting calculator
     // ('Storage Volume Results (in ft3)' row 20). Blank stays null (template

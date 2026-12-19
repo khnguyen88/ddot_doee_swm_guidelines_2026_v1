@@ -828,6 +828,8 @@ const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Numb
 export const GC_CDA_MAX_AC = 2.5;
 // = template BMP!CZ's Grass Channel message (tests/grass-channel.test.mjs).
 export const GC_CDA = '⚠ CDA > 2.5 ac (§3.9.1)';
+// = template BMP!CY's Grass Channel message: CX (design-storm Sv) blank or text.
+export const GC_SV_MISSING = '✗ GC Sv missing';
 export const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of the channel’s volume, ' +
   'V = MIN(R, S) − T, as treated volume, but Guidebook §3.9.8 does not accept grass channels ' +
   'as a TSS treatment practice. The DOEE spreadsheet is the authoritative compliance source.';
@@ -1037,11 +1039,18 @@ export function infiltrationWarnings(bmp, cda, cdas, params) {
   return out;
 }
 
-// Grass Channel Guidebook-only check (template CZ): CDA over 2.5 ac.
+// Grass Channel Sizing Check rules: the ✗ for a missing design-storm Sv
+// (template CY) and the Guidebook-only CDA over 2.5 ac (template CZ).
 export function grassChannelWarnings(bmp, cda) {
-  return cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE
-    ? [`${GC_CDA} — CDA ${bmp.cdaId} is ${_wFmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`]
-    : [];
+  const out = [];
+  const sv = bmp.grassChannel?.sv;
+  if (!(typeof sv === 'number' && Number.isFinite(sv))) {
+    out.push(`${GC_SV_MISSING} — enter the design-storm volume Sv (BMP col CX); no credit until then.`);
+  }
+  if (cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE) {
+    out.push(`${GC_CDA} — CDA ${bmp.cdaId} is ${_wFmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`);
+  }
+  return out;
 }
 
 // Rainwater Harvesting: the RWH calculator's Sv (template col CO) not entered.

@@ -74,7 +74,8 @@
 //     D22 = Sv, the design-storm volume (BMP col CX). E22 = IF(C22="Yes",
 //     D22*0.3, D22*0.1) and F22 (gal) are formulas — not written. A channel
 //     whose Sub-Type has no PARAMS row (template Sv = 0, no credit) gets no
-//     file, only the "not in PARAMS" warning.
+//     file, only the "not in PARAMS" warning; a blank Sv gets no file and a
+//     warning.
 //
 //   3.4 Impervious Surface Discon. (rows 26-29, one per disconnection type):
 //     C26 D-1 (A/B) / C27 D-1 (C/D) / C28 D-2 / C29 D-3 = SAp (BMP col CP).
@@ -245,8 +246,12 @@ export const target = {
         if (!bmp.grassChannel) { warnings.push(`${bmp.name}: missing grassChannel sub-object; skipped.`); continue; }
         // No PARAMS row for the Sub-Type: the template gives no Sv / credit
         // (bmpParamWarnings already says so), so no official file either.
+        // A blank Sv (template "✗ GC Sv missing"): no file, as a blank SAp.
         const gcSv = bmpSv(bmp, parsed);
-        if (gcSv != null) {
+        const svEntered = typeof bmp.grassChannel.sv === 'number' && Number.isFinite(bmp.grassChannel.sv);
+        if (gcSv != null && !svEntered) {
+          warnings.push(`${bmp.name}: GC Sv (BMP col CX) blank — no SWMP-BMP Calc file.`);
+        } else if (gcSv != null) {
           cells.push(
             { sheet, ref: 'C22', value: bmp.subType === 'Amended Soils' ? 'Yes' : 'No' },
             { sheet, ref: 'D22', value: gcSv },

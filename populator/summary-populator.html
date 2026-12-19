@@ -703,8 +703,9 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     };
   } else if (type === 'Grass Channel' && col('GC Design-storm Sv (CF)') != null) {
     // Template col CX: the design-storm volume (official '3.9 O-1' D22).
-    // Workbooks without the column get no grassChannel sub-object.
-    row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
+    // Workbooks without the column get no grassChannel sub-object. Blank
+    // (or text) stays null (template AV "✗ GC Sv missing"); the credit reads 0.
+    row.grassChannel = { sv: opt('GC Design-storm Sv (CF)') };
   } else if (type === 'Rainwater Harvesting' && col('RWH Sv (CF)') != null) {
     // Template col CO: the Sv from DOEE's Rainwater Harvesting calculator
     // ('Storage Volume Results (in ft3)' row 20). Blank stays null (template
@@ -3353,7 +3354,8 @@ const target_3 = (() => {
 //     D22 = Sv, the design-storm volume (BMP col CX). E22 = IF(C22="Yes",
 //     D22*0.3, D22*0.1) and F22 (gal) are formulas — not written. A channel
 //     whose Sub-Type has no PARAMS row (template Sv = 0, no credit) gets no
-//     file, only the "not in PARAMS" warning.
+//     file, only the "not in PARAMS" warning; a blank Sv gets no file and a
+//     warning.
 //
 //   3.4 Impervious Surface Discon. (rows 26-29, one per disconnection type):
 //     C26 D-1 (A/B) / C27 D-1 (C/D) / C28 D-2 / C29 D-3 = SAp (BMP col CP).
@@ -3519,8 +3521,12 @@ return {
         if (!bmp.grassChannel) { warnings.push(`${bmp.name}: missing grassChannel sub-object; skipped.`); continue; }
         // No PARAMS row for the Sub-Type: the template gives no Sv / credit
         // (bmpParamWarnings already says so), so no official file either.
+        // A blank Sv (template "✗ GC Sv missing"): no file, as a blank SAp.
         const gcSv = bmpSv(bmp, parsed);
-        if (gcSv != null) {
+        const svEntered = typeof bmp.grassChannel.sv === 'number' && Number.isFinite(bmp.grassChannel.sv);
+        if (gcSv != null && !svEntered) {
+          warnings.push(`${bmp.name}: GC Sv (BMP col CX) blank — no SWMP-BMP Calc file.`);
+        } else if (gcSv != null) {
           cells.push(
             { sheet, ref: 'C22', value: bmp.subType === 'Amended Soils' ? 'Yes' : 'No' },
             { sheet, ref: 'D22', value: gcSv },

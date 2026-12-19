@@ -95,6 +95,23 @@ test('SWMP-BMP Calc: an unknown sub-type writes no grass channel file', () => {
   assert.ok(warnings.some(w => /GC-X.*no credit/.test(w)));
 });
 
+test('SWMP-BMP Calc: a blank Sv writes no grass channel file and warns (template "✗ GC Sv missing")', () => {
+  const blankSv = { ...parsed.bmps[0], grassChannel: { sv: null } };
+  const { fanOut, warnings } = swmp.build({ ...parsed, bmps: [blankSv] });
+  assert.equal(fanOut.length, 0);
+  assert.deepEqual(warnings, ['BMP-01-GC: GC Sv (BMP col CX) blank — no SWMP-BMP Calc file.']);
+  assert.equal(bmpSv(blankSv, parsed), 0);
+});
+
+test('parse: a blank CX reads as null (no Sv entered), not 0', () => {
+  const wb = XLSX.read(new Uint8Array(bytes), { type: 'array' });
+  const ws = wb.Sheets.BMP;
+  const r = parsed.bmps.findIndex(b => b.name === 'BMP-01-GC') + 6;
+  delete ws[`CX${r}`];
+  const p = parseWorkbook(wb);
+  assert.equal(p.bmps.find(b => b.name === 'BMP-01-GC').grassChannel.sv, null);
+});
+
 test('SWDB: J Open Channel, K grass channel type, V = Sv', async () => {
   const res = await applyMapping(swdb, parsed, await blank('swdb-prow.xlsx'));
   const pop = await openXlsx(Buffer.from(await res.blob.arrayBuffer()));

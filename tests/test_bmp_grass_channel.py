@@ -138,8 +138,22 @@ def test_warning_only_types_share_one_branch(wb):
 def test_grass_channel_cda_limit_is_a_warning_on_total_cda_area(wb):
     assert bmp.GC_CDA_MSG == "⚠ CDA > 2.5 ac (§3.9.1)"
     assert bmp.GC_CDA_MAX_SF == GC_CDA_MAX_SF
-    gc = [m for t, _c, m, _s in bmp.NO_SIZING_PARAMS_RULES if t == "Grass Channel"]
+    gc = [m for t, _c, m, s in bmp.NO_SIZING_PARAMS_RULES if t == "Grass Channel" and s == "warn"]
     assert gc == [bmp.GC_CDA_MSG] and "✗" not in gc[0]
+
+
+def test_grass_channel_blank_sv_is_a_type_check_fail(wb):
+    """A blank (or text) CX leaves the channel with no Sv: "✗ GC Sv missing",
+    like RWH Sv / Disconnection SAp. ISNUMBER-guarded; read by the Sizing
+    Check through the Type Check ✗ helper CY."""
+    assert bmp.GC_SV_MISSING_MSG == "✗ GC Sv missing"
+    fails = [(m, c(6)) for t, c, m, s in bmp.NO_SIZING_PARAMS_RULES
+             if t == "Grass Channel" and s == "fail"]
+    assert fails == [(bmp.GC_SV_MISSING_MSG, "NOT(ISNUMBER(CX6))")]
+    cy = _f(wb, 103)
+    assert (f'IF(D6="Grass Channel",IF(IFERROR(NOT(ISNUMBER(CX6)),FALSE),'
+            f'"{bmp.GC_SV_MISSING_MSG}",""),') in cy
+    assert bmp.GC_SV_MISSING_MSG not in _f(wb, 104)
 
 
 def test_wet_swale_result_unchanged(wb):

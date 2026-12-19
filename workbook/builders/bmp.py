@@ -671,6 +671,9 @@ TREE_TYPES = ("Planted Trees", "Preserve Trees")
 SQFT_PER_ACRE = 43560
 GC_CDA_MAX_SF = 2.5 * SQFT_PER_ACRE
 GC_CDA_MSG = "⚠ CDA > 2.5 ac (§3.9.1)"
+# A blank (or text) design-storm Sv CX leaves the channel with no Sv
+# (SWMP-BMP Calc '3.9 O-1' D22): a ✗, as for RWH Sv / Disconnection SAp.
+GC_SV_MISSING_MSG = "✗ GC Sv missing"
 
 
 def _cda_total(r: int) -> str:
@@ -697,6 +700,7 @@ RWH_SV_MISSING_MSG = "✗ RWH Sv missing (DOEE RWH calculator)"
 # cell must guard blanks itself (e.g. ISNUMBER).
 NO_SIZING_PARAMS_TYPES = ("Wet Swale", "Grass Channel", "Rainwater Harvesting")
 NO_SIZING_PARAMS_RULES = [
+    ("Grass Channel", lambda r: f"NOT(ISNUMBER(CX{r}))", GC_SV_MISSING_MSG, "fail"),
     ("Grass Channel", lambda r: f"{_cda_total(r)}>{GC_CDA_MAX_SF:g}", GC_CDA_MSG, "warn"),
     ("Rainwater Harvesting", lambda r: f"NOT(ISNUMBER(CO{r}))", RWH_SV_MISSING_MSG, "fail"),
 ]

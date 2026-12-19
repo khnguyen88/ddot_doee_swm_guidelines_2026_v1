@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED } from '../src/calc.mjs';
 import { rvProvidedPerBmp, bmpParamWarning, swrvComplianceRows, swrvComplianceTableRows,
-  grassChannelWarnings, GC_CDA } from '../src/aggregate.mjs';
+  grassChannelWarnings, GC_CDA, GC_SV_MISSING } from '../src/aggregate.mjs';
 import { parseWorkbook } from '../src/parse.mjs';
 import { renderBmpSheets, paramsMultiplierWarning } from '../src/render.mjs';
 
@@ -148,4 +148,29 @@ test('GC_CDA is the template Sizing Check text verbatim (BMP!CZ) and leads the C
   const [w] = grassChannelWarnings({ name: 'GC', cdaId: 'CDA-BIG', grassChannel: { sv: 100 } },
     { cdaId: 'CDA-BIG', postIn: 108901 });
   assert.ok(w.startsWith(`${GC_CDA} — `), w);
+});
+
+test('GC_SV_MISSING is the template Type Check ✗ text (BMP!CY); a blank or text Sv gets it in the deck', async () => {
+  assert.equal(GC_SV_MISSING, '✗ GC Sv missing');
+  const wb = await template();
+  for (const r of ['6', '55']) assert.ok(wb.Sheets.BMP[`CY${r}`].f.includes(`"${GC_SV_MISSING}"`), r);
+  const d = await parseRootSample('BmpTypes');
+  assert.deepEqual(grassChannelWarnings(d.bmps[0], null), []);
+  const blank = { ...d.bmps[0], grassChannel: { sv: null } };
+  const [w] = grassChannelWarnings(blank, null);
+  assert.ok(w.startsWith(`${GC_SV_MISSING} — `), w);
+  const [page] = renderBmpSheets(d.project, [blank], d.cdas, d.params);
+  assert.ok(page.includes(w), 'deck shows the shared warning');
+  const [o] = rvProvidedPerBmp([blank], d.cdas, d.params);
+  assert.equal(o.svCf, 0);
+  assert.equal(o.rvCf, 0);
+});
+
+test('parse: a blank CX reads as null (no Sv entered)', async () => {
+  const bytes = await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx'));
+  const wb = XLSX.read(new Uint8Array(bytes), { type: 'array' });
+  const d0 = parseWorkbook(wb);
+  const r = d0.bmps.findIndex(b => b.name === 'BMP-01-GC') + 6;
+  delete wb.Sheets.BMP[`CX${r}`];
+  assert.equal(parseWorkbook(wb).bmps.find(b => b.name === 'BMP-01-GC').grassChannel.sv, null);
 });
