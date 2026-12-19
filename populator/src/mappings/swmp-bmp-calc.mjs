@@ -105,7 +105,8 @@
 //     C44 tf (0.083) / C45 td (3) keep the blank's values; C47 dmax, C48
 //     range, C49 Sv, C50 Rv are formulas. A blank SA or d, a Ksat / trench
 //     ηr that is not a number, or a trench ηr ≤ 0 (C47 #DIV/0!) gets no
-//     file and a warning; an unknown Sub-Type gets no file.
+//     file and a warning; an unknown Sub-Type gets no file. A trench ηr
+//     above 1 (likely a percentage) is written, with the template's ⚠.
 //
 // NOT populated:
 //   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
@@ -128,6 +129,7 @@
 import {
   ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS, DISC_SWMP_ROW, discReceivingArea,
   greenRoofInputs, greenRoofMwrWarning, GR_IRRIGATED_SUBTYPE, infiltrationInputs, INF_BASIN_SUBTYPE, INF_TRENCH_SUBTYPE,
+  INF_ETA_PCT,
 } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
 import { fanOutNamer } from './fan-out.mjs';
@@ -316,6 +318,10 @@ export const target = {
             cells.push({ sheet, ref: 'C42', value: i.d });
             if (Number.isFinite(i.ksat)) cells.push({ sheet, ref: 'C43', value: i.ksat });
             cells.push({ sheet, ref: 'C46', value: basin ? INF_BASIN_SUBTYPE : INF_TRENCH_SUBTYPE });
+            if (!basin && i.etaR > 1) {
+              warnings.push(`${bmp.name}: ${INF_ETA_PCT} — ηr (BMP col CU) = ${i.etaR} looks like a ` +
+                'percentage; enter the porosity as a decimal (0.40, ‘3.8’ C41).');
+            }
             const kw = defaultKsatWarning(bmp, parsed);
             if (kw) warnings.push(kw);
           }

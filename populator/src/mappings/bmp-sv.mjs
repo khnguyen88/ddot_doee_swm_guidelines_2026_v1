@@ -138,6 +138,9 @@ export const INF_TF_DAYS = 0.083;
 export const INF_TD_DAYS = 3;
 export const INF_TRENCH_SUBTYPE = 'Trench';
 export const INF_BASIN_SUBTYPE = 'Basin';
+// = template BMP!CZ / engine INF_ETA_PCT: a trench ηr above 1 was likely
+// typed as a percentage (40 for 0.40).
+export const INF_ETA_PCT = '⚠ Infil ηr > 1 (enter as a decimal)';
 export const INF_SWDB_TYPE = Object.freeze({
   'Trench': 'Infiltration trench',
   'Basin':  'Infiltration basin',

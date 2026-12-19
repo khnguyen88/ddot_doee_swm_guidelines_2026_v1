@@ -26,8 +26,9 @@ const { openXlsx, readCell } = await import('../../src/xlsx-surgical.mjs');
 const { parseWorkbook, isInvalidNumber } = await import('../../src/parse.mjs');
 const {
   bmpSv, bmpParamWarnings, BMP_TYPE_SPECS, INF_SWDB_TYPE, INF_TF_DAYS, INF_TD_DAYS, INF_BASIN_SUBTYPE,
-  infiltrationInputs, defaultKsatWarning, ksatFor,
+  infiltrationInputs, defaultKsatWarning, ksatFor, INF_ETA_PCT,
 } = await import('../../src/mappings/bmp-sv.mjs');
+const engine = await import('../../../summary_calculator/src/aggregate.mjs');
 const calc = await import('../../../summary_calculator/src/calc.mjs');
 const gr = (await import('../../src/mappings/general-retention.mjs')).target;
 const swmp = (await import('../../src/mappings/swmp-bmp-calc.mjs')).target;
@@ -153,6 +154,21 @@ test('SWMP-BMP Calc: a missing SA / d or a non-numeric Ksat / trench ηr writes 
   const r2 = swmp.build({ ...parsed, bmps: [{ ...trench, name: 'INF-X', subType: '' }] });
   assert.equal(r2.fanOut.length, 0);
   assert.ok(r2.warnings.some(x => /INF-X.*no credit/.test(x)));
+});
+
+test('SWMP-BMP Calc: a trench ηr > 1 warns with the template text and still writes the file', async () => {
+  assert.equal(INF_ETA_PCT, engine.INF_ETA_PCT);
+  const tpl = XLSX.read(await readFile(join(ROOT, 'SW_Required_Provided_DOEE_EISA438.xlsx')),
+    { type: 'buffer', cellFormula: true, sheetStubs: true });
+  assert.ok(tpl.Sheets.BMP.CZ6.f.includes(`"${INF_ETA_PCT}"`));
+  const r = swmp.build({ ...parsed, bmps: [w(trench, { etaR: 40, ksat: 0.8 })] });
+  assert.equal(r.fanOut.length, 1);
+  assert.deepEqual(r.fanOut[0].cells.find(c => c.ref === 'C41'), { sheet: SHEET, ref: 'C41', value: 40 });
+  assert.deepEqual(r.warnings, [`BMP-11-INF-TR: ${INF_ETA_PCT} — ηr (BMP col CU) = 40 looks like a ` +
+    'percentage; enter the porosity as a decimal (0.40, ‘3.8’ C41).']);
+  // A basin does not use ηr (template rule is trench-only); ηr = 1 is not over 1.
+  assert.deepEqual(swmp.build({ ...parsed, bmps: [w(basin, { etaR: 40 })] }).warnings, []);
+  assert.deepEqual(swmp.build({ ...parsed, bmps: [w(trench, { etaR: 1, ksat: 0.8 })] }).warnings, []);
 });
 
 test('General Retention: F "Infiltration", S = Sv; the group is on BMP Types with factor 1', async () => {
