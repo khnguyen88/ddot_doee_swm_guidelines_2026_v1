@@ -10,7 +10,8 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED } from '../src/calc.mjs';
-import { rvProvidedPerBmp, bmpParamWarning, swrvComplianceRows, swrvComplianceTableRows } from '../src/aggregate.mjs';
+import { rvProvidedPerBmp, bmpParamWarning, swrvComplianceRows, swrvComplianceTableRows,
+  grassChannelWarnings, GC_CDA } from '../src/aggregate.mjs';
 import { parseWorkbook } from '../src/parse.mjs';
 import { renderBmpSheets, paramsMultiplierWarning } from '../src/render.mjs';
 
@@ -130,8 +131,21 @@ test('deck: a grass channel CDA over 2.5 ac (108,900 SF) gets the §3.9.1 warnin
   const bmp = { ...d.bmps[0], cdaId: 'CDA-BIG' };
   const cdas = [...d.cdas, { cdaId: 'CDA-BIG', sdaId: 'SDA-1', landUse: 'Compacted (Open Space)', postIn: 108901 }];
   const [page] = renderBmpSheets(d.project, [bmp], cdas, d.params);
-  assert.match(page, /⚠ CDA CDA-BIG is 2\.50 ac, over the 2\.5 ac limit \(Guidebook §3\.9\.1\)/);
+  assert.ok(page.includes(`${GC_CDA.replace('>', '&gt;')} — CDA CDA-BIG is 2.50 ac, over the 2.5 ac limit (Guidebook §3.9.1).`), page);
   const [ok] = renderBmpSheets(d.project, [{ ...bmp }],
     [...d.cdas, { cdaId: 'CDA-BIG', sdaId: 'SDA-1', landUse: 'Compacted (Open Space)', postIn: 108900 }], d.params);
   assert.doesNotMatch(ok, /over the 2\.5 ac limit/);
+});
+
+const template = async () => XLSX.read(
+  await readFile(join(__dirname, '..', '..', 'SW_Required_Provided_DOEE_EISA438.xlsx')),
+  { type: 'buffer', sheetStubs: true, cellFormula: true });
+
+test('GC_CDA is the template Sizing Check text verbatim (BMP!CZ) and leads the CDA warning', async () => {
+  assert.equal(GC_CDA, '⚠ CDA > 2.5 ac (§3.9.1)');
+  const wb = await template();
+  for (const r of ['6', '55']) assert.ok(wb.Sheets.BMP[`CZ${r}`].f.includes(`"${GC_CDA}"`), r);
+  const [w] = grassChannelWarnings({ name: 'GC', cdaId: 'CDA-BIG', grassChannel: { sv: 100 } },
+    { cdaId: 'CDA-BIG', postIn: 108901 });
+  assert.ok(w.startsWith(`${GC_CDA} — `), w);
 });

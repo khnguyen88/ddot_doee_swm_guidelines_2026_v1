@@ -826,6 +826,8 @@ const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Numb
 
 // Guidebook §3.9.1: CDA ≤ 2.5 ac (template BMP col AV warning).
 export const GC_CDA_MAX_AC = 2.5;
+// = template BMP!CZ's Grass Channel message (tests/grass-channel.test.mjs).
+export const GC_CDA = '⚠ CDA > 2.5 ac (§3.9.1)';
 export const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of the channel’s volume, ' +
   'V = MIN(R, S) − T, as treated volume, but Guidebook §3.9.8 does not accept grass channels ' +
   'as a TSS treatment practice. The DOEE spreadsheet is the authoritative compliance source.';
@@ -1038,7 +1040,7 @@ export function infiltrationWarnings(bmp, cda, cdas, params) {
 // Grass Channel Guidebook-only check (template CZ): CDA over 2.5 ac.
 export function grassChannelWarnings(bmp, cda) {
   return cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE
-    ? [`⚠ CDA ${bmp.cdaId} is ${_wFmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`]
+    ? [`${GC_CDA} — CDA ${bmp.cdaId} is ${_wFmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`]
     : [];
 }
 
