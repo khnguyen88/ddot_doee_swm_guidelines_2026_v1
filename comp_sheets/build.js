@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // build.js — produce comp-sheets.html (single-file offline dist).
 // Inlines populator/lib SheetJS + JSZip, src/styles.css, every module (each
-// wrapped in an IIFE exposing only its exports), and the three Excel blanks
+// wrapped in an IIFE exposing only its exports), and the Excel blanks
 // as base64 in globalThis.COMP_BLANKS_B64.
 import { readFile, writeFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -13,7 +13,8 @@ const SRC = join(__dirname, 'src');
 const LIB = join(__dirname, '..', 'populator', 'lib');
 const MODULES = ['calc', 'aggregate', 'parse', 'comp-util', 'comp-givens', 'comp-retention',
   'comp-checks', 'comp-detention', 'comp-eisa', 'comp-model', 'render-print', 'fill-xlsx'];
-const BLANKS = { bio: 'comp-bioretention.xlsx', swale: 'comp-dry-swale.xlsx', pp: 'comp-permeable-pavement.xlsx' };
+const BLANKS = { bio: 'comp-bioretention.xlsx', swale: 'comp-dry-swale.xlsx', pp: 'comp-permeable-pavement.xlsx',
+  gr: 'comp-green-roof.xlsx', inf: 'comp-infiltration.xlsx' };
 
 function stripImports(src) {
   return src.replace(/^\s*import[^;]*from\s*['"]\.\.?\/[^'"]+['"];?\s*$/gm, '');

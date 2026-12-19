@@ -2,13 +2,13 @@
 
     python -m workbook.comp_sheets
 
-writes comp_sheets/blanks/comp-{bioretention,dry-swale,permeable-pavement}.xlsx.
+writes comp_sheets/blanks/comp-{bioretention,dry-swale,permeable-pavement,green-roof,infiltration}.xlsx.
 Each blank is one sheet, 'Comp Sheet'. Inputs are named in_<key>, formula
 cells cs_<key>, verdict cells ck_<key>; the keys are the comp-model line keys
 (comp_sheets/src/comp-*.mjs), so the app fills a blank by name. Formulas
 mirror the template / official DOEE formulas (workbook/builders/bmp.py,
-doee.py, eisa_direct.py; SWMP-BMP Calc '3.5 Permeable Pavement',
-'3.6 Bioretention'). Excel 2010 functions only; no sheet protection.
+doee.py, eisa_direct.py; SWMP-BMP Calc '3.2 Green Roof', '3.5 Permeable
+Pavement', '3.6 Bioretention', '3.8 Infiltration'). Excel 2010 functions only; no sheet protection.
 """
 from collections import namedtuple
 from pathlib import Path
@@ -22,7 +22,12 @@ from openpyxl.worksheet.properties import PageSetupProperties
 from workbook import styles
 from workbook.builders.bmp import (
     BIO_KSAT_MSG, BIO_72H_SUMP_MSG, BIO_72H_SV_MSG, BIO_MIN_KSAT, BIO_SUMP_NR, BIO_TD_DAYS,
-    SHARED_CDA_MSG,
+    SHARED_CDA_MSG, NO_BMP_COVER_MSG,
+    GR_SA_MISSING_MSG, GR_D_MISSING_MSG, GR_D_MIN_MSG, GR_ETA1_TEXT_MSG, GR_ETA2_TEXT_MSG,
+    GR_CDA_RATIO_MSG, GR_FOOTPRINT_MSG, GR_ETA1_ZERO_MSG, GR_MIN_MEDIA_IN,
+    INF_SA_MISSING_MSG, INF_D_MISSING_MSG, INF_KSAT_TEXT_MSG, INF_ETA_MSG, INF_KSAT_MIN_MSG,
+    INF_DMAX_MSG, INF_BASIN_POND_MSG, INF_ETA_PCT_MSG, INF_CDA_MSG, INF_FOOTPRINT_MSG,
+    INF_MIN_KSAT, INF_TF_DAYS, INF_TD_DAYS, INF_BASIN_MAX_POND_FT, INF_CDA_MAX_SF,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -32,12 +37,17 @@ FILE_NAMES = {
     "bio": "comp-bioretention.xlsx",
     "swale": "comp-dry-swale.xlsx",
     "pp": "comp-permeable-pavement.xlsx",
+    "gr": "comp-green-roof.xlsx",
+    "inf": "comp-infiltration.xlsx",
 }
-TITLES = {"bio": "Bioretention", "swale": "Dry Swale", "pp": "Permeable Pavement"}
+TITLES = {"bio": "Bioretention", "swale": "Dry Swale", "pp": "Permeable Pavement", "gr": "Green Roof",
+          "inf": "Infiltration"}
 SUBTYPES = {
     "bio": "Standard,Enhanced,Enhanced w/ Underdrain",
     "swale": "—",
     "pp": "Standard,Enhanced,Underdrained Enhanced",
+    "gr": "Extensive,Intensive,Intensive Irrigated",
+    "inf": "Trench,Basin",
 }
 # Rows with no model line (per-end swale freeboard, used by cs_freeboard).
 EXCEL_ONLY = {"fbUs", "fbDs"}
@@ -119,6 +129,23 @@ GIVENS = {
         I("tf", "Fill time  t_f", "d", 0.083, "Assume 0.083 days (2 hours)"),
         I("retMult", "Retention multiplier  f_Rv", "", 1.0, "PARAMS_BMP; not used for Standard (Rv = 5 × Ap / 100)"),
     ],
+    "gr": [
+        I("sa", "Green roof area  SA", "sf", note="BMP col CI (official '3.2' C29)"),
+        I("d", "Media depth  d", "in", note="BMP col CJ (official C30); at least 3 in"),
+        I("eta1", "Media maximum water retention  ŋ1", "", 0.1, "BMP col CK; DOEE baseline default 0.10 (official C31)"),
+        I("dl", "Drainage layer depth  DL", "in", note="BMP col CL (official C32); blank = 0"),
+        I("eta2", "Drainage layer maximum water retention  ŋ2", "", 0, "BMP col CM; DOEE baseline default 0.0 (official C33)"),
+        I("retMult", "Retention multiplier  f_Rv", "", 1.0, "PARAMS_BMP2 (official '3.2' C36: Rv = Sv)"),
+    ],
+    "inf": [
+        I("sa", "Infiltration area  SA", "sf", note="BMP col CR (official '3.8' C40)"),
+        I("d", "Depth  d", "ft", note="BMP col CS (official C42)"),
+        I("etaR", "Stone reservoir porosity  η_r", "", 0.4, "BMP col CU / PARAMS_BMP2 (official C41, typically 0.40); not used by a basin"),
+        I("ksat", "Infiltration rate  Ksat", "ft/d", note="BMP col CT (field-measured) or the HSG default; must exceed 0.1 ft/d"),
+        I("tf", "Fill time  t_f", "d", INF_TF_DAYS, "Official C44: 0.083 days (2 hours)"),
+        I("td", "Maximum drawdown time  t_d", "d", INF_TD_DAYS, "Official C45: 72 hours"),
+        I("retMult", "Retention multiplier  f_Rv", "", 1.0, "PARAMS_BMP2 (official '3.8' C50: Rv = Sv)"),
+    ],
 }
 
 # ── Retention ─────────────────────────────────────────────────────────────
@@ -159,6 +186,19 @@ STORAGE = {
           'IF(in_subType="Underdrained Enhanced",in_ap*(in_dSump*in_nr+in_ksat*in_tf)+5*in_ap/100,'
           'cs_sv*in_retMult))', "cf",
           "Template col AQ; Standard and Underdrained Enhanced: official '3.5 Permeable Pavement' C67"),
+    ],
+    "gr": [
+        C("fIrr", "Irrigation factor  f_irr", 'IF(in_subType="Intensive Irrigated",0.5,1)', "",
+          "Official '3.2' C34 / C35: × 0.5 when irrigated"),
+        C("sv", "Storage volume  Sv (DOEE Eq. 3.1)", "in_sa*((in_d*in_eta1)+(in_dl*in_eta2))/12*cs_fIrr", "cf",
+          "Official '3.2 Green Roof' C35 (template col CN)"),
+        RV_STRUCT,
+    ],
+    "inf": [
+        C("sv", "Storage volume  Sv (DOEE Eq. 3.12 Trench / 3.16 Basin)",
+          'IF(in_subType="Basin",in_sa*(in_d+in_ksat*in_tf),in_sa*(in_etaR*in_d+in_ksat*in_tf))', "cf",
+          "Official '3.8 Infiltration' C49 (template col CW)"),
+        RV_STRUCT,
     ],
 }
 TRAIN = [
@@ -271,6 +311,48 @@ SWALE_AV = _cascade([
     # Template quirk kept: a blank slope ("") > max is TRUE in Excel.
     ("cs_slope>in_maxSlope", "⚠ Slope > max"),
 ])
+# Newer BMP types (template Type Checks): the first ✗ rule (CY), the shared
+# CDA, then the first ⚠ rule (CZ), else "—" (workbook/builders/bmp.py).
+TYPE_AV_VERDICT = 'IF(cs_av="—","OK",IF(LEFT(cs_av,1)="✗","NG","WARN"))'
+GR_AV = _cascade([
+    ("NOT(ISNUMBER(in_sa))", GR_SA_MISSING_MSG),
+    ("NOT(ISNUMBER(in_d))", GR_D_MISSING_MSG),
+    ("AND(ISNUMBER(in_d),in_d<in_minD)", GR_D_MIN_MSG),
+    ('AND(in_eta1<>"",NOT(ISNUMBER(in_eta1)))', GR_ETA1_TEXT_MSG),
+    ('AND(in_eta2<>"",NOT(ISNUMBER(in_eta2)))', GR_ETA2_TEXT_MSG),
+    ('in_sharedCda="Y"', SHARED_CDA_MSG),
+    ("AND(ISNUMBER(in_sa),in_aImpCda>in_sa)", GR_CDA_RATIO_MSG),
+    ("in_footprintArea=0", NO_BMP_COVER_MSG),
+    ("AND(ISNUMBER(in_sa),ABS(in_footprintArea-in_sa)>1)", GR_FOOTPRINT_MSG),
+    ("AND(OR(ISNUMBER(in_eta1),ISBLANK(in_eta1)),N(in_eta1)<=0)", GR_ETA1_ZERO_MSG),
+], last="—")
+
+
+INF_AV = _cascade([
+    ("NOT(ISNUMBER(in_sa))", INF_SA_MISSING_MSG),
+    ("NOT(ISNUMBER(in_d))", INF_D_MISSING_MSG),
+    ('AND(in_ksat<>"",NOT(ISNUMBER(in_ksat)))', INF_KSAT_TEXT_MSG),
+    ('AND(in_subType="Trench",NOT(N(in_etaR)>0))', INF_ETA_MSG),
+    ("AND(OR(ISNUMBER(in_ksat),ISBLANK(in_ksat)),N(in_ksat)<in_ksatMin)", INF_KSAT_MIN_MSG),
+    ("AND(ISNUMBER(in_d),ISNUMBER(cs_dmax),in_d>cs_dmax)", INF_DMAX_MSG),
+    ('in_sharedCda="Y"', SHARED_CDA_MSG),
+    ('AND(in_subType="Basin",ISNUMBER(in_d),in_d>in_maxPond)', INF_BASIN_POND_MSG),
+    ('AND(in_subType="Trench",N(in_etaR)>1)', INF_ETA_PCT_MSG),
+    ("in_daSf>=in_maxCdaSf", INF_CDA_MSG),
+    ("in_footprintArea=0", NO_BMP_COVER_MSG),
+    ("AND(ISNUMBER(in_sa),ABS(in_footprintArea-in_sa)>1)", INF_FOOTPRINT_MSG),
+], last="—")
+
+
+def _type_footprint(sa):
+    return [
+        IC("sharedCda", "CDA shared with another BMP", "Y/N", "N", "One CDA per structural BMP",
+           'IF(in_sharedCda="Y","WARN","OK")'),
+        IC("footprintArea", "CDA \"BMP\" land cover", "sf", None, f"Should equal {sa} (±1 sf)",
+           f'IF(OR(in_footprintArea=0,AND(ISNUMBER(in_{sa.lower()}),ABS(in_footprintArea-in_{sa.lower()})>1)),"WARN","OK")'),
+    ]
+
+
 PP_AV = _cascade([
     ("AND(ISNUMBER(cs_td),cs_td>in_maxTd)", "✗ Drawdown > 2 d"),
     ("in_dp<in_minGravel", "✗ d_gravel < 1 ft"),
@@ -353,6 +435,45 @@ CHECKS = {
         C("av", "Template Sizing Check (BMP col AV)", _no_cda(_needs_subtype(PP_AV)), "",
           "First failing rule; ✓ when none fails", AV_VERDICT),
     ],
+    "gr": [
+        C("chkSa", "Green roof area entered  SA", "in_sa", "sf", check='IF(ISNUMBER(in_sa),"OK","NG")'),
+        I("minD", "Minimum media depth", "in", GR_MIN_MEDIA_IN, "Official '3.2' E30 / Eq. 3.1"),
+        C("chkD", "Media depth ≥ minimum", "in_d", "in", check='IF(AND(ISNUMBER(in_d),in_d>=in_minD),"OK","NG")'),
+        C("chkEta1", "Media maximum water retention ŋ1 > 0", "in_eta1", "",
+          "DOEE baseline is 0.10 (official C31)", 'IF(N(in_eta1)<=0,"WARN","OK")'),
+        I("aImpCda", "CDA impervious cover  A_imp", "sf", 0, "CDA_Proposed Impervious Vehicular + Non-Vehicular"),
+        C("chkCdaRatio", "Impervious CDA ≤ roof area (1:1, Guidebook §3.2.1)", "in_aImpCda", "sf",
+          "Warning only: the Max BMP Credit is not reduced",
+          'IF(AND(ISNUMBER(in_sa),in_aImpCda>in_sa),"WARN","OK")'),
+    ] + _type_footprint("SA") + [
+        C("av", "Template Sizing Check (BMP col AV)", _no_cda(GR_AV), "",
+          "First failing rule (Type Checks CY, shared CDA, CZ); — when none fails", TYPE_AV_VERDICT),
+    ],
+    "inf": [
+        C("chkSa", "Infiltration area entered  SA", "in_sa", "sf", check='IF(ISNUMBER(in_sa),"OK","NG")'),
+        C("chkD", "Depth entered  d", "in_d", "ft", check='IF(ISNUMBER(in_d),"OK","NG")'),
+        I("ksatMin", "Minimum Ksat", "ft/d", INF_MIN_KSAT, "Official '3.8' E43: must exceed 0.1 ft/day"),
+        C("chkKsat", "Ksat ≥ 0.1 ft/d", "N(in_ksat)", "ft/d", check='IF(N(in_ksat)>=in_ksatMin,"OK","NG")'),
+        C("chkEta", "Trench stone porosity η_r > 0", 'IF(in_subType="Trench",N(in_etaR),"N/A")', "",
+          check='IF(in_subType<>"Trench","N/A",IF(N(in_etaR)>0,"OK","NG"))'),
+        C("chkEtaPct", "Trench stone porosity η_r ≤ 1 (a decimal)", 'IF(in_subType="Trench",N(in_etaR),"N/A")', "",
+          check='IF(in_subType<>"Trench","N/A",IF(N(in_etaR)>1,"WARN","OK"))'),
+        C("dmax", "Maximum depth  d_max = Ksat × t_d (/ η_r for a trench)",
+          'IF(in_subType="Basin",in_ksat*in_td,IF(N(in_etaR)=0,"",in_ksat*in_td/in_etaR))', "ft",
+          "DOEE Eq. 3.11 Trench / 3.15 Basin; official C47"),
+        C("chkDmax", "Depth within the 72-hour maximum (official C48)",
+          'IF(OR(NOT(ISNUMBER(cs_dmax)),NOT(ISNUMBER(in_d))),"N/A",IF(in_d<=cs_dmax,"Within range","Out of Range"))', "",
+          check='IF(OR(NOT(ISNUMBER(cs_dmax)),NOT(ISNUMBER(in_d))),"N/A",IF(in_d<=cs_dmax,"OK","NG"))'),
+        I("maxPond", "Maximum basin ponding depth", "ft", INF_BASIN_MAX_POND_FT, "Guidebook §3.8.4: 24 in"),
+        C("chkBasinPond", "Basin ponding depth ≤ maximum", 'IF(in_subType="Basin",N(in_d),"N/A")', "ft",
+          check='IF(in_subType<>"Basin","N/A",IF(AND(ISNUMBER(in_d),in_d>in_maxPond),"WARN","OK"))'),
+        I("daSf", "CDA area (CDA_Proposed total)", "sf", 0),
+        I("maxCdaSf", "CDA area limit", "sf", INF_CDA_MAX_SF, "Guidebook §3.8.1: under 2 ac"),
+        C("chkCda", "CDA area < 2 ac", "in_daSf", "sf", check='IF(in_daSf>=in_maxCdaSf,"WARN","OK")'),
+    ] + _type_footprint("SA") + [
+        C("av", "Template Sizing Check (BMP col AV)", _no_cda(INF_AV), "",
+          "First failing rule (Type Checks CY, shared CDA, CZ); — when none fails", TYPE_AV_VERDICT),
+    ],
 }
 
 
@@ -405,6 +526,8 @@ EISA = {
     "pp": [C("eisaCredit", "EISA 438 credit", "cs_rvApplied", "cf")] + EISA_TAIL,
 }
 EISA["swale"] = EISA["bio"]
+EISA["gr"] = EISA["pp"]
+EISA["inf"] = EISA["pp"]
 
 
 def rows_for(kind):

@@ -79,3 +79,26 @@ test('smoke: TwoMethods → Actual swale deviation note and project warning, 4-f
   expect(Object.keys(zip.files)).toHaveLength(4);
   expect(errors).toEqual([]);
 });
+
+test('smoke: BmpTypes → Green Roof and Infiltration sheets and workbooks', async ({ page }) => {
+  const file = 'SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx';
+  const bt = buildCompModels(loadParsed(file));
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(distUrl);
+  await page.setInputFiles('#fileInput', join(ROOT, file));
+  await page.waitForSelector('.file-input-label.loaded');
+  await expect(page.locator('.bmp-item')).toHaveCount(bt.models.length);
+  await page.click('#previewBtn');
+  await expect(page.locator('#printArea .cs-page')).toHaveCount(1 + 3 * bt.models.length);
+  await expect(page.locator('#printArea')).toContainText('BMP-10-GR-IRR · Green Roof');
+  await expect(page.locator('#printArea')).toContainText('BMP-12-INF-BA · Infiltration');
+  expect(await page.locator('#printArea').innerText()).not.toMatch(/NaN|undefined/);
+  const download = page.waitForEvent('download');
+  await page.click('#zipBtn');
+  const zip = await JSZip.loadAsync(readFileSync(await (await download).path()));
+  const names = Object.keys(zip.files);
+  expect(names).toContain('BMP-10-GR-IRR_green-roof.xlsx');
+  expect(names).toContain('BMP-11-INF-TR_infiltration.xlsx');
+  expect(errors).toEqual([]);
+});

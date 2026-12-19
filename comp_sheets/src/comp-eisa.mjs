@@ -1,6 +1,7 @@
 // EISA 438 section: this BMP's share of the template "Volume Infiltrated in
 // BMPs" (EISA_Direct / EISA_TR55): underdrain rows credit AT (storage
-// below the pipe), all others credit AS (Rv applied).
+// below the pipe), all others credit AS (Rv applied). Only bioretention and
+// dry swale rows have an underdrain (AT) term.
 import { bmpDesignFor } from './aggregate.mjs';
 import { cuLine, cuNum, cuZ, SECTION_TITLES } from './comp-util.mjs';
 
@@ -13,7 +14,7 @@ export function buildEisa(ctx, bmp, i, kind, model) {
   const inputs = {};
   const add = (l) => { lines.push(l); if (l.cell === 'in') inputs[l.key] = l.value; };
   const siteTotal = ctx.eisa.reduce((s, x) => s + cuZ(x.creditCf), 0);
-  if (kind !== 'pp') {
+  if (kind === 'bio' || kind === 'swale') {
     const g = kind === 'bio' ? bmp.bio : bmp.swale;
     const design = bmpDesignFor(bmp, ctx.params) || {};
     add(ceL({ key: 'rvReservoir', cell: 'cs', label: 'Storage below the underdrain', symbol: 'Rv_res',

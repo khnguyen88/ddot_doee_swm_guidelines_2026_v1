@@ -2316,19 +2316,23 @@ function parseWorkbook(wb) {
 // src/aggregate.mjs — reusable per-SDA retention aggregator.
 // Pure function; no DOM, no SheetJS. Shared by MEP, Compliance, Executive Summary pages
 // so Rv-applied is computed in exactly one place.
+
+
 // Sorts by the first run of digits, so SDA-2 precedes SDA-10; non-numeric ids compare as 0.
 const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 
 // BMP types whose design values come from PARAMS_BMP / PARAMS_BMP2
 // (template J/S/Z/AP) — exactly the types of the template's BMP_PARAM_ROWS
-// (tests/param-types-sync.test.mjs).const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
+// (tests/param-types-sync.test.mjs).
+const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
   'Grass Channel', 'Rainwater Harvesting', 'Impervious Surface Disconnection', 'Green Roof', 'Infiltration']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
 // (Dry / Wet Swale use sub-type "—"), compared without regard to case as
 // Excel's = does. No row → null: the template returns "" for ηr / η_media /
 // η_gravel / multiplier, so Sv and Rv are 0.
-const _PARAM_BMP_TYPES_LC = new Set([...PARAM_BMP_TYPES].map(t => t.toLowerCase()));function bmpDesignFor(bmp, params) {
+const _PARAM_BMP_TYPES_LC = new Set([...PARAM_BMP_TYPES].map(t => t.toLowerCase()));
+function bmpDesignFor(bmp, params) {
   if (!_PARAM_BMP_TYPES_LC.has(String(bmp.type ?? '').toLowerCase())) return null;
   const design = params.bmpDesign || {};
   const key = `${bmp.type} / ${bmp.subType ?? ''}`;
@@ -2338,7 +2342,8 @@ const _PARAM_BMP_TYPES_LC = new Set([...PARAM_BMP_TYPES].map(t => t.toLowerCase(
   return hit ? design[hit] : null;
 }
 
-// Warning for a PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.function bmpParamWarning(bmp, params) {
+// Warning for a PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
+function bmpParamWarning(bmp, params) {
   if (!PARAM_BMP_TYPES.has(bmp.type) || bmpDesignFor(bmp, params)) return null;
   return `${bmp.name}: Type/Sub-Type '${bmp.type} / ${bmp.subType ?? ''}' not in PARAMS — no credit`;
 }
@@ -2363,7 +2368,8 @@ function _ksatFor(bmp, sub, cdaRows, params) {
 // entered (null when blank), Ksat entered (CT), else the HSG default, and ηr
 // entered (CU), else the PARAMS_BMP2 n_reservoir of the row's sub-type.
 // Parse's invalid marker (text) is passed through. ksatDefault / etaRDefault
-// say whether the default is in use.function infiltrationInputs(bmp, cdas, params) {
+// say whether the default is in use.
+function infiltrationInputs(bmp, cdas, params) {
   const i = bmp.infiltration || {};
   const ksatDefault = i.ksat == null;
   const etaRDefault = i.etaR == null;
@@ -2447,7 +2453,8 @@ function _svForBmp(bmp, params, cdaRows = []) {
 
 // CDA post land cover (CDA_Proposed col E, Within LOD) summed by land use:
 // every CDA row with this id. null when the BMP has no CDA or the CDA has
-// no rows (template BMP col AR = "").function cdaCoverByLandUse(cdas, cdaId) {
+// no rows (template BMP col AR = "").
+function cdaCoverByLandUse(cdas, cdaId) {
   if (!cdaId) return null;
   const id = String(cdaId).toLowerCase();   // CDA_IDs join case-insensitively (SUMIFS)
   const rows = (cdas || []).filter(c => String(c.cdaId ?? '').toLowerCase() === id);
@@ -2501,7 +2508,8 @@ function _bmpBase(bmp, cdas, params) {
 // Only rows whose Train Check (col CH) is ✓ route volume. Self-routed rows
 // and loop members receive nothing. A BMP with no CDA gets R = Q when a ✓
 // row routes to it, else R = 0: no structural credit (DOEE T = MIN(Rv, R)).
-// Names match case-insensitively (Excel).const TRAIN = {
+// Names match case-insensitively (Excel).
+const TRAIN = {
   OK:          '✓',
   SELF:        '⚠ Downstream BMP is itself',
   NOT_FOUND:   '⚠ Downstream BMP not found',
@@ -2527,7 +2535,8 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 
 // Template col CH for every row (same order). '' = no Downstream BMP.
 // The template detects loops of 2..4 BMPs (a longer loop is an Excel
-// circular reference); here any loop length is flagged.function trainChecks(bmps) {
+// circular reference); here any loop length is flagged.
+function trainChecks(bmps) {
   const list = bmps || [];
   const firstIdx = new Map();
   const count = new Map();
@@ -2571,7 +2580,8 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 //     maxToBmp (R, null = no CDA and nothing routed in: no structural credit), remaining (U, null when R is null),
 //     rvApplied (T + trees), warning }
 // Computed upstream-first (memoised DFS over the ✓ edges, which are acyclic
-// because every loop member is flagged).function trainOutputs(bmps, cdas, params) {
+// because every loop member is flagged).
+function trainOutputs(bmps, cdas, params) {
   const list = bmps || [];
   const base = list.map(b => _bmpBase(b, cdas, params));
   const checks = trainChecks(list);
@@ -2619,18 +2629,23 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 }
 
 // One CDA per structural BMP: structural rows (type set, not a tree type)
-// whose CDA_ID (case-insensitive) is used by another structural row.function sharedCdaBmps(bmps) {
+// whose CDA_ID (case-insensitive) is used by another structural row.
+function sharedCdaBmps(bmps) {
   const structural = (bmps || []).filter(b => b.type && !TRAIN_TREE_TYPES.has(b.type) && b.cdaId);
   const n = new Map();
   for (const b of structural) n.set(_trainKey(b.cdaId), (n.get(_trainKey(b.cdaId)) || 0) + 1);
   return structural.filter(b => n.get(_trainKey(b.cdaId)) > 1);
-}const SHARED_CDA_WARNING = '⚠ CDA shared with another BMP';
+}
+const SHARED_CDA_WARNING = '⚠ CDA shared with another BMP';
 // Template BMP col AV, first rule: a structural BMP with no CDA and nothing
 // routed in (CF = "") earns no retention, DOEE R = P + Q = 0. C blank → no
-// CDA; C filled but not listed on Area_Summary → "not listed".const NO_CDA_WARNING = '⚠ No CDA: no retention credit';const CDA_NOT_LISTED_WARNING = '⚠ CDA not listed on Area_Summary: no retention credit';
+// CDA; C filled but not listed on Area_Summary → "not listed".
+const NO_CDA_WARNING = '⚠ No CDA: no retention credit';
+const CDA_NOT_LISTED_WARNING = '⚠ CDA not listed on Area_Summary: no retention credit';
 
 // Plain-text warnings for the one-CDA rule and treatment-train problems,
-// one per affected BMP row (template col AV / col CH).function bmpWarnings(bmps, _cdas, _params) {
+// one per affected BMP row (template col AV / col CH).
+function bmpWarnings(bmps, _cdas, _params) {
   const list = bmps || [];
   const shared = new Set(sharedCdaBmps(list));
   const checks = trainChecks(list);
@@ -2648,10 +2663,12 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 
 // Template cols AO..AS (+ CD..CH) for one BMP row. Pass the full BMP list
 // as `bmps` so treatment-train volume routed into this row is counted;
-// without it the row is treated on its own (no routing).function bmpOutputs(bmp, cdas, params, bmps = null) {
+// without it the row is treated on its own (no routing).
+function bmpOutputs(bmp, cdas, params, bmps = null) {
   const list = bmps && bmps.includes(bmp) ? bmps : [bmp];
   return trainOutputs(list, cdas, params)[list.indexOf(bmp)];
-}function rvProvidedPerSda(bmps, cdas, params) {
+}
+function rvProvidedPerSda(bmps, cdas, params) {
   const out = {};
   const outs = trainOutputs(bmps, cdas, params);
   bmps.forEach((bmp, i) => {
@@ -2660,7 +2677,8 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
     out[bmp.sdaId] = (out[bmp.sdaId] || 0) + rv;
   });
   return out;
-}function rvProvidedPerBmp(bmps, cdas, params) {
+}
+function rvProvidedPerBmp(bmps, cdas, params) {
   const outs = trainOutputs(bmps, cdas, params);
   return bmps.map((bmp, i) => {
     const o = outs[i];
@@ -2687,7 +2705,8 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 // else the HSG default. Dry Swale / Wet Swale have no Ksat → null. Used by
 // the comp sheets only, which do not yet handle text in the cell: for text
 // this still returns the HSG default (the deck / education flag it through
-// ksatTextWarnings and credit as the template does).function bmpKsat(bmp, cdas, params) {
+// ksatTextWarnings and credit as the template does).
+function bmpKsat(bmp, cdas, params) {
   const sub = bmp.type === 'Permeable Pavement' ? bmp.pp
     : bmp.type === 'Bioretention' ? bmp.bio : null;
   if (!sub) return null;
@@ -2696,9 +2715,12 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
   return isInvalidNumber(k) ? null : k;
 }
 
-// = template BMP!AV's PP / Bio branch messages for text in Ksat (cols I / AB).const PP_KSAT_TEXT = '✗ PP Ksat not a number';const BIO_KSAT_TEXT = '✗ Bio Ksat not a number';
+// = template BMP!AV's PP / Bio branch messages for text in Ksat (cols I / AB).
+const PP_KSAT_TEXT = '✗ PP Ksat not a number';
+const BIO_KSAT_TEXT = '✗ Bio Ksat not a number';
 
-// The ✗ for text typed in a PP / Bio Ksat cell (template AV), else [].function ksatTextWarnings(bmp) {
+// The ✗ for text typed in a PP / Bio Ksat cell (template AV), else [].
+function ksatTextWarnings(bmp) {
   if (bmp.type === 'Permeable Pavement' && isInvalidNumber(bmp.pp?.ksat)) {
     return [`${PP_KSAT_TEXT} — BMP col I holds “${bmp.pp.ksat.text}”; the template's Sv (col K) is #VALUE!, ` +
       (bmp.subType === 'Standard'
@@ -2714,7 +2736,8 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 
 // EISA 438 credit per BMP — template 'EISA_Direct' / 'EISA_TR55' "Volume
 // Infiltrated in BMPs": SUMPRODUCT((V="Y")*AT + (V<>"Y")*AS).
-// AT (Rv Reservoir) = Y·Z·SA_bot = d_sump · n_gravel · SA_bot, AS = Rv applied.function eisaBmpCredits(bmps, cdas, params) {
+// AT (Rv Reservoir) = Y·Z·SA_bot = d_sump · n_gravel · SA_bot, AS = Rv applied.
+function eisaBmpCredits(bmps, cdas, params) {
   const train = trainOutputs(bmps, cdas, params);
   return bmps.map((bmp, i) => {
     const geo = bmp.bio || bmp.swale || null;
@@ -2732,7 +2755,8 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 // the timestep budget): one row per BMP with a positive credit, rvCf = the
 // template EISA credit (AT for underdrained rows, AS otherwise), so
 // Σ rvCf = template "Volume Infiltrated in BMPs". Not Rv applied: EISA 438
-// counts infiltration only, so piped underdrain flow earns nothing.function eisaBmpStorage(bmps, cdas, params) {
+// counts infiltration only, so piped underdrain flow earns nothing.
+function eisaBmpStorage(bmps, cdas, params) {
   return eisaBmpCredits(bmps, cdas, params)
     .map((e, i) => ({
       name: e.name, type: e.type, sdaId: bmps[i].sdaId, cdaId: bmps[i].cdaId,
@@ -2744,7 +2768,8 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 
 // Per-SDA compliance rows: SWRv required = P/12 · Σ(post within-LOD area · Rv)
 // with Rv from PARAMS_Rv, and Rv provided from the SDA's BMPs. Feed the result
-// to swrvComplianceTableRows for the SITE TOTAL row.function swrvComplianceRows(sdas, bmps, cdas, params, rainfallIn) {
+// to swrvComplianceTableRows for the SITE TOTAL row.
+function swrvComplianceRows(sdas, bmps, cdas, params, rainfallIn) {
   const KEY = {
     'Impervious Vehicular': 'impVeh', 'Impervious Non-Vehicular': 'impNonVeh',
     'Compacted (Open Space)': 'comp', 'Natural (Woods)': 'natural', 'BMP': 'bmp',
@@ -2768,7 +2793,8 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 // `shortStatus = true` returns bare ✓/✗ (compact), false returns ✓ PASS / ✗ FAIL (verbose).
 // `minReq` (doeeMinimumRequirements) adds DOEE's "Minimum Requirements Met"
 // as template DOEE_COMPLIANCE col E does: SWRv retained but minimum
-// requirements "No" → "✗ FAIL — min. req." (compact "✗ min. req.").function swrvComplianceTableRows(rows, shortStatus = false, minReq = null) {
+// requirements "No" → "✗ FAIL — min. req." (compact "✗ min. req.").
+function swrvComplianceTableRows(rows, shortStatus = false, minReq = null) {
   const metBy = new Map((minReq?.sdas ?? []).map(s => [s.sdaId, s.met]));
   const status = (swrvPass, req, met) => {
     if (req === 0) return shortStatus ? '—' : '—';
@@ -2826,7 +2852,8 @@ const _trainKey = (v) => (v == null ? '' : String(v).toLowerCase());
 //     BC = BB = No ? SWRv + WQTv − AS − AT : N/A
 //     BD = AX ≠ No AND AY ≠ No AND AZ ≠ Yes AND BB ≠ No ? Yes : No
 // The official DOEE calculator remains the authoritative compliance source.
-const _lc = (v) => (v == null ? '' : String(v).toLowerCase());function doeeMinimumRequirements(project, sdas, bmps, cdas, params) {
+const _lc = (v) => (v == null ? '' : String(v).toLowerCase());
+function doeeMinimumRequirements(project, sdas, bmps, cdas, params) {
   const p = project || {};
   const ms4 = p.ms4 === 'Tidal MS4' || p.ms4 === 'Non-tidal MS4';
   const awdz = _lc(p.awdz) === 'yes';
@@ -2899,7 +2926,8 @@ const _lc = (v) => (v == null ? '' : String(v).toLowerCase());function doeeMini
   });
   return { ms4, awdz, bmps: bmpRows, sdas: sdaRows,
            siteMet: sdaRows.some(s => s.met === 'No') ? 'No' : 'Yes' };
-}function areaSummaryRollup(sdaExisting, sdaProposed, cdaExisting, cdaProposed, swrvBySda = {}, rvByLandUse) {
+}
+function areaSummaryRollup(sdaExisting, sdaProposed, cdaExisting, cdaProposed, swrvBySda = {}, rvByLandUse) {
   const _sumBy = (rows, sdaId, landUse) =>
     rows.filter(r => r.sdaId === sdaId && r.landUse === landUse)
         .reduce((a, r) => a + (r.areaIn || 0), 0);
@@ -2966,7 +2994,8 @@ const _lc = (v) => (v == null ? '' : String(v).toLowerCase());function doeeMini
 // ─── TR-55 Graphical Peak Discharge roll-up ────────────────────────────────
 // Mirrors workbook/builders/peak_discharge.py. Computes Qp per drainage area
 // for the 2-yr and 15-yr storms from the raw rows, PARAMS tables, and TC_PATH.
-// `idKey` selects the grouping column: 'sdaId' for SDA rollups, 'cdaId' for CDA.function peakDischargeRollup(existingRows, proposedRows, tcPaths, params, idKey = 'sdaId') {
+// `idKey` selects the grouping column: 'sdaId' for SDA rollups, 'cdaId' for CDA.
+function peakDischargeRollup(existingRows, proposedRows, tcPaths, params, idKey = 'sdaId') {
   const p2In = params?.detention?.p2In;
   const p15In = params?.detention?.p15In;
   if (!(p2In > 0) || !(p15In > 0)) return [];
@@ -3052,7 +3081,8 @@ const _lc = (v) => (v == null ? '' : String(v).toLowerCase());function doeeMini
 // the ACTUAL CDA ids present in the data instead of the builder's fixed
 // CDA-1..CDA-10 labels. Everything is computed from raw rows; the derived
 // workbook cells are never read.
-// `ms4` = PROJECT Sewer System ("Tidal MS4" waives the 2-yr check).function detentionBmpRollup(cdaExisting, cdaProposed, bmps, params, ms4 = null) {
+// `ms4` = PROJECT Sewer System ("Tidal MS4" waives the 2-yr check).
+function detentionBmpRollup(cdaExisting, cdaProposed, bmps, params, ms4 = null) {
   const det = params.detention || {};
   const storms = [
     { label: '2-yr',   rainIn: det.p2In   },
@@ -3131,48 +3161,89 @@ const _wFmtN = (n, places = 0) => {
 };
 const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Number(n).toFixed(places);
 
-// Guidebook §3.9.1: CDA ≤ 2.5 ac (template BMP col AV warning).const GC_CDA_MAX_AC = 2.5;
-// = template BMP!CZ's Grass Channel message (tests/grass-channel.test.mjs).const GC_CDA = '⚠ CDA > 2.5 ac (§3.9.1)';
-// = template BMP!CY's Grass Channel message: CX (design-storm Sv) blank or text.const GC_SV_MISSING = '✗ GC Sv missing';const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of the channel’s volume, ' +
+// Guidebook §3.9.1: CDA ≤ 2.5 ac (template BMP col AV warning).
+const GC_CDA_MAX_AC = 2.5;
+// = template BMP!CZ's Grass Channel message (tests/grass-channel.test.mjs).
+const GC_CDA = '⚠ CDA > 2.5 ac (§3.9.1)';
+// = template BMP!CY's Grass Channel message: CX (design-storm Sv) blank or text.
+const GC_SV_MISSING = '✗ GC Sv missing';
+const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of the channel’s volume, ' +
   'V = MIN(R, S) − T, as treated volume, but Guidebook §3.9.8 does not accept grass channels ' +
   'as a TSS treatment practice. The DOEE spreadsheet is the authoritative compliance source.';
 
-// = template BMP!AV's RWH message (tests/rainwater-harvesting.test.mjs).const RWH_SV_MISSING = '✗ RWH Sv missing (DOEE RWH calculator)';const RWH_SV_NOTE = 'The Sv must equal the value in DOEE’s Rainwater Harvesting calculator, sheet ' +
+// = template BMP!AV's RWH message (tests/rainwater-harvesting.test.mjs).
+const RWH_SV_MISSING = '✗ RWH Sv missing (DOEE RWH calculator)';
+const RWH_SV_NOTE = 'The Sv must equal the value in DOEE’s Rainwater Harvesting calculator, sheet ' +
   '‘Storage Volume Results (in ft3)’ row 20 (Daily Average Available Storage Volume, Sv), in the ' +
   'column of the chosen cistern size. Guidebook §3.3.4: that Sv is entered in the General Retention ' +
-  'calculator as the Storage Volume Provided by the BMP.';const RWH_TSS_NOTE = 'Rainwater harvesting earns retention credit only through the RWH calculator; ' +
+  'calculator as the Storage Volume Provided by the BMP.';
+const RWH_TSS_NOTE = 'Rainwater harvesting earns retention credit only through the RWH calculator; ' +
   'Guidebook §3.3.8 does not accept it as a TSS treatment practice. The DOEE spreadsheet is the ' +
   'authoritative compliance source.';
 
-// The template Sizing Check (BMP col AV) messages, verbatim.const DISC_SAP_MISSING = '✗ Disc SAp missing';const DISC_SAP_MIN = '⚠ SAp < 150 SF (Table 3-8)';const DISC_SOIL = '⚠ D-1 soil ≠ CDA HSG';const DISC_ROOF = '⚠ CDA impervious > 1,000 SF: rooftop max (Table 3-8)';const DISC_SAP_MIN_SF = 150;const DISC_ROOF_MAX_SF = 1000;
+// The template Sizing Check (BMP col AV) messages, verbatim.
+const DISC_SAP_MISSING = '✗ Disc SAp missing';
+const DISC_SAP_MIN = '⚠ SAp < 150 SF (Table 3-8)';
+const DISC_SOIL = '⚠ D-1 soil ≠ CDA HSG';
+const DISC_ROOF = '⚠ CDA impervious > 1,000 SF: rooftop max (Table 3-8)';
+const DISC_SAP_MIN_SF = 150;
+const DISC_ROOF_MAX_SF = 1000;
 // The CDA land uses the rooftop check sums: every "Impervious ..." land use,
-// as the template's Sizing Check matches CDA_Proposed land use "Impervious*".const DISC_IMPERVIOUS_LAND_USES = Object.freeze(['Impervious Vehicular', 'Impervious Non-Vehicular']);const DISC_ROOF_NOTE = 'The template cannot tell a roof from other impervious cover in the CDA, so a ' +
+// as the template's Sizing Check matches CDA_Proposed land use "Impervious*".
+const DISC_IMPERVIOUS_LAND_USES = Object.freeze(['Impervious Vehicular', 'Impervious Non-Vehicular']);
+const DISC_ROOF_NOTE = 'The template cannot tell a roof from other impervious cover in the CDA, so a ' +
   'disconnection of non-roof impervious cover (e.g. a PROW sidewalk, limited by its 75 ft flow path ' +
   'instead) may trigger this warning.';
-// What each disconnection type drains to.const DISC_DESC = {
+// What each disconnection type drains to.
+const DISC_DESC = {
   'D-1 (A/B)': 'simple disconnection to a pervious compacted cover area, HSG A/B soils',
   'D-1 (C/D)': 'simple disconnection to a pervious compacted cover area, HSG C/D soils',
   'D-2':       'simple disconnection to a conserved natural cover area',
   'D-3':       'simple disconnection to a soil compost amended filter path',
 };
 
-// The template Sizing Check (BMP col AV, via Type Checks CY / CZ) messages, verbatim.const GR_SA_MISSING = '✗ GR SA missing';const GR_D_MISSING = '✗ GR media d missing';const GR_D_MIN = '✗ GR media d < 3 in (Eq. 3.1)';const GR_CDA_RATIO = '⚠ CDA impervious > GR SA (1:1, §3.2.1)';const GR_ETA1_TEXT = '✗ GR ŋ1 not a number';const GR_ETA2_TEXT = '✗ GR ŋ2 not a number';const GR_ETA1_ZERO = '⚠ GR ŋ1 = 0: DOEE baseline is 0.10';
+// The template Sizing Check (BMP col AV, via Type Checks CY / CZ) messages, verbatim.
+const GR_SA_MISSING = '✗ GR SA missing';
+const GR_D_MISSING = '✗ GR media d missing';
+const GR_D_MIN = '✗ GR media d < 3 in (Eq. 3.1)';
+const GR_CDA_RATIO = '⚠ CDA impervious > GR SA (1:1, §3.2.1)';
+const GR_ETA1_TEXT = '✗ GR ŋ1 not a number';
+const GR_ETA2_TEXT = '✗ GR ŋ2 not a number';
+const GR_ETA1_ZERO = '⚠ GR ŋ1 = 0: DOEE baseline is 0.10';
 // Footprint (template NO_BMP_COVER_MSG / FOOTPRINT_MSG_FMT): the CDA's
-// "BMP" land cover vs the BMP's plan area.const NO_BMP_COVER = '⚠ No BMP land cover in CDA';const FOOTPRINT_MSG_FMT = '⚠ CDA BMP area ≠ {sa}';const GR_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'GR SA');
-// Informational (deck and populator only; not a template Sizing Check).const GR_MWR_DEFAULT = 'ⓘ MWR defaults used (SWMP-BMP Calc ‘3.2’ C31 / C33 baseline)';
-// The CDA land uses the 1:1 check sums (the template's "Impervious*").const GR_IMPERVIOUS_LAND_USES = DISC_IMPERVIOUS_LAND_USES;
+// "BMP" land cover vs the BMP's plan area.
+const NO_BMP_COVER = '⚠ No BMP land cover in CDA';
+const FOOTPRINT_MSG_FMT = '⚠ CDA BMP area ≠ {sa}';
+const GR_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'GR SA');
+// Informational (deck and populator only; not a template Sizing Check).
+const GR_MWR_DEFAULT = 'ⓘ MWR defaults used (SWMP-BMP Calc ‘3.2’ C31 / C33 baseline)';
+// The CDA land uses the 1:1 check sums (the template's "Impervious*").
+const GR_IMPERVIOUS_LAND_USES = DISC_IMPERVIOUS_LAND_USES;
 
-// The template Sizing Check (BMP col AV, via Type Checks CY / CZ) messages, verbatim.const INF_SA_MISSING = '✗ Infil SA missing';const INF_D_MISSING = '✗ Infil d missing';const INF_KSAT_TEXT = '✗ Infil Ksat not a number';const INF_ETA = '✗ Infil ηr ≤ 0 or not a number';const INF_KSAT_MIN = '✗ Infil Ksat < 0.1 ft/d';const INF_DMAX = '✗ Infil d > dmax (72-hour)';const INF_BASIN_POND = '⚠ Basin ponding > 2 ft (§3.8.4)';const INF_CDA = '⚠ CDA ≥ 2 ac (§3.8.1)';const INF_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'Infil SA');const INF_ETA_PCT = '⚠ Infil ηr > 1 (enter as a decimal)';
-// Informational (deck and populator only; not a template Sizing Check).const INF_KSAT_DEFAULT = 'ⓘ Ksat is the HSG default, not field-verified';
+// The template Sizing Check (BMP col AV, via Type Checks CY / CZ) messages, verbatim.
+const INF_SA_MISSING = '✗ Infil SA missing';
+const INF_D_MISSING = '✗ Infil d missing';
+const INF_KSAT_TEXT = '✗ Infil Ksat not a number';
+const INF_ETA = '✗ Infil ηr ≤ 0 or not a number';
+const INF_KSAT_MIN = '✗ Infil Ksat < 0.1 ft/d';
+const INF_DMAX = '✗ Infil d > dmax (72-hour)';
+const INF_BASIN_POND = '⚠ Basin ponding > 2 ft (§3.8.4)';
+const INF_CDA = '⚠ CDA ≥ 2 ac (§3.8.1)';
+const INF_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'Infil SA');
+const INF_ETA_PCT = '⚠ Infil ηr > 1 (enter as a decimal)';
+// Informational (deck and populator only; not a template Sizing Check).
+const INF_KSAT_DEFAULT = 'ⓘ Ksat is the HSG default, not field-verified';
 
-// Most restrictive HSG (D > C > B > A) with area in the CDA — the default-Ksat source.function restrictiveHsg(cda) {
+// Most restrictive HSG (D > C > B > A) with area in the CDA — the default-Ksat source.
+function restrictiveHsg(cda) {
   if (!cda) return null;
   return ['D', 'C', 'B', 'A'].find(h =>
     cda.rows.some(r => r.hsg === h && ((r.postIn ?? r.areaIn) || 0) > 0)) || null;
 }
 
 // Guidebook-only checks of a disconnection (template BMP col AV ⚠ rules;
-// the official '3.4' sheet has none) plus the ✗ for a missing SAp.function disconnectionWarnings(bmp, cda) {
+// the official '3.4' sheet has none) plus the ✗ for a missing SAp.
+function disconnectionWarnings(bmp, cda) {
   const sap = bmp.disc.sap;
   const out = [];
   if (!(typeof sap === 'number' && Number.isFinite(sap))) {
@@ -3201,7 +3272,8 @@ const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Numb
 // — CDA_Proposed SUMIFS on SDA + CDA, CDA_IDs compared case-insensitively
 // as Excel does — is 0, or differs from the plan area `sa` by more than
 // 1 SF. `saLabel` names the area in the message. `cdas`: CDA land-cover
-// rows ({cdaId, sdaId, landUse, postIn}).function cdaFootprintWarnings(bmp, cdas, sa, saLabel) {
+// rows ({cdaId, sdaId, landUse, postIn}).
+function cdaFootprintWarnings(bmp, cdas, sa, saLabel) {
   if (!(typeof sa === 'number' && Number.isFinite(sa))) return [];
   const id = String(bmp.cdaId ?? '').toLowerCase();
   const sda = String(bmp.sdaId ?? '').toLowerCase();
@@ -3220,7 +3292,8 @@ const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Numb
 }
 
 // Template Sizing Check rules of a green roof (✗ in CY, ⚠ in CZ), plus the
-// informational MWR-default flag (ŋ2 only matters with a drainage layer).function greenRoofWarnings(bmp, cda, cdas) {
+// informational MWR-default flag (ŋ2 only matters with a drainage layer).
+function greenRoofWarnings(bmp, cda, cdas) {
   const g = bmp.greenRoof;
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
   const out = [];
@@ -3259,7 +3332,8 @@ const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Numb
 }
 
 // Template Sizing Check rules of an infiltration practice (✗ in CY, ⚠ in
-// CZ), plus the informational HSG-default Ksat flag.function infiltrationWarnings(bmp, cda, cdas, params) {
+// CZ), plus the informational HSG-default Ksat flag.
+function infiltrationWarnings(bmp, cda, cdas, params) {
   const inp = infiltrationInputs(bmp, cdas, params);
   const dmax = infiltrationDmax({ subType: bmp.subType, ksat: inp.ksat, etaR: inp.etaR, d: inp.d });
   const hsg = restrictiveHsg(cda);
@@ -3303,7 +3377,8 @@ const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Numb
 }
 
 // Grass Channel Sizing Check rules: the ✗ for a missing design-storm Sv
-// (template CY) and the Guidebook-only CDA over 2.5 ac (template CZ).function grassChannelWarnings(bmp, cda) {
+// (template CY) and the Guidebook-only CDA over 2.5 ac (template CZ).
+function grassChannelWarnings(bmp, cda) {
   const out = [];
   const sv = bmp.grassChannel?.sv;
   if (!(typeof sv === 'number' && Number.isFinite(sv))) {
@@ -3315,7 +3390,8 @@ const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Numb
   return out;
 }
 
-// Rainwater Harvesting: the RWH calculator's Sv (template col CO) not entered.function rwhWarnings(bmp) {
+// Rainwater Harvesting: the RWH calculator's Sv (template col CO) not entered.
+function rwhWarnings(bmp) {
   const sv = bmp.rwh?.sv;
   return typeof sv === 'number' && Number.isFinite(sv) ? []
     : [`${RWH_SV_MISSING} — enter the RWH calculator's Sv (BMP col CO); no credit until then.`];

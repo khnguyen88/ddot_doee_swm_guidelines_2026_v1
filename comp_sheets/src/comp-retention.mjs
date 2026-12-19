@@ -1,8 +1,11 @@
 // Retention section: storage (per BMP type), structural Rv, and the
 // treatment-train cap from the official General Retention Compliance
 // Calculator '2. BMP Data' (P, Q, R, T, U). Values come from the engine.
-import { bioSizingSv, drySwaleSizingSv, ppSizingSv, ppRetentionValue, PP_TF_DAYS, DOEE_MAX_CREDIT_RV } from './calc.mjs';
-import { bmpDesignFor, bmpKsat, cdaCoverByLandUse } from './aggregate.mjs';
+import {
+  bioSizingSv, drySwaleSizingSv, ppSizingSv, ppRetentionValue, greenRoofSv, PP_TF_DAYS, DOEE_MAX_CREDIT_RV,
+  GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, infiltrationSv, INF_TF_DAYS, INF_BASIN_SUBTYPE,
+} from './calc.mjs';
+import { bmpDesignFor, bmpKsat, cdaCoverByLandUse, infiltrationInputs } from './aggregate.mjs';
 import { cuLine, cuNum, cuZ, SECTION_TITLES } from './comp-util.mjs';
 
 // [land use, area key, Rv key, subscript]
@@ -89,6 +92,38 @@ function crPpRvLine(subType, { Ap, ds, nr, k, sv, rv }, design) {
   return crRvStructLine(sv, design, rv);
 }
 
+// Green Roof: official '3.2 Green Roof' C35 (Guidebook Eq. 3.1), template col CN.
+function crStorageGr(bmp) {
+  const g = bmp.greenRoof;
+  const t = greenRoofSv(g, bmp.subType);
+  const f = t.irrigated ? GR_IRRIGATED_FACTOR : 1;
+  return [
+    crL({ key: 'fIrr', cell: 'cs', label: 'Irrigation factor', symbol: 'f_irr',
+      equation: `f_irr = IF(Sub-type = "${GR_IRRIGATED_SUBTYPE}", ${GR_IRRIGATED_FACTOR}, 1)`,
+      substituted: `Sub-type = ${bmp.subType || '—'} → ${f}`, value: f, units: '',
+      note: "Official '3.2' C34 / C35: × 0.5 when irrigated (only intensive roofs may be irrigated, §3.2.5)" }),
+    crL({ key: 'sv', cell: 'cs', label: 'Storage volume (DOEE Eq. 3.1)', symbol: 'Sv',
+      equation: 'Sv = SA × ((d × ŋ1) + (DL × ŋ2)) / 12 × f_irr',
+      substituted: `${crN(cuZ(g.sa), 0)} × ((${crN(cuZ(g.d))} × ${t.eta1}) + (${crN(cuZ(g.dl))} × ${t.eta2})) / 12 × ${f}`,
+      value: t.value, units: 'cf', note: "Official '3.2 Green Roof' C35 (template col CN)" }),
+  ];
+}
+
+// Infiltration: official '3.8 Infiltration' C49 (Guidebook Eq. 3.12 trench,
+// 3.16 basin), template col CW.
+function crStorageInf(bmp, ctx) {
+  const inp = infiltrationInputs(bmp, ctx.cdas, ctx.params);
+  const t = infiltrationSv({ subType: bmp.subType, ...inp });
+  const basin = bmp.subType === INF_BASIN_SUBTYPE;
+  const A = crN(cuZ(inp.sa), 0), d = crN(cuZ(inp.d)), k = cuZ(inp.ksat), n = cuZ(inp.etaR);
+  return [
+    crL({ key: 'sv', cell: 'cs', label: `Storage volume (DOEE Eq. ${basin ? '3.16' : '3.12'})`, symbol: 'Sv',
+      equation: basin ? 'Sv = SA × (d + Ksat × t_f)' : 'Sv = SA × (η_r × d + Ksat × t_f)',
+      substituted: basin ? `${A} × (${d} + ${k} × ${INF_TF_DAYS})` : `${A} × (${n} × ${d} + ${k} × ${INF_TF_DAYS})`,
+      value: t.value, units: 'cf', note: "Official '3.8 Infiltration' C49 (template col CW)" }),
+  ];
+}
+
 export const SWALE_ACTUAL_NOTE =
   'Actual mode replaces DOEE’s SA_avg × d_pond with check-dam wedge storage. The official ' +
   'DOEE SWMP-BMP Calc uses Eq. 3.23; confirm acceptance with the DOEE reviewer. The wedge ' +
@@ -170,6 +205,14 @@ const CR_STORAGE = {
     crDSumpLine(bmp.bio),
   ] }),
   pp: (bmp, design, ctx, o) => ({ lines: crStoragePp(bmp, design, ctx, o) }),
+  inf: (bmp, design, ctx, o) => ({ lines: [
+    ...crStorageInf(bmp, ctx),
+    crRvStructLine(o.sv, design, o.structuralRv),
+  ] }),
+  gr: (bmp, design, ctx, o) => ({ lines: [
+    ...crStorageGr(bmp),
+    crRvStructLine(o.sv, design, o.structuralRv),
+  ] }),
   swale: (bmp, design, ctx, o) => {
     const s = crStorageSwale(bmp, design);
     return { warnings: s.warnings, lines: [

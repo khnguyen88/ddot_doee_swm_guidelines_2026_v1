@@ -19,9 +19,11 @@ function blankNames(kind) {
 
 const sorted = (it) => [...it].sort();
 
-const models = Object.values(SAMPLES).flatMap(f => buildCompModels(loadParsed(f)).models);
+// BmpTypes holds the Green Roof / Infiltration rows (not in SAMPLES).
+const BMP_TYPES = 'SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx';
+const models = [...Object.values(SAMPLES), BMP_TYPES].flatMap(f => buildCompModels(loadParsed(f)).models);
 
-for (const kind of ['bio', 'swale', 'pp']) {
+for (const kind of ['bio', 'swale', 'pp', 'gr', 'inf']) {
   test(`blank-sync: ${kind} blank names equal the model keys`, () => {
     const b = blankNames(kind);
     // A BMP with no CDA has no detention lines (one text line), so compare

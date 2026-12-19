@@ -3,10 +3,15 @@
 // cascade exactly (order, messages, Excel blank-as-0 behaviour).
 import {
   bioInfiltrationCheck, bioFreeboardFt, drySwaleFreeboardFt, ppDrawdownDays,
-  BIO_MIN_KSAT, BIO_TD_DAYS, BIO_SUMP_NR,
+  BIO_MIN_KSAT, BIO_TD_DAYS, BIO_SUMP_NR, GR_MIN_MEDIA_IN, GR_ETA1_DEFAULT,
+  infiltrationDmax, INF_MIN_KSAT, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE,
+  INF_BASIN_MAX_POND_FT, INF_CDA_MAX_AC, SQFT_PER_ACRE,
 } from './calc.mjs';
-import { bmpKsat, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
-import { cuLine, cuNum, cuZ, SECTION_TITLES } from './comp-util.mjs';
+import {
+  bmpKsat, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING,
+  greenRoofWarnings, GR_IMPERVIOUS_LAND_USES, infiltrationWarnings, infiltrationInputs,
+} from './aggregate.mjs';
+import { cuLine, cuNum, cuZ, cuCdaInfo, SECTION_TITLES } from './comp-util.mjs';
 
 // PARAMS_BMPSizingRules (template PARAMS rows 85–91); '—' → null.
 const ccBio = (minMedia) => ({ saCdaMin: 0.03, saCdaMax: 0.10, minPond: 0.5, minMedia, minGravel: 1.0,
@@ -51,11 +56,13 @@ export const AV = {
   FB_NOT: '⚠ Freeboard not checked', CLEANOUT: '⚠ No cleanout/obs well',
   NO_WEDGE: '⚠ Invert DS ≥ US (no wedge)', SLOPE: '⚠ Slope > max',
   NO_CDA: NO_CDA_WARNING, CDA_NOT_LISTED: CDA_NOT_LISTED_WARNING,
+  // Newer BMP types (Type Checks CY / CZ): no rule fails → "—".
+  NONE: '—',
 };
 
 export function avVerdict(text) {
   if (text == null) return null;
-  if (text === AV.OK) return 'OK';
+  if (text === AV.OK || text === AV.NONE) return 'OK';
   return text.startsWith('✗') ? 'NG' : 'WARN';
 }
 
@@ -336,7 +343,126 @@ function ccChecksPp(ctx, bmp) {
   return { lines, inputs, avResult: ccAvPp({ r, td: dd.value, dp: g.dReservoir, shared }) };
 }
 
-const CC_KIND = { bio: ccChecksBio, swale: ccChecksSwale, pp: ccChecksPp };
+// Template AV for the newer types: the first ✗ rule (Type Check CY), the
+// shared CDA, then the first ⚠ rule (CZ), else "—". `warnings` are the
+// engine's warning texts for the BMP (rule message, then " — " and detail).
+export function ccAvTypeChecks(warnings, shared) {
+  const heads = warnings.map(w => w.split(' — ')[0]);
+  return heads.find(h => h.startsWith('✗'))
+    ?? (shared ? AV.SHARED : heads.find(h => h.startsWith('⚠')) ?? AV.NONE);
+}
+
+const ccIsNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
+// Shared CDA and "BMP" land cover vs the plan area `sa` (template
+// footprint_rules on the newer types: ⚠ only).
+function ccTypeFootprintLines(ctx, bmp, sa, saLabel, add) {
+  const shared = ctx.shared.has(bmp);
+  add(ccL({ key: 'sharedCda', cell: 'in', label: 'CDA shared with another BMP', symbol: '',
+    value: shared ? 'Y' : 'N', units: 'Y/N', check: shared ? 'WARN' : 'OK', note: 'One CDA per structural BMP' }));
+  const fp = ccFootprintArea(ctx, bmp);
+  const fpOk = fp !== 0 && !(ccIsNum(sa) && Math.abs(fp - sa) > 1);
+  add(ccL({ key: 'footprintArea', cell: 'in', label: 'CDA "BMP" land cover', symbol: 'A_BMP',
+    value: fp, units: 'sf', check: fpOk ? 'OK' : 'WARN',
+    note: fp === 0 ? 'No BMP land cover in the CDA' : `Should equal ${saLabel} = ${ccN(sa, 0)} sf (±1)` }));
+  return shared;
+}
+
+// Green Roof: the template's Type Check rules (official '3.2' E30 and
+// Guidebook §3.2.1), the rules of greenRoofWarnings.
+function ccChecksGr(ctx, bmp) {
+  const g = bmp.greenRoof;
+  const lines = [];
+  const inputs = {};
+  const add = (l) => { lines.push(l); if (l.cell === 'in') inputs[l.key] = l.value; };
+  const cda = cuCdaInfo(ctx.cdas, bmp);
+  add(ccL({ key: 'chkSa', cell: 'cs', label: 'Green roof area entered', symbol: 'SA',
+    equation: 'SA is a number', substituted: ccIsNum(g.sa) ? ccN(g.sa, 0) : 'blank',
+    value: ccIsNum(g.sa) ? g.sa : null, units: 'sf', check: ccIsNum(g.sa) ? 'OK' : 'NG' }));
+  add(ccL({ key: 'minD', cell: 'in', label: 'Minimum media depth', symbol: '', value: GR_MIN_MEDIA_IN, units: 'in',
+    note: "Official '3.2' E30 / Eq. 3.1" }));
+  const dOk = ccIsNum(g.d) && g.d >= GR_MIN_MEDIA_IN;
+  add(ccL({ key: 'chkD', cell: 'cs', label: 'Media depth', symbol: 'd',
+    equation: 'd ≥ minimum', substituted: ccIsNum(g.d) ? `${ccN(g.d)} ≥ ${GR_MIN_MEDIA_IN}` : 'blank',
+    value: ccIsNum(g.d) ? g.d : null, units: 'in', check: dOk ? 'OK' : 'NG' }));
+  const eta1 = g.eta1 ?? null;
+  const etaOk = !(typeof eta1 === 'number' && eta1 <= 0);
+  add(ccL({ key: 'chkEta1', cell: 'cs', label: 'Media maximum water retention', symbol: 'ŋ1',
+    equation: 'ŋ1 > 0', substituted: eta1 == null ? `DOEE default ${GR_ETA1_DEFAULT}` : `${eta1} > 0`,
+    value: eta1 ?? GR_ETA1_DEFAULT, units: '', check: etaOk ? 'OK' : 'WARN', note: 'DOEE baseline is 0.10 (official C31)' }));
+  const cover = cda?.cover || {};
+  const imp = GR_IMPERVIOUS_LAND_USES.reduce((s, lu) => s + cuZ(cover[lu]), 0);
+  add(ccL({ key: 'aImpCda', cell: 'in', label: 'CDA impervious cover', symbol: 'A_imp', value: imp, units: 'sf',
+    note: `CDA_Proposed Impervious Vehicular + Non-Vehicular, ${bmp.cdaId || 'no CDA'}` }));
+  const ratioOk = !(ccIsNum(g.sa) && imp > g.sa);
+  add(ccL({ key: 'chkCdaRatio', cell: 'cs', label: 'Impervious CDA to roof area', symbol: '',
+    equation: 'A_imp ≤ SA (1:1, Guidebook §3.2.1)', substituted: `${ccN(imp, 0)} ≤ ${ccN(g.sa, 0)}`,
+    value: imp, units: 'sf', check: ratioOk ? 'OK' : 'WARN',
+    note: 'Warning only: the Max BMP Credit is not reduced' }));
+  const shared = ccTypeFootprintLines(ctx, bmp, g.sa, 'SA', add);
+  return { lines, inputs, avResult: ccAvTypeChecks(greenRoofWarnings(bmp, cda, ctx.cdas), shared) };
+}
+
+// Infiltration: the template's Type Check rules (official '3.8' C47 / C48 /
+// E43, Guidebook §3.8.1 / §3.8.4), the rules of infiltrationWarnings.
+function ccChecksInf(ctx, bmp) {
+  const lines = [];
+  const inputs = {};
+  const add = (l) => { lines.push(l); if (l.cell === 'in') inputs[l.key] = l.value; };
+  const inp = infiltrationInputs(bmp, ctx.cdas, ctx.params);
+  const cda = cuCdaInfo(ctx.cdas, bmp);
+  const trench = bmp.subType === INF_TRENCH_SUBTYPE;
+  const basin = bmp.subType === INF_BASIN_SUBTYPE;
+  const k = cuZ(inp.ksat), n = cuZ(inp.etaR);
+  add(ccL({ key: 'chkSa', cell: 'cs', label: 'Infiltration area entered', symbol: 'SA',
+    equation: 'SA is a number', substituted: ccIsNum(inp.sa) ? ccN(inp.sa, 0) : 'blank',
+    value: ccIsNum(inp.sa) ? inp.sa : null, units: 'sf', check: ccIsNum(inp.sa) ? 'OK' : 'NG' }));
+  add(ccL({ key: 'chkD', cell: 'cs', label: 'Depth entered', symbol: 'd',
+    equation: 'd is a number', substituted: ccIsNum(inp.d) ? ccN(inp.d) : 'blank',
+    value: ccIsNum(inp.d) ? inp.d : null, units: 'ft', check: ccIsNum(inp.d) ? 'OK' : 'NG' }));
+  add(ccL({ key: 'ksatMin', cell: 'in', label: 'Minimum Ksat', symbol: '', value: INF_MIN_KSAT, units: 'ft/d',
+    note: "Official '3.8' E43: must exceed 0.1 ft/day" }));
+  add(ccL({ key: 'chkKsat', cell: 'cs', label: 'Infiltration rate', symbol: 'Ksat',
+    equation: 'Ksat ≥ 0.1 ft/d', substituted: `${ccN(k)} ≥ ${INF_MIN_KSAT}`,
+    value: k, units: 'ft/d', check: k >= INF_MIN_KSAT ? 'OK' : 'NG' }));
+  add(ccL({ key: 'chkEta', cell: 'cs', label: 'Stone porosity is positive', symbol: 'η_r',
+    equation: 'Trench: η_r > 0', substituted: trench ? `${n} > 0` : 'Basin: not used',
+    value: trench ? n : 'N/A', units: '', check: trench ? (n > 0 ? 'OK' : 'NG') : 'N/A' }));
+  add(ccL({ key: 'chkEtaPct', cell: 'cs', label: 'Stone porosity entered as a decimal', symbol: 'η_r',
+    equation: 'Trench: η_r ≤ 1', substituted: trench ? `${n} ≤ 1` : 'Basin: not used',
+    value: trench ? n : 'N/A', units: '', check: trench ? (n > 1 ? 'WARN' : 'OK') : 'N/A' }));
+  const dm = infiltrationDmax({ subType: bmp.subType, ksat: inp.ksat, etaR: inp.etaR, d: inp.d });
+  add(ccL({ key: 'dmax', cell: 'cs', label: 'Maximum depth (72-hour drawdown)', symbol: 'd_max',
+    equation: basin ? 'd_max = Ksat × t_d   (DOEE Eq. 3.15, official C47)' : 'd_max = Ksat × t_d / η_r   (DOEE Eq. 3.11, official C47)',
+    substituted: dm.value == null ? 'η_r = 0: not computed'
+      : basin ? `${ccN(k)} × ${INF_TD_DAYS}` : `${ccN(k)} × ${INF_TD_DAYS} / ${n}`,
+    value: dm.value, units: 'ft' }));
+  const within = dm.withinRange;
+  add(ccL({ key: 'chkDmax', cell: 'cs', label: 'Depth within the 72-hour maximum', symbol: 'd',
+    equation: 'd ≤ d_max   (official C48)',
+    substituted: within == null ? 'not checked' : `${ccN(inp.d)} ≤ ${ccN(dm.value)}`,
+    value: within == null ? 'N/A' : within ? 'Within range' : 'Out of Range', units: '',
+    check: within == null ? 'N/A' : within ? 'OK' : 'NG' }));
+  add(ccL({ key: 'maxPond', cell: 'in', label: 'Maximum basin ponding depth', symbol: '', value: INF_BASIN_MAX_POND_FT,
+    units: 'ft', note: 'Guidebook §3.8.4: 24 in' }));
+  const pondOk = !(ccIsNum(inp.d) && inp.d > INF_BASIN_MAX_POND_FT);
+  add(ccL({ key: 'chkBasinPond', cell: 'cs', label: 'Basin ponding depth', symbol: 'd',
+    equation: 'Basin: d ≤ maximum', substituted: basin ? `${ccN(inp.d)} ≤ ${INF_BASIN_MAX_POND_FT}` : 'Trench: not used',
+    value: basin ? cuZ(inp.d) : 'N/A', units: basin ? 'ft' : '', check: basin ? (pondOk ? 'OK' : 'WARN') : 'N/A' }));
+  const daSf = cda ? cda.postIn : 0;
+  const maxCda = INF_CDA_MAX_AC * SQFT_PER_ACRE;
+  add(ccL({ key: 'daSf', cell: 'in', label: 'CDA area', symbol: 'A_CDA', value: daSf, units: 'sf',
+    note: `CDA_Proposed total, ${bmp.cdaId || 'no CDA'}` }));
+  add(ccL({ key: 'maxCdaSf', cell: 'in', label: 'CDA area limit', symbol: '', value: maxCda, units: 'sf',
+    note: 'Guidebook §3.8.1: under 2 ac' }));
+  add(ccL({ key: 'chkCda', cell: 'cs', label: 'CDA area', symbol: 'A_CDA',
+    equation: 'A_CDA < 2 ac', substituted: `${ccN(daSf, 0)} < ${ccN(maxCda, 0)}`,
+    value: daSf, units: 'sf', check: daSf >= maxCda ? 'WARN' : 'OK' }));
+  const shared = ccTypeFootprintLines(ctx, bmp, inp.sa, 'SA', add);
+  return { lines, inputs, avResult: ccAvTypeChecks(infiltrationWarnings(bmp, cda, ctx.cdas, ctx.params), shared) };
+}
+
+const CC_KIND = { bio: ccChecksBio, swale: ccChecksSwale, pp: ccChecksPp, gr: ccChecksGr, inf: ccChecksInf };
 
 export function buildChecks(ctx, bmp, i, kind, model) {
   const out = CC_KIND[kind](ctx, bmp, model);

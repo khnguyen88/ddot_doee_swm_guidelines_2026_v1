@@ -3,9 +3,12 @@
 // aggregate) or from the same formula the template uses.
 import {
   trainOutputs, trainChecks, sharedCdaBmps, eisaBmpCredits, detentionBmpRollup,
-  bmpParamWarning, ksatTextWarnings,
+  bmpParamWarning, ksatTextWarnings, greenRoofWarnings, GR_ETA1_TEXT, GR_ETA2_TEXT,
+  infiltrationWarnings, infiltrationInputs, INF_KSAT_TEXT, INF_ETA,
 } from './aggregate.mjs';
-import { COMP_KIND_BY_TYPE, KIND_LABEL } from './comp-util.mjs';
+import { isInvalidNumber } from './parse.mjs';
+import { INF_TRENCH_SUBTYPE } from './calc.mjs';
+import { COMP_KIND_BY_TYPE, KIND_LABEL, KIND_SUB, cuCdaInfo } from './comp-util.mjs';
 import { buildGivens } from './comp-givens.mjs';
 import { buildRetention } from './comp-retention.mjs';
 import { buildChecks } from './comp-checks.mjs';
@@ -21,7 +24,26 @@ export const LEGACY_WARNING =
 const SECTION_BUILDERS = [buildGivens, buildRetention, buildChecks, buildDetention, buildEisa];
 
 function cmGeo(bmp, kind) {
-  return kind === 'pp' ? bmp.pp : kind === 'bio' ? bmp.bio : bmp.swale;
+  return bmp[KIND_SUB[kind]];
+}
+
+// Text typed in a green roof ŋ1 / ŋ2 or an infiltration Ksat / trench ηr
+// cell: the template's AV shows the ✗ (no Sv or a #VALUE!), so no sheet is
+// built on it, as for PP / Bio Ksat.
+function cmTextWarning(bmp, kind, parsed) {
+  const cda = cuCdaInfo(parsed.cdas, bmp);
+  if (kind === 'gr' && bmp.greenRoof) {
+    const text = [GR_ETA1_TEXT, GR_ETA2_TEXT];
+    return greenRoofWarnings(bmp, cda, parsed.cdas).find(w => text.some(t => w.startsWith(t))) ?? null;
+  }
+  if (kind === 'inf' && bmp.infiltration) {
+    const text = [INF_KSAT_TEXT];
+    const etaR = infiltrationInputs(bmp, parsed.cdas, parsed.params).etaR;
+    if (bmp.subType === INF_TRENCH_SUBTYPE && isInvalidNumber(etaR)) text.push(INF_ETA);
+    return infiltrationWarnings(bmp, cda, parsed.cdas, parsed.params)
+      .find(w => text.some(t => w.startsWith(t))) ?? null;
+  }
+  return null;
 }
 
 export function listCompSheetBmps(parsed) {
@@ -40,6 +62,8 @@ export function listCompSheetBmps(parsed) {
     // (PP Sv errors to 0), so no sheet is built on an assumed Ksat.
     const [ksatText] = ksatTextWarnings(bmp);
     if (ksatText) { unsupported.push({ name: bmp.name, type: bmp.type, reason: ksatText }); continue; }
+    const typeText = cmTextWarning(bmp, kind, parsed);
+    if (typeText) { unsupported.push({ name: bmp.name, type: bmp.type, reason: typeText }); continue; }
     if (!cmGeo(bmp, kind)) {
       unsupported.push({ name: bmp.name, type: bmp.type, reason: 'No geometry on the BMP row' });
       continue;

@@ -3,9 +3,12 @@
 // note (string or (geo, design, bmp) => string), read(geo, design, bmp, ctx), blankLabel].
 // blankLabel is the BMP header the parser records in bmp.blankLabels when the
 // cell was blank (then the value is printed as "—").
-import { bmpDesignFor, bmpKsat } from './aggregate.mjs';
-import { PP_TF_DAYS } from './calc.mjs';
-import { cuLine, SECTION_TITLES } from './comp-util.mjs';
+import { bmpDesignFor, bmpKsat, infiltrationInputs } from './aggregate.mjs';
+import { isInvalidNumber } from './parse.mjs';
+import {
+  PP_TF_DAYS, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, INF_TF_DAYS, INF_TD_DAYS, INF_BASIN_SUBTYPE,
+} from './calc.mjs';
+import { cuLine, SECTION_TITLES, KIND_SUB } from './comp-util.mjs';
 
 const CG_STACK = [
   ['saTop', 'Surface area, top', 'SA_top', 'sf', 'BMP col N (plan footprint)', g => g.saTop, 'SA top (SF)'],
@@ -75,13 +78,56 @@ const CG_PP = [
     (g, d, bmp) => (bmp.subType === 'Standard' ? null : d.retMultiplier), null],
 ];
 
-const CG_ROWS = { bio: [...CG_STACK, ...CG_BIO], swale: [...CG_STACK, ...CG_SWALE], pp: CG_PP };
+// Green Roof: template cols CI..CM (official '3.2 Green Roof' C29..C33).
+// ŋ1 / ŋ2 left on the template default formula (parsed null) are DOEE's
+// baseline 0.10 / 0.0, as greenRoofSv reads them.
+const CG_GR = [
+  ['sa', 'Green roof area', 'SA', 'sf', "BMP col CI (official '3.2' C29)", g => g.sa, null],
+  ['d', 'Media depth', 'd', 'in', "BMP col CJ (official C30); at least 3 in", g => g.d, null],
+  ['eta1', 'Media maximum water retention', 'ŋ1', '',
+    g => (g.eta1 == null ? "DOEE baseline default 0.10 (official C31); replace with the tested value"
+      : 'Typed in BMP col CK (tested value)'),
+    g => g.eta1 ?? GR_ETA1_DEFAULT, null],
+  ['dl', 'Drainage layer depth', 'DL', 'in', 'BMP col CL (official C32); blank = 0 (combined with the media)',
+    g => g.dl, null],
+  ['eta2', 'Drainage layer maximum water retention', 'ŋ2', '',
+    g => (g.eta2 == null ? 'DOEE baseline default 0.0 (official C33)' : 'Typed in BMP col CM (tested value)'),
+    g => g.eta2 ?? GR_ETA2_DEFAULT, null],
+  ['retMult', 'Retention multiplier', 'f_Rv', '', "PARAMS_BMP2 (official '3.2' C36: Rv = Sv)",
+    (g, d) => d.retMultiplier, null],
+];
+
+// Infiltration: template cols CR..CU (official '3.8 Infiltration' C40..C45).
+// Ksat / ηr left on the template default formula are the HSG default and
+// the PARAMS_BMP2 n_reservoir (infiltrationInputs). Text (basin ηr, which
+// the basin does not use) is shown as typed.
+const cgInf = (bmp, ctx) => infiltrationInputs(bmp, ctx.cdas, ctx.params);
+const cgShown = (v) => (isInvalidNumber(v) ? v.text : v);
+const CG_INF = [
+  ['sa', 'Infiltration area', 'SA', 'sf', "BMP col CR (official '3.8' C40)", (g, d, b, ctx) => cgInf(b, ctx).sa, null],
+  ['d', 'Depth', 'd', 'ft', 'BMP col CS (official C42)', (g, d, b, ctx) => cgInf(b, ctx).d, null],
+  ['etaR', 'Stone reservoir porosity', 'η_r', '',
+    (g, d, bmp) => (g.etaR == null ? 'PARAMS_BMP2 n_reservoir (official C41 “Typically 0.40”)' : 'Typed in BMP col CU')
+      + (bmp.subType === INF_BASIN_SUBTYPE ? '; not used by a basin' : ''),
+    (g, d, b, ctx) => cgShown(cgInf(b, ctx).etaR), null],
+  ['ksat', 'Infiltration rate', 'Ksat', 'ft/d',
+    g => (g.ksat == null
+      ? 'HSG default from PARAMS_Ksat (most restrictive HSG in the CDA); a field-measured Ksat is required (Guidebook §3.8.1)'
+      : 'Typed in BMP col CT (field-measured); must exceed 0.1 ft/d (official E43)'),
+    (g, d, b, ctx) => cgShown(cgInf(b, ctx).ksat), null],
+  ['tf', 'Fill time', 't_f', 'd', 'Official C44: 0.083 days (2 hours)', () => INF_TF_DAYS, null],
+  ['td', 'Maximum drawdown time', 't_d', 'd', 'Official C45: 72 hours', () => INF_TD_DAYS, null],
+  ['retMult', 'Retention multiplier', 'f_Rv', '', "PARAMS_BMP2 (official '3.8' C50: Rv = Sv)",
+    (g, d) => d.retMultiplier, null],
+];
+
+const CG_ROWS = { bio: [...CG_STACK, ...CG_BIO], swale: [...CG_STACK, ...CG_SWALE], pp: CG_PP, gr: CG_GR, inf: CG_INF };
 
 export const GIVEN_KEYS = Object.fromEntries(
   Object.entries(CG_ROWS).map(([k, rows]) => [k, rows.map(r => r[0])]));
 
 export function buildGivens(ctx, bmp, i, kind) {
-  const geo = kind === 'pp' ? bmp.pp : kind === 'bio' ? bmp.bio : bmp.swale;
+  const geo = bmp[KIND_SUB[kind]];
   const design = bmpDesignFor(bmp, ctx.params) || {};
   const blanks = new Set(bmp.blankLabels || []);
   const inputs = {};

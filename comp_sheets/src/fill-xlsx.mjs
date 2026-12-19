@@ -81,7 +81,7 @@ export function zipFileName(project = {}) {
   return `${slug}_comp-sheets.zip`;
 }
 
-// blanks: { bio, swale, pp } → bytes of each blank.
+// blanks: { bio, swale, pp, gr, inf } → bytes of each blank.
 export async function buildCompZip(models, blanks) {
   const zip = new globalThis.JSZip();
   const used = new Set();
