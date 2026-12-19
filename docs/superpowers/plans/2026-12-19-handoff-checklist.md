@@ -1,0 +1,47 @@
+# Completion checklist for `2026-12-19-handoff.md`
+
+The handoff is complete when every box below is ticked. Tick a box only after checking it, and add the evidence: a PR number, a commit, or a test count.
+
+## A. Backlog warnings branch (items 8–14)
+
+- [x] Item 8: General Retention col X is cleared, with a warning, when the downstream BMP is dropped past row 55. Evidence: PR #6.
+- [x] Item 9: the populator warns "⚠ Infil ηr > 1". Evidence: PR #6.
+- [x] Item 10: PP / Bioretention Ksat typed as text matches the template (PP Sv 0, Standard 5·Ap/100, Bioretention unchanged), AV shows "✗ … Ksat not a number", and the populator writes no file. Evidence: PR #6.
+- [x] Item 11: CDA_ID, Type and Sub-Type lookups are case-insensitive. Evidence: PR #6.
+- [x] Item 12: a blank Grass Channel Sv shows "✗ GC Sv missing" and the populator writes no file. Evidence: PR #6.
+- [x] Item 13: the shared `GC_CDA` constant equals the template text. Evidence: PR #6.
+- [x] Item 14: fan-out file names are told apart without regard to case. Evidence: PR #6.
+- [x] Items 8–14 are moved to "Closed on 2026-12-19" in `docs/PROJECT_STATUS.md`. Evidence: PR #6.
+- [x] Review done: one combined review, verdict "Ready to merge".
+- [x] PR merged, CI on `main` green and Pages deployed. Evidence: PR #6, merge 13a3d41.
+
+## B. Remaining follow-ups (not bugs; do only when the user asks)
+
+- [ ] **Comp sheets, Ksat typed as text:** `bmpKsat` returns 0 or flags the text, as the deck does, instead of using the HSG default. Add a test in `comp_sheets/tests`.
+- [ ] **#15 SWDB 'BMPs' X / Y:** fill Y ("Infiltration sump") from the Infiltration inputs and X ("Enhanced w/ underdrain") from the PP / Bio sub-type. Check both against the official blank; the cross-check must stay at 0 mismatches.
+- [ ] **#2 Comp sheets for Green Roof and Infiltration:** a new Excel blank (`python -m workbook.comp_sheets`), `in_` / `cs_` / `ck_` names that pass `blank-sync.test.mjs`, a print page, and an export check.
+- [ ] **#3–#7 DOEE open questions:** each one is answered by DOEE or explicitly parked by the user, and `docs/PROJECT_STATUS.md` is updated. The questions:
+  - PP Standard defaults;
+  - mixed MLD + MSI sites;
+  - DOEE detention vs the template mirror;
+  - which extension DOEE accepts (.xlsx or .xlsm);
+  - the 13-SDA lookup quirk.
+
+## C. Gate for any change made under B
+
+Each must pass before merging:
+
+- [ ] `python -m pytest -q -p no:cacheprovider`, chunked by file if memory is tight.
+- [ ] `python scripts/validate_formula_shapes.py` and `python scripts/validate_doee_calc_parity.py`.
+- [ ] `npm test` in `summary_calculator`, `populator`, `education` and `comp_sheets`.
+- [ ] All four dists rebuilt, and `npx playwright test` in each app.
+- [ ] `export-official.mjs` + `cross-check.ps1` report 0 mismatches (only the 2 TwoMethods Swale-Actual deviations).
+- [ ] After a `workbook/` change: samples regenerated, `dump_reference.py` re-run, and `test_committed_samples_current.py` green.
+- [ ] Commits in plain language, with no AI references, co-author lines or session lines. The PR body ends with the session URL.
+- [ ] `docs/PROJECT_STATUS.md` and `CLAUDE.md` updated if behaviour changed.
+
+## D. Closing the handoff
+
+- [ ] Every box in A is ticked, and every item in B is done or explicitly deferred by the user.
+- [ ] The Update line at the top of `2026-12-19-handoff.md` says "complete".
+- [ ] The memory pointer in `project_v1_continues.md` points to the next handoff, or says there is none.
