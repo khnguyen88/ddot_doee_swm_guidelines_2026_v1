@@ -30,8 +30,9 @@ function stripRelativeImports(source) {
   // Keep bare `export` keywords stripped off so symbols become top-level.
   return source
     .replace(/^\s*import[^;]*from\s*['"]\.\/[^'"]+['"];?\s*$/gm, '')
-    .replace(/^\s*export\s+/gm, '')
-    .replace(/^\s*export\s*\{[^}]*\};?\s*$/gm, '');
+    // Re-export lists (`export { a, b };`) go first, before the bare keyword.
+    .replace(/^\s*export\s*\{[^}]*\};?\s*$/gm, '')
+    .replace(/^\s*export\s+/gm, '');
 }
 
 async function main() {

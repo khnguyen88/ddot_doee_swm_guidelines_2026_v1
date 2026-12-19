@@ -16,6 +16,10 @@ import {
   infiltrationDmax, infiltrationSv, INF_TF_DAYS, INF_TD_DAYS, INF_MIN_KSAT, INF_BASIN_SUBTYPE,
   INF_BASIN_MAX_POND_FT, INF_CDA_MAX_AC,
 } from './calc.mjs';
+import {
+  GC_CDA_MAX_AC, GC_TSS_NOTE, RWH_SV_NOTE, RWH_TSS_NOTE, DISC_DESC, DISC_SAP_MIN_SF, restrictiveHsg,
+  grassChannelWarnings, rwhWarnings, disconnectionWarnings, greenRoofWarnings, infiltrationWarnings,
+} from './aggregate.mjs';
 import { infiltrationInputs, rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, TRAIN, bmpWarnings, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 import { tr16LookupQ, TR16_CN_LIST } from './tr16-exhibit.mjs';
 
@@ -577,8 +581,7 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
       bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
       cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
     });
-    const hsg = cda ? ['D', 'C', 'B', 'A'].find(h =>
-      cda.rows.some(r => r.hsg === h && ((r.postIn ?? r.areaIn) || 0) > 0)) : null;
+    const hsg = restrictiveHsg(cda);
     const ksatSrc = typed ? 'typed' : ksat > 0 ? `default, most restrictive HSG ${hsg}` : 'no infiltration credit';
     const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
       nReservoir: design.nReservoir, ksat });
@@ -809,30 +812,12 @@ export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
 // sub-type). Wording and constants mirror the summary deck (render.mjs).
 
 const EDU_AUTH = 'The DOEE SWMP-BMP Calc spreadsheet is the authoritative compliance source; the template mirrors its cells.';
-const EDU_GC_CDA_MAX_AC = 2.5;            // Guidebook §3.9.1
-const EDU_GC_TSS_NOTE = 'DOEE\u2019s General Retention calculator counts the rest of the channel\u2019s volume, ' +
-  'V = MIN(R, S) − T, as treated volume, but Guidebook §3.9.8 does not accept grass channels ' +
-  'as a TSS treatment practice.';
-const EDU_RWH_SV_NOTE = 'The Sv must equal the value in DOEE\u2019s separate Rainwater Harvesting calculator, sheet ' +
-  '\u2018Storage Volume Results (in ft3)\u2019 row 20 (Daily Average Available Storage Volume, Sv), in the ' +
-  'column of the chosen cistern size. Guidebook §3.3.4: that Sv is entered in the General Retention ' +
-  'calculator as the Storage Volume Provided by the BMP. Use one RWH calculator per RWH BMP.';
-const EDU_RWH_TSS_NOTE = 'Rainwater harvesting earns retention credit only through the RWH calculator; ' +
-  'Guidebook §3.3.8 does not accept it as a TSS treatment practice.';
-const EDU_DISC_DESC = {
-  'D-1 (A/B)': 'to a pervious compacted cover area, HSG A/B soils',
-  'D-1 (C/D)': 'to a pervious compacted cover area, HSG C/D soils',
-  'D-2':       'to a conserved natural cover area',
-  'D-3':       'to a soil compost amended filter path',
-};
-const EDU_DISC_SAP_MIN_SF = 150;          // Guidebook Table 3-8
-const EDU_IMPERVIOUS = ['Impervious Vehicular', 'Impervious Non-Vehicular'];
+const EDU_RWH_SV_EXTRA = ' Use one RWH calculator per RWH BMP (the populator builds one for each).';
 const _eduNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _eduIsNum = (v) => typeof v === 'number' && Number.isFinite(v);
-const _eduImp = (cda) => EDU_IMPERVIOUS.reduce((s, lu) => s + ((cda && cda.cover && cda.cover[lu]) || 0), 0);
-const _eduHsg = (cda) => (cda ? ['D', 'C', 'B', 'A'].find(h =>
-  cda.rows.some(r => r.hsg === h && ((r.postIn ?? r.areaIn) || 0) > 0)) : null) ?? null;
-const _eduWarns = (list) => list.map(w => `<div class="cs-warn">${esc(w)}</div>`).join('');
+// Engine warning lines: ✗ / ⚠ as warnings, the informational ⓘ flags as notes.
+const _eduWarns = (list) => list.map(w =>
+  `<div class="${w.startsWith('ⓘ') ? 'cs-note' : 'cs-warn'}">${esc(w)}</div>`).join('');
 const _eduNote = (text) => `<div class="cs-note">${esc(text)}</div>`;
 const _eduMult = (design) => (typeof design?.retMultiplier === 'number' ? design.retMultiplier : 0);
 const _eduEmpty = (type) => `<p>No ${type} BMPs in this project. Load the BMP Types demo for a worked example.</p>`;
@@ -853,7 +838,7 @@ export function renderGrassChannelEduPage(project, bmps, cdas, params) {
     'A Grass Channel is an open vegetated channel that slows and filters runoff. It is sized to convey a design storm, and DOEE credits a fixed share of that design-storm volume as retention: 10%, or 30% with compost-amended soils (Guidebook §3.9 O-1).',
   );
   const why = renderWhy(`
-    <p>Unlike bioretention or permeable pavement, a grass channel has no storage reservoir to measure: its "Sv" is the design-storm volume the channel is sized for (Guidebook Eq. 3.22 — the SWRv or another design storm), typed into the template (BMP col CX). Only a little of that soaks in along the way, so the official SWMP-BMP Calc credits Rv = 0.1·Sv, or 0.3·Sv where the channel bed is amended (Sub-Type "Amended Soils", official C22 = "Yes"). The CDA should be at most ${EDU_GC_CDA_MAX_AC} ac (§3.9.1). ${esc(EDU_GC_TSS_NOTE)} ${esc(EDU_AUTH)}</p>
+    <p>Unlike bioretention or permeable pavement, a grass channel has no storage reservoir to measure: its "Sv" is the design-storm volume the channel is sized for (Guidebook Eq. 3.22 — the SWRv or another design storm), typed into the template (BMP col CX). Only a little of that soaks in along the way, so the official SWMP-BMP Calc credits Rv = 0.1·Sv, or 0.3·Sv where the channel bed is amended (Sub-Type "Amended Soils", official C22 = "Yes"). The CDA should be at most ${GC_CDA_MAX_AC} ac (§3.9.1). ${esc(GC_TSS_NOTE)}</p>
   `);
   const formula = renderFormula(`
     <div class="cs-formula-line">Sv = design-storm volume (typed)   <i>[Guidebook Eq. 3.22; official '3.9 O-1' D22; template col CX]</i></div>
@@ -870,9 +855,7 @@ export function renderGrassChannelEduPage(project, bmps, cdas, params) {
     if (Math.abs(official.value - rv) > 1e-9) {
       warns.push(`⚠ PARAMS Ret. Multiplier ${_eduMult(design)} differs from the official factor ${f}; the official calculator reports ${_eduF(official.value)} cf.`);
     }
-    if (cda && cda.postIn > EDU_GC_CDA_MAX_AC * SQFT_PER_ACRE) {
-      warns.push(`⚠ CDA ${bmp.cdaId} is ${_eduF(cda.postIn / SQFT_PER_ACRE)} ac, over the ${EDU_GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`);
-    }
+    warns.push(...grassChannelWarnings(bmp, cda));
     return renderArithmeticTrace([
       { label: `${bmp.name} — Sv (design storm, typed)`, formula: 'Sv = design-storm volume', substitution: '', result: `${_eduF(sv)} cf` },
       { label: `${bmp.name} — Rv (${amended ? 'amended soils' : 'not amended'}; official E22)`, formula: `Sv × ${f}`,
@@ -883,7 +866,7 @@ export function renderGrassChannelEduPage(project, bmps, cdas, params) {
   return renderSheetShell({
     title: 'Grass Channel Sizing',
     sub:   project.name || '',
-    body: overview + why + formula + renderWorked((traces || _eduEmpty('Grass Channel')) + _eduNote(EDU_GC_TSS_NOTE)),
+    body: overview + why + formula + renderWorked((traces || _eduEmpty('Grass Channel')) + _eduNote(GC_TSS_NOTE)),
     footer: "DOEE Guidebook §3.9 O-1 Grass Channel · SWMP-BMP Calc '3.9 O-1' E22",
   });
 }
@@ -893,7 +876,7 @@ export function renderRwhEduPage(project, bmps, cdas, params) {
     'Rainwater Harvesting stores roof runoff in a cistern for reuse (toilet flushing, irrigation). The retention credit depends on how fast the stored water is used, so DOEE sizes it in a separate Rainwater Harvesting calculator and the General Retention calculator only takes its result (Guidebook §3.3).',
   );
   const why = renderWhy(`
-    <p>A cistern only retains the next storm if there is room in it, and the room depends on daily demand versus rainfall. DOEE's Rainwater Harvesting calculator runs that daily water balance and reports, for each cistern size, the Daily Average Available Storage Volume — the Sv. ${esc(EDU_RWH_SV_NOTE)} The template takes that number (BMP col CO) and credits Rv = Sv (General Retention 'BMP Types' factor 1), capped like every BMP at R. ${esc(EDU_RWH_TSS_NOTE)} ${esc(EDU_AUTH)}</p>
+    <p>A cistern only retains the next storm if there is room in it, and the room depends on daily demand versus rainfall. DOEE's Rainwater Harvesting calculator runs that daily water balance and reports, for each cistern size, the Daily Average Available Storage Volume — the Sv. ${esc(RWH_SV_NOTE + EDU_RWH_SV_EXTRA)} The template takes that number (BMP col CO) and credits Rv = Sv (General Retention 'BMP Types' factor 1), capped like every BMP at R. ${esc(RWH_TSS_NOTE)}</p>
   `);
   const formula = renderFormula(`
     <div class="cs-formula-line">Sv = RWH calculator 'Storage Volume Results (in ft3)' row 20   <i>[typed; template col CO; General Retention '2. BMP Data' S]</i></div>
@@ -911,12 +894,12 @@ export function renderRwhEduPage(project, bmps, cdas, params) {
       { label: `${bmp.name} — Rv`, formula: 'Sv × retention_multiplier',
         substitution: `${sv} × ${_eduMult(design)}`, result: `${_eduF(rv)} cf` },
       ..._eduRvSteps(bmp, rv, cda, params, 'Rv', link),
-    ]) + _eduWarns(missing ? ['✗ RWH Sv missing (DOEE RWH calculator) — enter the RWH calculator\u2019s Sv (BMP col CO).'] : []);
+    ]) + _eduWarns(rwhWarnings(bmp));
   });
   return renderSheetShell({
     title: 'Rainwater Harvesting',
     sub:   project.name || '',
-    body: overview + why + formula + renderWorked((traces || _eduEmpty('Rainwater Harvesting')) + _eduNote(EDU_RWH_SV_NOTE)),
+    body: overview + why + formula + renderWorked((traces || _eduEmpty('Rainwater Harvesting')) + _eduNote(RWH_SV_NOTE + EDU_RWH_SV_EXTRA)),
     footer: 'DOEE Guidebook §3.3 Rainwater Harvesting · DOEE Rainwater Harvesting calculator',
   });
 }
@@ -926,10 +909,10 @@ export function renderDisconnectionEduPage(project, bmps, cdas, params) {
     'Impervious Surface Disconnection sends roof or pavement runoff across a pervious receiving area instead of into a pipe. DOEE credits a fixed retention rate per 100 SF of receiving area SAp, set by what the runoff flows onto (Guidebook §3.4, Table 3-10).',
   );
   const why = renderWhy(`
-    <p>The receiving area soaks up part of the runoff that sheets across it. Better soils and natural cover absorb more, so the rate rises from 2 CF per 100 SF (compacted cover on HSG C/D) to 6 CF per 100 SF (conserved natural cover). The official '3.4 Impervious Surface Discon.' sheet computes Rv = rate × SAp / 100 in D26:D29; there is no storage volume, so the template holds that Rv as the row's Sv (Sv := Rv) with a multiplier of 1. DOEE counts the receiving area itself as land cover in the CDA — compacted for D-1 and D-3, natural for D-2. The Guidebook also asks for SAp ≥ ${EDU_DISC_SAP_MIN_SF} SF and at most 1,000 SF of rooftop per disconnection (Table 3-8); the template flags those as warnings. ${esc(EDU_AUTH)}</p>
+    <p>The receiving area soaks up part of the runoff that sheets across it. Better soils and natural cover absorb more, so the rate rises from 2 CF per 100 SF (compacted cover on HSG C/D) to 6 CF per 100 SF (conserved natural cover). The official '3.4 Impervious Surface Discon.' sheet computes Rv = rate × SAp / 100 in D26:D29; there is no storage volume, so the template holds that Rv as the row's Sv (Sv := Rv) with a multiplier of 1. DOEE counts the receiving area itself as land cover in the CDA — compacted for D-1 and D-3, natural for D-2. The Guidebook also asks for SAp ≥ ${DISC_SAP_MIN_SF} SF and at most 1,000 SF of rooftop per disconnection (Table 3-8); the template flags those as warnings. ${esc(EDU_AUTH)}</p>
   `);
   const rates = Object.entries(DISC_RATE).map(([st, k]) =>
-    `<div class="cs-formula-line">${esc(st)} — ${esc(EDU_DISC_DESC[st])}: ${k} CF per 100 SF   <i>[official D${DISC_SWMP_ROW[st]}]</i></div>`).join('');
+    `<div class="cs-formula-line">${esc(st)} — ${esc(DISC_DESC[st])}: ${k} CF per 100 SF   <i>[official D${DISC_SWMP_ROW[st]}]</i></div>`).join('');
   const formula = renderFormula(`
     <div class="cs-formula-line">Rv = rate × SAp / 100   <i>[Guidebook §3.4.8 Table 3-10; SWMP-BMP Calc '3.4' D26:D29]</i></div>
     ${rates}
@@ -940,14 +923,7 @@ export function renderDisconnectionEduPage(project, bmps, cdas, params) {
     const rate = DISC_RATE[bmp.subType] ?? 0;
     const official = disconnectionRv(bmp.subType, sap);
     const rv = rvFromSv(official.value, _eduMult(design)).value;
-    const warns = [];
-    if (!_eduIsNum(sap)) warns.push('✗ Disc SAp missing — enter the receiving area SAp (BMP col CP).');
-    else if (sap < EDU_DISC_SAP_MIN_SF) warns.push(`⚠ SAp ${sap} SF is under ${EDU_DISC_SAP_MIN_SF} SF (Guidebook Table 3-8).`);
-    const hsg = _eduHsg(cda);
-    if ((bmp.subType === 'D-1 (A/B)' && (hsg === 'C' || hsg === 'D')) ||
-        (bmp.subType === 'D-1 (C/D)' && (hsg === 'A' || hsg === 'B'))) {
-      warns.push(`⚠ D-1 soil ≠ CDA HSG — sub-type ${bmp.subType} but the CDA's most restrictive HSG is ${hsg}.`);
-    }
+    const warns = disconnectionWarnings(bmp, cda);
     return renderArithmeticTrace([
       { label: `${bmp.name} — Rv (official D${DISC_SWMP_ROW[bmp.subType] ?? '26:D29'})`, formula: 'rate × SAp / 100',
         substitution: `${rate} × ${_eduNum(sap)} / 100`, result: `${_eduF(official.value)} cf` },
@@ -981,17 +957,7 @@ export function renderGreenRoofEduPage(project, bmps, cdas, params) {
     const rv = rvFromSv(official.value, _eduMult(design)).value;
     const tail = official.irrigated ? ` × ${GR_IRRIGATED_FACTOR}` : '';
     const eta1 = official.eta1Invalid ? 'not a number' : official.eta1;
-    const defaults = [];
-    if (g.eta1 == null) defaults.push(`ŋ1 = ${GR_ETA1_DEFAULT}`);
-    if (g.eta2 == null && _eduNum(g.dl) > 0) defaults.push(`ŋ2 = ${GR_ETA2_DEFAULT}`);
-    const warns = [];
-    if (!_eduIsNum(g.sa)) warns.push('✗ GR SA missing — enter the green roof area SA (BMP col CI).');
-    if (!_eduIsNum(g.d)) warns.push('✗ GR media d missing — enter the media depth d in inches (BMP col CJ).');
-    else if (g.d < GR_MIN_MEDIA_IN) warns.push(`✗ GR media d < ${GR_MIN_MEDIA_IN} in (SWMP-BMP Calc '3.2' E30).`);
-    const imp = _eduImp(cda);
-    if (_eduIsNum(g.sa) && imp > g.sa) {
-      warns.push(`⚠ CDA impervious > GR SA (1:1, §3.2.1) — ${fmtN(imp)} SF impervious drains onto ${fmtN(g.sa)} SF of roof. Warning only.`);
-    }
+    const warns = greenRoofWarnings(bmp, cda, cdas);
     return renderArithmeticTrace([
       { label: `${bmp.name} — Sv (Eq. 3.1; official C35)`,
         formula: `SA × ((d × ŋ1) + (DL × ŋ2)) / 12${official.irrigated ? ' × 0.5 (irrigated)' : ''}`,
@@ -999,8 +965,7 @@ export function renderGreenRoofEduPage(project, bmps, cdas, params) {
         result: `${_eduF(official.value)} cf` },
       { label: `${bmp.name} — Rv (official C36)`, formula: 'Rv = Sv', substitution: '', result: `${_eduF(rv)} cf` },
       ..._eduRvSteps(bmp, rv, cda, params, 'Rv', link),
-    ]) + (defaults.length ? _eduNote(`DOEE baseline MWR used: ${defaults.join(', ')} (official C31 / C33) — replace with the tested media value.`) : '') +
-      _eduWarns(warns);
+    ]) + _eduWarns(warns);
   });
   return renderSheetShell({
     title: 'Green Roof Sizing',
@@ -1031,19 +996,9 @@ export function renderInfiltrationEduPage(project, bmps, cdas, params) {
     const sv = infiltrationSv({ subType: bmp.subType, ...inp });
     const rv = rvFromSv(sv.value, _eduMult(design)).value;
     const k = _eduNum(inp.ksat), eta = _eduNum(inp.etaR), d = _eduNum(inp.d), sa = _eduNum(inp.sa);
-    const hsg = _eduHsg(cda);
+    const hsg = restrictiveHsg(cda);
     const ksatSrc = inp.ksatDefault ? (k > 0 ? `HSG ${hsg} default` : 'no HSG in the CDA') : 'typed';
-    const warns = [];
-    if (!_eduIsNum(inp.sa)) warns.push('✗ Infil SA missing — enter the infiltration area SA (BMP col CR).');
-    if (!_eduIsNum(inp.d)) warns.push('✗ Infil d missing — enter the depth d in feet (BMP col CS).');
-    if (_eduIsNum(inp.ksat) && inp.ksat < INF_MIN_KSAT) warns.push(`✗ Infil Ksat < ${INF_MIN_KSAT} ft/d (official E43).`);
-    if (dmax.withinRange === false) warns.push(`✗ Infil d > dmax (72-hour) — official C48 reads "Out of Range".`);
-    if (basin && d > INF_BASIN_MAX_POND_FT) warns.push('⚠ Basin ponding > 2 ft (§3.8.4).');
-    if (!basin && eta > 1) warns.push('⚠ Infil ηr > 1 (enter as a decimal).');
-    if (cda && cda.postIn >= INF_CDA_MAX_AC * SQFT_PER_ACRE) warns.push(`⚠ CDA ≥ ${INF_CDA_MAX_AC} ac (§3.8.1).`);
-    if (inp.ksatDefault && k > 0) {
-      warns.push(`ⓘ Ksat ${k} ft/d is the HSG ${hsg} default, not field-verified — enter the measured Ksat in BMP col CT (§3.8.1, Appendix P).`);
-    }
+    const warns = infiltrationWarnings(bmp, cda, cdas, params);
     const range = dmax.withinRange == null ? 'not checked'
       : dmax.withinRange ? `d = ${d} ft ≤ dmax — Within range ✓` : `d = ${d} ft > dmax — Out of Range ✗`;
     return renderArithmeticTrace([

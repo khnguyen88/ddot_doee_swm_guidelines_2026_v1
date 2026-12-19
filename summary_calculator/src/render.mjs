@@ -17,12 +17,22 @@ import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
   bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED,
   bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT, disconnectionRv, DISC_RATE, DISC_SWMP_ROW,
-  greenRoofSv, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_MIN_MEDIA_IN,
-  infiltrationDmax, infiltrationSv, INF_TF_DAYS, INF_TD_DAYS, INF_MIN_KSAT, INF_BASIN_SUBTYPE, INF_TRENCH_SUBTYPE,
-  INF_BASIN_MAX_POND_FT, INF_CDA_MAX_AC,
+  greenRoofSv, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR,
+  infiltrationDmax, infiltrationSv, INF_TF_DAYS, INF_TD_DAYS, INF_BASIN_SUBTYPE,
 } from './calc.mjs';
 import { isInvalidNumber } from './parse.mjs';
-import { infiltrationInputs, rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
+import {
+  infiltrationInputs, rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs,
+  cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING,
+  GC_TSS_NOTE, RWH_SV_MISSING, RWH_SV_NOTE, RWH_TSS_NOTE,
+  DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF, DISC_IMPERVIOUS_LAND_USES, DISC_DESC,
+  GR_SA_MISSING, GR_D_MISSING, GR_D_MIN, GR_CDA_RATIO, GR_ETA1_TEXT, GR_ETA2_TEXT, GR_ETA1_ZERO,
+  NO_BMP_COVER, FOOTPRINT_MSG_FMT, GR_FOOTPRINT, GR_MWR_DEFAULT,
+  INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX, INF_BASIN_POND,
+  INF_CDA, INF_FOOTPRINT, INF_ETA_PCT, INF_KSAT_DEFAULT,
+  cdaFootprintWarnings, restrictiveHsg, grassChannelWarnings, rwhWarnings,
+  disconnectionWarnings, greenRoofWarnings, infiltrationWarnings,
+} from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
   const cls = landscape ? 'calc-sheet landscape' : 'calc-sheet';
@@ -206,90 +216,30 @@ export function renderCdaPostSheet(project, cdas) {
   );
 }
 
+// The Sizing Check messages live in the shared engine (aggregate.mjs); kept
+// exported here for the deck's tests.
+export { RWH_SV_MISSING, DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF, DISC_IMPERVIOUS_LAND_USES, GR_SA_MISSING, GR_D_MISSING, GR_D_MIN, GR_CDA_RATIO, GR_ETA1_TEXT, GR_ETA2_TEXT, GR_ETA1_ZERO, NO_BMP_COVER, FOOTPRINT_MSG_FMT, GR_FOOTPRINT, GR_MWR_DEFAULT, INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX, INF_BASIN_POND, INF_CDA, INF_FOOTPRINT, INF_ETA_PCT, INF_KSAT_DEFAULT, cdaFootprintWarnings };
+
 const PP_FOOTER  = 'DOEE Guidebook §3.5 · Permeable Pavement';
 const BIO_FOOTER = 'DOEE Guidebook §3.6 · Bioretention';
 const SWALE_FOOTER = 'DOEE Guidebook §3.9 O-2 Dry Swale · DDOT §33.14.5';
 const WET_SWALE_FOOTER = 'DOEE Guidebook §3.9 O-3 Wet Swale';
 const GRASS_CHANNEL_FOOTER = "DOEE Guidebook §3.9 O-1 Grass Channel; SWMP-BMP Calc '3.9 O-1' E22";
-// Guidebook §3.9.1: CDA ≤ 2.5 ac (template BMP col AV warning).
-const GC_CDA_MAX_AC = 2.5;
-const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of the channel’s volume, ' +
-  'V = MIN(R, S) − T, as treated volume, but Guidebook §3.9.8 does not accept grass channels ' +
-  'as a TSS treatment practice. The DOEE spreadsheet is the authoritative compliance source.';
 const RWH_FOOTER = 'DOEE Guidebook §3.3 Rainwater Harvesting; DOEE Rainwater Harvesting calculator v3.1';
 // General Retention 'BMP Types': Rainwater Harvesting factor 1.
 const RWH_RV_FACTOR = 1;
-// = template BMP!AV's RWH message (tests/rainwater-harvesting.test.mjs).
-export const RWH_SV_MISSING = '✗ RWH Sv missing (DOEE RWH calculator)';
-const RWH_SV_NOTE = 'The Sv must equal the value in DOEE’s Rainwater Harvesting calculator, sheet ' +
-  '‘Storage Volume Results (in ft3)’ row 20 (Daily Average Available Storage Volume, Sv), in the ' +
-  'column of the chosen cistern size. Guidebook §3.3.4: that Sv is entered in the General Retention ' +
-  'calculator as the Storage Volume Provided by the BMP.';
-const RWH_TSS_NOTE = 'Rainwater harvesting earns retention credit only through the RWH calculator; ' +
-  'Guidebook §3.3.8 does not accept it as a TSS treatment practice. The DOEE spreadsheet is the ' +
-  'authoritative compliance source.';
 const DISC_FOOTER = 'DOEE Guidebook §3.4 Impervious Surface Disconnection; ' +
   'SWMP-BMP Calc ‘3.4 Impervious Surface Discon.’ D26:D29';
-// The template Sizing Check (BMP col AV) messages, verbatim.
-export const DISC_SAP_MISSING = '✗ Disc SAp missing';
-export const DISC_SAP_MIN = '⚠ SAp < 150 SF (Table 3-8)';
-export const DISC_SOIL = '⚠ D-1 soil ≠ CDA HSG';
-export const DISC_ROOF = '⚠ CDA impervious > 1,000 SF: rooftop max (Table 3-8)';
-const DISC_SAP_MIN_SF = 150;
-const DISC_ROOF_MAX_SF = 1000;
-// The CDA land uses the rooftop check sums: every "Impervious ..." land use,
-// as the template's Sizing Check matches CDA_Proposed land use "Impervious*".
-export const DISC_IMPERVIOUS_LAND_USES = Object.freeze(['Impervious Vehicular', 'Impervious Non-Vehicular']);
-const DISC_ROOF_NOTE = 'The template cannot tell a roof from other impervious cover in the CDA, so a ' +
-  'disconnection of non-roof impervious cover (e.g. a PROW sidewalk, limited by its 75 ft flow path ' +
-  'instead) may trigger this warning.';
-// What each disconnection type drains to.
-const DISC_DESC = {
-  'D-1 (A/B)': 'simple disconnection to a pervious compacted cover area, HSG A/B soils',
-  'D-1 (C/D)': 'simple disconnection to a pervious compacted cover area, HSG C/D soils',
-  'D-2':       'simple disconnection to a conserved natural cover area',
-  'D-3':       'simple disconnection to a soil compost amended filter path',
-};
 const DISC_COVER_NOTE = 'DOEE counts the receiving area as land cover in the CDA: compacted cover for ' +
   'D-1 and D-3, natural cover for D-2 (Guidebook §3.4.8; SWMP-BMP Calc ‘3.4’ text box). The DOEE ' +
   'spreadsheet is the authoritative compliance source.';
 const GR_FOOTER = 'DOEE Guidebook §3.2 Green Roof; SWMP-BMP Calc ‘3.2 Green Roof’ C35';
-// The template Sizing Check (BMP col AV, via Type Checks CY / CZ) messages, verbatim.
-export const GR_SA_MISSING = '✗ GR SA missing';
-export const GR_D_MISSING = '✗ GR media d missing';
-export const GR_D_MIN = '✗ GR media d < 3 in (Eq. 3.1)';
-export const GR_CDA_RATIO = '⚠ CDA impervious > GR SA (1:1, §3.2.1)';
-export const GR_ETA1_TEXT = '✗ GR ŋ1 not a number';
-export const GR_ETA2_TEXT = '✗ GR ŋ2 not a number';
-export const GR_ETA1_ZERO = '⚠ GR ŋ1 = 0: DOEE baseline is 0.10';
-// Footprint (template NO_BMP_COVER_MSG / FOOTPRINT_MSG_FMT): the CDA's
-// "BMP" land cover vs the BMP's plan area.
-export const NO_BMP_COVER = '⚠ No BMP land cover in CDA';
-export const FOOTPRINT_MSG_FMT = '⚠ CDA BMP area ≠ {sa}';
-export const GR_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'GR SA');
-// Informational (deck and populator only; not a template Sizing Check).
-export const GR_MWR_DEFAULT = 'ⓘ MWR defaults used (SWMP-BMP Calc ‘3.2’ C31 / C33 baseline)';
-// The CDA land uses the 1:1 check sums (the template's "Impervious*").
-const GR_IMPERVIOUS_LAND_USES = DISC_IMPERVIOUS_LAND_USES;
 const GR_IRRIGATION_NOTE = 'Only intensive roofs may be irrigated (§3.2.5); extensive roofs must not have ' +
   'permanent irrigation. The official C34 Irrigation choice is “Irrigated” for Sub-Type Intensive ' +
   'Irrigated and “Non-irrigated” otherwise; an irrigated roof keeps half the storage (C35 × 0.5).';
 const GR_AUTH_NOTE = 'Rv = Sv (Guidebook §3.2.8; official C36 = C35). The DOEE spreadsheet is the ' +
   'authoritative compliance source.';
 const INF_FOOTER = 'DOEE Guidebook §3.8 Infiltration; SWMP-BMP Calc ‘3.8 Infiltration’ C47 / C49';
-// The template Sizing Check (BMP col AV, via Type Checks CY / CZ) messages, verbatim.
-export const INF_SA_MISSING = '✗ Infil SA missing';
-export const INF_D_MISSING = '✗ Infil d missing';
-export const INF_KSAT_TEXT = '✗ Infil Ksat not a number';
-export const INF_ETA = '✗ Infil ηr ≤ 0 or not a number';
-export const INF_KSAT_MIN = '✗ Infil Ksat < 0.1 ft/d';
-export const INF_DMAX = '✗ Infil d > dmax (72-hour)';
-export const INF_BASIN_POND = '⚠ Basin ponding > 2 ft (§3.8.4)';
-export const INF_CDA = '⚠ CDA ≥ 2 ac (§3.8.1)';
-export const INF_FOOTPRINT = FOOTPRINT_MSG_FMT.replace('{sa}', 'Infil SA');
-export const INF_ETA_PCT = '⚠ Infil ηr > 1 (enter as a decimal)';
-// Informational (deck and populator only; not a template Sizing Check).
-export const INF_KSAT_DEFAULT = 'ⓘ Ksat is the HSG default, not field-verified';
 const INF_AUTH_NOTE = 'Rv = Sv (Guidebook §3.8.8; official C50 = C49). The DOEE spreadsheet is the ' +
   'authoritative compliance source.';
 const TREE_FOOTER = 'DOEE Guidebook §3.14 · Tree Credits';
@@ -313,12 +263,6 @@ function _cdaFor(bmp, cdas) {
            cover: cdaCoverByLandUse(cdas, bmp.cdaId), rows };
 }
 
-// Most restrictive HSG (D > C > B > A) with area in the CDA — the default-Ksat source.
-function _scRestrictiveHsg(cda) {
-  if (!cda) return null;
-  return ['D', 'C', 'B', 'A'].find(h =>
-    cda.rows.some(r => r.hsg === h && ((r.postIn ?? r.areaIn) || 0) > 0)) || null;
-}
 
 // Rv applied block (template cols AN..AS, CD..CH): structural Rv capped at
 // R = P + Q — P = CDA Max BMP Credit (1.7″ runoff from the CDA land cover,
@@ -401,7 +345,7 @@ function _renderPp(project, bmp, cda, params, link = null) {
     bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
     cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
   });
-  const hsg = _scRestrictiveHsg(cda);
+  const hsg = restrictiveHsg(cda);
   const ksatSource = typed ? 'typed on the BMP row'
     : ksat > 0 ? `default from most restrictive HSG ${hsg} in ${bmp.cdaId}`
     : `no infiltration credit: sub-type ${bmp.subType} has no default, or no HSG in the CDA`;
@@ -718,9 +662,7 @@ function _renderGrassChannel(project, bmp, cda, params, link = null) {
   const official = grassChannelRv(sv, amended);
   const f = amended ? GC_RV_FACTOR_AMENDED : GC_RV_FACTOR;
   const rvTrace = rvFromSv(sv, mult);
-  const cdaWarn = cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE
-    ? renderWarn(`⚠ CDA ${bmp.cdaId} is ${fmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`)
-    : '';
+  const cdaWarn = grassChannelWarnings(bmp, cda).map(w => renderWarn(w)).join('');
   return renderSheetShell({
     title: `${bmp.name} — Grass Channel`,
     sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
@@ -755,9 +697,7 @@ function _renderRwh(project, bmp, cda, params, link = null) {
   const sv = missing ? 0 : entered;
   const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
   const rvTrace = rvFromSv(sv, mult);
-  const missingWarn = missing
-    ? renderWarn(`${RWH_SV_MISSING} — enter the RWH calculator's Sv (BMP col CO); no credit until then.`)
-    : '';
+  const missingWarn = rwhWarnings(bmp).map(w => renderWarn(w)).join('');
   return renderSheetShell({
     title: `${bmp.name} — Rainwater Harvesting`,
     sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
@@ -781,31 +721,6 @@ function _renderRwh(project, bmp, cda, params, link = null) {
   });
 }
 
-// Guidebook-only checks of a disconnection (template BMP col AV ⚠ rules;
-// the official '3.4' sheet has none) plus the ✗ for a missing SAp.
-function _discWarnings(bmp, cda) {
-  const sap = bmp.disc.sap;
-  const out = [];
-  if (!(typeof sap === 'number' && Number.isFinite(sap))) {
-    out.push(`${DISC_SAP_MISSING} — enter the receiving area SAp (BMP col CP); no credit until then.`);
-    return out;
-  }
-  if (sap < DISC_SAP_MIN_SF) {
-    out.push(`${DISC_SAP_MIN} — the receiving area should be at least ${DISC_SAP_MIN_SF} SF (Guidebook §3.4.1).`);
-  }
-  const hsg = _scRestrictiveHsg(cda);
-  if ((bmp.subType === 'D-1 (A/B)' && (hsg === 'C' || hsg === 'D')) ||
-      (bmp.subType === 'D-1 (C/D)' && (hsg === 'A' || hsg === 'B'))) {
-    out.push(`${DISC_SOIL} — sub-type ${bmp.subType} but the CDA's most restrictive HSG is ${hsg}.`);
-  }
-  const cover = (cda && cda.cover) || {};
-  const imp = DISC_IMPERVIOUS_LAND_USES.reduce((s, lu) => s + (cover[lu] || 0), 0);
-  if (imp > DISC_ROOF_MAX_SF) {
-    out.push(`${DISC_ROOF} — the CDA has ${fmtN(imp)} SF impervious; a rooftop draining to one ` +
-      `disconnection may be at most ${fmtN(DISC_ROOF_MAX_SF)} SF. ${DISC_ROOF_NOTE}`);
-  }
-  return out;
-}
 
 // Impervious Surface Disconnection — official '3.4' D26:D29: Rv = rate ×
 // SAp / 100 (Guidebook §3.4.8 / Table 3-10). General Retention '2. BMP
@@ -821,7 +736,7 @@ function _renderDisc(project, bmp, cda, params, link = null) {
   const row = DISC_SWMP_ROW[bmp.subType];
   const rateTable = renderKvTable(Object.entries(DISC_RATE).map(([s, k]) =>
     [`${s} — ${DISC_DESC[s]}`, `${k} CF per 100 SF${s === bmp.subType ? '  ◀' : ''}`]));
-  const warns = _discWarnings(bmp, cda).map(w => renderWarn(w)).join('');
+  const warns = disconnectionWarnings(bmp, cda).map(w => renderWarn(w)).join('');
   return renderSheetShell({
     title: `${bmp.name} — Impervious Surface Disconnection`,
     sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
@@ -845,69 +760,7 @@ function _renderDisc(project, bmp, cda, params, link = null) {
   });
 }
 
-// Footprint warnings (template footprint_rules / the bioretention and dry
-// swale branches): the "BMP" land cover of the BMP's CDA within its own SDA
-// — CDA_Proposed SUMIFS on SDA + CDA, CDA_IDs compared case-insensitively
-// as Excel does — is 0, or differs from the plan area `sa` by more than
-// 1 SF. `saLabel` names the area in the message. `cdas`: CDA land-cover
-// rows ({cdaId, sdaId, landUse, postIn}).
-export function cdaFootprintWarnings(bmp, cdas, sa, saLabel) {
-  if (!(typeof sa === 'number' && Number.isFinite(sa))) return [];
-  const id = String(bmp.cdaId ?? '').toLowerCase();
-  const sda = String(bmp.sdaId ?? '').toLowerCase();
-  const area = (cdas || [])
-    .filter(c => c.landUse === 'BMP' && String(c.cdaId ?? '').toLowerCase() === id
-      && String(c.sdaId ?? '').toLowerCase() === sda)
-    .reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0);
-  if (area === 0) {
-    return [`${NO_BMP_COVER} — the BMP should be its CDA’s “BMP” land cover in ${bmp.sdaId} (${fmtN(sa)} SF).`];
-  }
-  if (Math.abs(area - sa) > 1) {
-    return [`${FOOTPRINT_MSG_FMT.replace('{sa}', saLabel)} — the CDA has ${fmtN(area)} SF of “BMP” land cover ` +
-      `in ${bmp.sdaId}; the ${saLabel} is ${fmtN(sa)} SF.`];
-  }
-  return [];
-}
 
-// Template Sizing Check rules of a green roof (✗ in CY, ⚠ in CZ), plus the
-// informational MWR-default flag (ŋ2 only matters with a drainage layer).
-function _grWarnings(bmp, cda, cdas) {
-  const g = bmp.greenRoof;
-  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
-  const out = [];
-  if (!isNum(g.sa)) out.push(`${GR_SA_MISSING} — enter the green roof area SA (BMP col CI); no credit until then.`);
-  if (!isNum(g.d)) out.push(`${GR_D_MISSING} — enter the media depth d in inches (BMP col CJ); no credit until then.`);
-  else if (g.d < GR_MIN_MEDIA_IN) {
-    out.push(`${GR_D_MIN} — the media must be at least ${GR_MIN_MEDIA_IN} in deep (SWMP-BMP Calc ‘3.2’ E30).`);
-  }
-  if (isInvalidNumber(g.eta1)) {
-    out.push(`${GR_ETA1_TEXT} — BMP col CK holds “${g.eta1.text}”; the official C35 is #VALUE!, so the roof gets no Sv.`);
-  }
-  if (isInvalidNumber(g.eta2)) {
-    out.push(`${GR_ETA2_TEXT} — BMP col CM holds “${g.eta2.text}”, which the template reads as 0.`);
-  }
-  if (isNum(g.sa)) {
-    const cover = (cda && cda.cover) || {};
-    const imp = GR_IMPERVIOUS_LAND_USES.reduce((s, lu) => s + (cover[lu] || 0), 0);
-    if (imp > g.sa) {
-      out.push(`${GR_CDA_RATIO} — the CDA has ${fmtN(imp)} SF impervious draining onto ${fmtN(g.sa)} SF of ` +
-        'green roof; Guidebook §3.2.1 allows at most 1:1. Warning only: the Max BMP Credit is not reduced.');
-    }
-    out.push(...cdaFootprintWarnings(bmp, cdas, g.sa, 'GR SA'));
-  }
-  if (typeof g.eta1 === 'number' && g.eta1 <= 0) {
-    out.push(`${GR_ETA1_ZERO} — ŋ1 = ${g.eta1} gives the media no storage; enter the tested value, or ` +
-      `${GR_ETA1_DEFAULT} if unknown (SWMP-BMP Calc ‘3.2’ E31).`);
-  }
-  const defaults = [];
-  if (g.eta1 == null) defaults.push(`ŋ1 = ${GR_ETA1_DEFAULT} (C31)`);
-  if (g.eta2 == null && isNum(g.dl) && g.dl > 0) defaults.push(`ŋ2 = ${GR_ETA2_DEFAULT} (C33)`);
-  if (defaults.length) {
-    out.push(`${GR_MWR_DEFAULT}: ${defaults.join(', ')} is DOEE’s baseline for an unknown ` +
-      'maximum water retention — replace with the tested value of the specified media / drainage layer (BMP col CK / CM).');
-  }
-  return out;
-}
 
 // Green Roof — official '3.2 Green Roof' C35: Sv = SA·((d·ŋ1) + (DL·ŋ2))/12,
 // × 0.5 when irrigated (Guidebook Eq. 3.1); C36 Rv = Sv. General Retention
@@ -924,7 +777,7 @@ function _renderGreenRoof(project, bmp, cda, params, link = null, cdas = []) {
     : isInvalidNumber(v) ? `“${v.text}” — not a number` : `${v}`);
   const n = (v) => (isNum(v) ? v : 0);
   const tail = official.irrigated ? ` × ${GR_IRRIGATED_FACTOR}` : '';
-  const warns = _grWarnings(bmp, cda, cdas).map(w => renderWarn(w)).join('');
+  const warns = greenRoofWarnings(bmp, cda, cdas).map(w => renderWarn(w)).join('');
   return renderSheetShell({
     title: `${bmp.name} — Green Roof`,
     sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
@@ -953,48 +806,6 @@ function _renderGreenRoof(project, bmp, cda, params, link = null, cdas = []) {
   });
 }
 
-// Template Sizing Check rules of an infiltration practice (✗ in CY, ⚠ in
-// CZ), plus the informational HSG-default Ksat flag. `inp` = the resolved
-// infiltrationInputs; `dmax` = the infiltrationDmax trace.
-function _infWarnings(bmp, inp, dmax, cda, cdas, hsg) {
-  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
-  const basin = bmp.subType === INF_BASIN_SUBTYPE;
-  const out = [];
-  if (!isNum(inp.sa)) out.push(`${INF_SA_MISSING} — enter the infiltration area SA (BMP col CR); no credit until then.`);
-  if (!isNum(inp.d)) out.push(`${INF_D_MISSING} — enter the depth d in feet (BMP col CS).`);
-  if (isInvalidNumber(inp.ksat)) {
-    out.push(`${INF_KSAT_TEXT} — BMP col CT holds “${inp.ksat.text}”; the official C47 / C49 are #VALUE!, so the practice gets no Sv.`);
-  }
-  const trench = bmp.subType === INF_TRENCH_SUBTYPE;
-  if (trench && !(isNum(inp.etaR) && inp.etaR > 0)) {
-    out.push(`${INF_ETA} — BMP col CU (stone porosity, typically 0.40, ‘3.8’ C41) must be a positive number; ` +
-      'the official C47 divides by it.');
-  }
-  if (!isInvalidNumber(inp.ksat) && !(isNum(inp.ksat) && inp.ksat >= INF_MIN_KSAT)) {
-    out.push(`${INF_KSAT_MIN} — Ksat ${isNum(inp.ksat) ? inp.ksat : 0} ft/d; the official ‘3.8’ E43 requires more than ` +
-      `${INF_MIN_KSAT} ft/d for an infiltration practice.`);
-  }
-  if (dmax.withinRange === false) {
-    out.push(`${INF_DMAX} — d = ${inp.d} ft exceeds dmax = ${_scF(dmax.value)} ft; the official C48 reads “Out of Range” ` +
-      '(the practice would not drain within 72 hours).');
-  }
-  if (basin && isNum(inp.d) && inp.d > INF_BASIN_MAX_POND_FT) {
-    out.push(`${INF_BASIN_POND} — a basin should pond at most 24 in (Guidebook §3.8.4); d = ${inp.d} ft.`);
-  }
-  if (trench && isNum(inp.etaR) && inp.etaR > 1) {
-    out.push(`${INF_ETA_PCT} — η_r = ${inp.etaR} looks like a percentage; enter the porosity as a decimal (0.40, ‘3.8’ C41).`);
-  }
-  if (cda && cda.postIn >= INF_CDA_MAX_AC * SQFT_PER_ACRE) {
-    out.push(`${INF_CDA} — CDA ${bmp.cdaId} is ${fmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac; Guidebook §3.8.1 ` +
-      `limits an infiltration practice's CDA to under ${INF_CDA_MAX_AC} ac.`);
-  }
-  if (isNum(inp.sa)) out.push(...cdaFootprintWarnings(bmp, cdas, inp.sa, 'Infil SA'));
-  if (inp.ksatDefault && isNum(inp.ksat) && inp.ksat > 0) {
-    out.push(`${INF_KSAT_DEFAULT}: Ksat ${inp.ksat} ft/d is the HSG ${hsg} default — infiltration needs a ` +
-      'field-measured Ksat (Guidebook §3.8.1, Appendix P); enter it in BMP col CT.');
-  }
-  return out;
-}
 
 // Infiltration — official '3.8 Infiltration' C47 dmax and C49 Sv (Guidebook
 // Eqs. 3.11 / 3.12 trench, 3.15 / 3.16 basin); C50 Rv = Sv. General
@@ -1010,7 +821,7 @@ function _renderInfiltration(project, bmp, cda, params, link = null, cdas = []) 
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
   const n = (v) => (isNum(v) ? v : 0);
   const shown = (v, unit) => (isNum(v) ? `${fmtN(v, 2)}${unit}` : '— (not entered)');
-  const hsg = _scRestrictiveHsg(cda);
+  const hsg = restrictiveHsg(cda);
   const ksatShown = isInvalidNumber(inp.ksat) ? `“${inp.ksat.text}” — not a number`
     : inp.ksatDefault ? (n(inp.ksat) > 0 ? `${inp.ksat} ft/d (default from most restrictive HSG ${hsg} in ${bmp.cdaId})`
       : '0 ft/d (no HSG in the CDA: enter the field Ksat)')
@@ -1029,7 +840,7 @@ function _renderInfiltration(project, bmp, cda, params, link = null, cdas = []) 
   const range = dmax.withinRange == null ? 'not checked'
     : dmax.withinRange ? `d = ${d} ft ≤ dmax ${_scF(dmax.value)} ft — Within range ✓`
     : `d = ${d} ft > dmax ${_scF(dmax.value)} ft — Out of Range ✗`;
-  const warns = _infWarnings(bmp, inp, dmax, cda, cdas, hsg).map(w => renderWarn(w)).join('');
+  const warns = infiltrationWarnings(bmp, cda, cdas, params).map(w => renderWarn(w)).join('');
   return renderSheetShell({
     title: `${bmp.name} — Infiltration`,
     sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,

@@ -104,3 +104,65 @@ test('new-type pages render an empty-state Worked block for projects without tha
     assert.ok(html.includes(AUTH));
   }
 });
+
+// ── Shared Sizing Check warnings (engine aggregate.mjs, same text as the deck) ──
+import {
+  grassChannelWarnings, rwhWarnings, disconnectionWarnings, greenRoofWarnings, infiltrationWarnings,
+  GC_TSS_NOTE, RWH_SV_NOTE, DISC_DESC, DISC_ROOF, GR_D_MIN, GR_ETA1_TEXT, GR_ETA1_ZERO, INF_ETA,
+  INF_KSAT_DEFAULT,
+} from '../src/aggregate.mjs';
+
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const one = (name, patch) => s.bmps.filter(b => b.name === name).map(b => ({ ...b, ...patch(b) }));
+
+test('edu pages use the engine notes and descriptions shared with the deck', () => {
+  assert.ok(page(renderGrassChannelEduPage).includes(esc(GC_TSS_NOTE)));
+  assert.ok(page(renderRwhEduPage).includes(esc(RWH_SV_NOTE)));
+  const disc = page(renderDisconnectionEduPage);
+  for (const d of Object.values(DISC_DESC)) assert.ok(disc.includes(esc(d)), d);
+});
+
+test('edu Worked blocks show exactly the engine warnings (deck text)', () => {
+  const cases = [
+    [renderDisconnectionEduPage, one('BMP-04-DISC-D1AB', b => ({ disc: { sap: 100 } })), disconnectionWarnings],
+    [renderGreenRoofEduPage, one('BMP-08-GR-EXT', b => ({ greenRoof: { ...b.greenRoof, d: 2, eta1: 0 } })), greenRoofWarnings],
+    [renderGreenRoofEduPage, one('BMP-08-GR-EXT', b => ({ greenRoof: { ...b.greenRoof, eta1: { invalid: 'text', text: 'abc' } } })), greenRoofWarnings],
+    [renderInfiltrationEduPage, one('BMP-11-INF-TR', b => ({ infiltration: { ...b.infiltration, etaR: 0 } })), infiltrationWarnings],
+    [renderRwhEduPage, one('BMP-03-RWH', b => ({ rwh: { sv: null } })), (b) => rwhWarnings(b)],
+    [renderGrassChannelEduPage, one('BMP-01-GC', b => b), grassChannelWarnings],
+  ];
+  for (const [fn, bmps, warnFn] of cases) {
+    const html = fn(s.project, bmps, s.cdas, s.params);
+    const cda = s.cdas.filter(c => c.cdaId === bmps[0].cdaId);
+    const cdaObj = cda.length ? { cdaId: bmps[0].cdaId, postIn: cda.reduce((t, c) => t + (c.postIn || 0), 0),
+      cover: Object.fromEntries(['Natural (Woods)', 'Compacted (Open Space)', 'Impervious Vehicular', 'Impervious Non-Vehicular', 'BMP']
+        .map(lu => [lu, cda.filter(c => c.landUse === lu).reduce((t, c) => t + (c.postIn || 0), 0)])), rows: cda } : null;
+    for (const w of warnFn(bmps[0], cdaObj, s.cdas, s.params)) assert.ok(html.includes(esc(w)), `${fn.name}: ${w}`);
+  }
+});
+
+test('edu picks up the deck-only messages it used to miss', () => {
+  // Add 2,000 SF of roof to the disconnection's CDA: over the 1,000 SF rooftop limit.
+  const roofCdas = [...s.cdas, { cdaId: 'CDA-DISC-1', sdaId: 'SDA-1', landUse: 'Impervious Non-Vehicular',
+    hsg: 'B', preIn: 0, postIn: 2000 }];
+  const disc = renderDisconnectionEduPage(s.project, one('BMP-04-DISC-D1AB', b => b), roofCdas, s.params);
+  assert.ok(disc.includes(esc(DISC_ROOF)), 'rooftop > 1,000 SF warning');
+  const gr = renderGreenRoofEduPage(s.project,
+    one('BMP-08-GR-EXT', b => ({ greenRoof: { ...b.greenRoof, d: 2, eta1: 0 } })), s.cdas, s.params);
+  assert.ok(gr.includes(esc(GR_D_MIN)) && gr.includes(esc(GR_ETA1_ZERO)));
+  assert.ok(!gr.includes('(SWMP-BMP Calc \'3.2\' E30)'), 'old education wording gone');
+  const grText = renderGreenRoofEduPage(s.project,
+    one('BMP-08-GR-EXT', b => ({ greenRoof: { ...b.greenRoof, eta1: { invalid: 'text', text: 'abc' } } })), s.cdas, s.params);
+  assert.ok(grText.includes(esc(GR_ETA1_TEXT)));
+  const inf = renderInfiltrationEduPage(s.project,
+    one('BMP-11-INF-TR', b => ({ infiltration: { ...b.infiltration, etaR: 0 } })), s.cdas, s.params);
+  assert.ok(inf.includes(esc(INF_ETA)));
+});
+
+test('edu shows the ⓘ HSG-default Ksat flag as a note, not a warning', () => {
+  const html = page(renderInfiltrationEduPage);
+  const i = html.indexOf(esc(INF_KSAT_DEFAULT));
+  assert.ok(i > 0);
+  const tagStart = html.lastIndexOf('<div class="', i);
+  assert.ok(html.slice(tagStart, i).includes('cs-note'), html.slice(tagStart, i));
+});
