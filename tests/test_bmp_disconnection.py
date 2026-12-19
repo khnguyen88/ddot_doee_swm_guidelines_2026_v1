@@ -198,12 +198,12 @@ def test_disconnection_type_checks(wb):
 
 
 def test_other_types_in_the_branch_are_unchanged(wb):
-    """Wet Swale has no rule; GC and RWH keep their one rule each."""
+    """Wet Swale has no rule; GC keeps its Sv ✗ and CDA ⚠, RWH its one rule."""
     by_type = {}
     for t, _c, m, s in bmp.NO_SIZING_PARAMS_RULES:
         by_type.setdefault(t, []).append((m, s))
     assert "Wet Swale" not in by_type
-    assert by_type["Grass Channel"] == [(bmp.GC_CDA_MSG, "warn")]
+    assert by_type["Grass Channel"] == [(bmp.GC_SV_MISSING_MSG, "fail"), (bmp.GC_CDA_MSG, "warn")]
     assert by_type["Rainwater Harvesting"] == [(bmp.RWH_SV_MISSING_MSG, "fail")]
 
 
