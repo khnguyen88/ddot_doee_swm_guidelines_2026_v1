@@ -172,11 +172,16 @@ const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
-// exactly (Dry / Wet Swale use sub-type "—"); no row → null, and the template
-// gives the BMP no Sv / Rv credit.
+// (Dry / Wet Swale use sub-type "—"), compared without regard to case as
+// Excel's = does; no row → null, and the template gives the BMP no Sv / Rv
+// credit.
 function _design(bmp, parsed) {
   const d = parsed?.params?.bmpDesign || {};
-  return d[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
+  const key = `${bmp.type} / ${bmp.subType ?? ''}`;
+  if (d[key]) return d[key];
+  const lk = key.toLowerCase();
+  const hit = Object.keys(d).find(k => k.toLowerCase() === lk);
+  return hit ? d[hit] : null;
 }
 
 // One warning per PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
@@ -214,8 +219,10 @@ export function defaultKsatHsg(bmp, parsed) {
   // collapses rows by land use, so it is only a fallback.
   const rows = parsed?.cdaProposed ?? parsed?.cdas ?? [];
   const areaByHsg = { A: 0, B: 0, C: 0, D: 0 };
+  // CDA_IDs compare case-insensitively, as the template's SUMIFS does.
+  const id = String(bmp.cdaId ?? '').toLowerCase();
   for (const r of rows) {
-    if (r.cdaId !== (bmp.cdaId ?? null)) continue;
+    if (String(r.cdaId ?? '').toLowerCase() !== id) continue;
     if (!(r.hsg in areaByHsg)) continue;
     areaByHsg[r.hsg] += _num(r.postIn ?? r.areaIn);
   }

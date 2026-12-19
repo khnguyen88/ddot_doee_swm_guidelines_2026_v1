@@ -410,8 +410,10 @@ export function renderBmpCatalogPage(project, bmps) {
 // CDA total post area (Area_Summary col D) and land cover by land use (the
 // Max BMP Credit input) — every CDA row with this id. `rows` feeds the
 // default-Ksat HSG lookup.
+// The BMP's CDA rows, CDA_IDs compared case-insensitively (template SUMIFS).
 function _cdaFor(bmp, cdas) {
-  const rows = (cdas || []).filter(c => c.cdaId === bmp.cdaId);
+  const id = String(bmp.cdaId ?? '').toLowerCase();
+  const rows = (cdas || []).filter(c => String(c.cdaId ?? '').toLowerCase() === id);
   if (!bmp.cdaId || !rows.length) return null;
   return { cdaId: bmp.cdaId, postIn: rows.reduce((s, c) => s + ((c.postIn ?? c.areaIn) || 0), 0),
            cover: cdaCoverByLandUse(cdas, bmp.cdaId), rows };

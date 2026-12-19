@@ -144,3 +144,38 @@ test('PROJECT sewer system: legacy MS4 / CSS / Non-MS4 values are kept as typed'
     assert.equal(parseWorkbook(wb).project.ms4, legacy);
   }
 });
+
+// The engine and the deck pages take parsed objects, but a caller (or an
+// older parse) may hand them IDs / Type / Sub-Type in another case. The
+// template's VLOOKUP / SUMIFS ignore case, so these lookups must too.
+const { bmpDesignFor, cdaCoverByLandUse } = await import('../src/aggregate.mjs');
+const { defaultKsat } = await import('../src/calc.mjs');
+const { renderBmpSheets } = await import('../src/render.mjs');
+
+test('case-insensitive: bmpDesignFor finds the PARAMS row whatever the Type / Sub-Type case', () => {
+  const p = parseWorkbook(canonical());
+  const want = bmpDesignFor({ type: 'Bioretention', subType: 'Enhanced w/ Underdrain' }, p.params);
+  assert.ok(want);
+  assert.equal(bmpDesignFor({ type: 'BIORETENTION', subType: 'enhanced W/ underdrain' }, p.params), want);
+  assert.equal(bmpDesignFor({ type: 'dry swale', subType: '—' }, p.params),
+    bmpDesignFor({ type: 'Dry Swale', subType: '—' }, p.params));
+});
+
+test('case-insensitive: CDA cover and default Ksat join the CDA_ID like SUMIFS', () => {
+  const p = parseWorkbook(canonical());
+  assert.deepEqual(cdaCoverByLandUse(p.cdas, 'cda-1'), cdaCoverByLandUse(p.cdas, 'CDA-1'));
+  const rows = [{ cdaId: 'CDA-1', hsg: 'B', postIn: 100 }];
+  const k = (cdaId) => defaultKsat({ bmpType: 'Bioretention', subType: 'Enhanced', cdaId,
+    cdaRows: rows, ksatTable: { A: 2, B: 1, C: 0.5, D: 0.1 } });
+  assert.equal(k('CDA-1'), 1);
+  assert.equal(k('cda-1'), 1);
+});
+
+test('case-insensitive: a deck BMP page whose CDA_ID differs only in case keeps its CDA (cap trace)', () => {
+  const p = parseWorkbook(canonical());
+  const bio = p.bmps.find(b => b.name === 'BMP-01-BIO-A');
+  const [canon] = renderBmpSheets(p.project, [bio], p.cdas, p.params);
+  const [lower] = renderBmpSheets(p.project, [{ ...bio, cdaId: 'cda-1' }], p.cdas, p.params);
+  assert.match(canon, /Max BMP Credit/);
+  assert.equal(lower.replaceAll('cda-1', 'CDA-1'), canon);
+});

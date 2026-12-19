@@ -416,8 +416,10 @@ export const KSAT_SUBTYPES = {
 export function defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable }) {
   if (!(KSAT_SUBTYPES[bmpType] || []).includes(subType)) return 0;
   const areaByHsg = { A: 0, B: 0, C: 0, D: 0 };
+  // CDA_IDs compare case-insensitively, as the template's SUMIFS does.
+  const id = String(cdaId ?? '').toLowerCase();
   for (const r of cdaRows || []) {
-    if (cdaId !== undefined && r.cdaId !== cdaId) continue;
+    if (cdaId !== undefined && String(r.cdaId ?? '').toLowerCase() !== id) continue;
     if (!(r.hsg in areaByHsg)) continue;
     areaByHsg[r.hsg] += _num(r.postIn ?? r.areaIn);
   }

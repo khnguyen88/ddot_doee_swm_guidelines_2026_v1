@@ -582,8 +582,10 @@ const KSAT_SUBTYPES = {
 function defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable }) {
   if (!(KSAT_SUBTYPES[bmpType] || []).includes(subType)) return 0;
   const areaByHsg = { A: 0, B: 0, C: 0, D: 0 };
+  // CDA_IDs compare case-insensitively, as the template's SUMIFS does.
+  const id = String(cdaId ?? '').toLowerCase();
   for (const r of cdaRows || []) {
-    if (cdaId !== undefined && r.cdaId !== cdaId) continue;
+    if (cdaId !== undefined && String(r.cdaId ?? '').toLowerCase() !== id) continue;
     if (!(r.hsg in areaByHsg)) continue;
     areaByHsg[r.hsg] += _num(r.postIn ?? r.areaIn);
   }
@@ -1361,7 +1363,7 @@ return { RV, CN, swrvVolume, tr55RunoffDepth, tr55RunoffVolumeCf, tr55TotalVolum
 })();
 
 // ─ src/aggregate.mjs ─
-const { PARAM_BMP_TYPES, bmpDesignFor, bmpParamWarning, infiltrationInputs, cdaCoverByLandUse, TRAIN, trainChecks, trainOutputs, sharedCdaBmps, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING, bmpWarnings, bmpOutputs, rvProvidedPerSda, rvProvidedPerBmp, bmpKsat, eisaBmpCredits, eisaBmpStorage, swrvComplianceRows, swrvComplianceTableRows, doeeMinimumRequirements, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, GC_CDA_MAX_AC, GC_TSS_NOTE, RWH_SV_MISSING, RWH_SV_NOTE, RWH_TSS_NOTE, DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF, DISC_SAP_MIN_SF, DISC_ROOF_MAX_SF, DISC_IMPERVIOUS_LAND_USES, DISC_ROOF_NOTE, DISC_DESC, GR_SA_MISSING, GR_D_MISSING, GR_D_MIN, GR_CDA_RATIO, GR_ETA1_TEXT, GR_ETA2_TEXT, GR_ETA1_ZERO, NO_BMP_COVER, FOOTPRINT_MSG_FMT, GR_FOOTPRINT, GR_MWR_DEFAULT, GR_IMPERVIOUS_LAND_USES, INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX, INF_BASIN_POND, INF_CDA, INF_FOOTPRINT, INF_ETA_PCT, INF_KSAT_DEFAULT, restrictiveHsg, disconnectionWarnings, cdaFootprintWarnings, greenRoofWarnings, infiltrationWarnings, grassChannelWarnings, rwhWarnings } = (() => {
+const { PARAM_BMP_TYPES, bmpDesignFor, bmpParamWarning, infiltrationInputs, cdaCoverByLandUse, TRAIN, trainChecks, trainOutputs, sharedCdaBmps, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING, bmpWarnings, bmpOutputs, rvProvidedPerSda, rvProvidedPerBmp, bmpKsat, eisaBmpCredits, eisaBmpStorage, swrvComplianceRows, swrvComplianceTableRows, doeeMinimumRequirements, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, GC_CDA_MAX_AC, GC_CDA, GC_SV_MISSING, GC_TSS_NOTE, RWH_SV_MISSING, RWH_SV_NOTE, RWH_TSS_NOTE, DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF, DISC_SAP_MIN_SF, DISC_ROOF_MAX_SF, DISC_IMPERVIOUS_LAND_USES, DISC_ROOF_NOTE, DISC_DESC, GR_SA_MISSING, GR_D_MISSING, GR_D_MIN, GR_CDA_RATIO, GR_ETA1_TEXT, GR_ETA2_TEXT, GR_ETA1_ZERO, NO_BMP_COVER, FOOTPRINT_MSG_FMT, GR_FOOTPRINT, GR_MWR_DEFAULT, GR_IMPERVIOUS_LAND_USES, INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX, INF_BASIN_POND, INF_CDA, INF_FOOTPRINT, INF_ETA_PCT, INF_KSAT_DEFAULT, restrictiveHsg, disconnectionWarnings, cdaFootprintWarnings, greenRoofWarnings, infiltrationWarnings, grassChannelWarnings, rwhWarnings } = (() => {
 // src/aggregate.mjs — reusable per-SDA retention aggregator.
 // Pure function; no DOM, no SheetJS. Shared by MEP, Compliance, Executive Summary pages
 // so Rv-applied is computed in exactly one place.
@@ -1377,11 +1379,18 @@ const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swal
   'Grass Channel', 'Rainwater Harvesting', 'Impervious Surface Disconnection', 'Green Roof', 'Infiltration']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
-// exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
-// returns "" for ηr / η_media / η_gravel / multiplier, so Sv and Rv are 0.
+// (Dry / Wet Swale use sub-type "—"), compared without regard to case as
+// Excel's = does. No row → null: the template returns "" for ηr / η_media /
+// η_gravel / multiplier, so Sv and Rv are 0.
+const _PARAM_BMP_TYPES_LC = new Set([...PARAM_BMP_TYPES].map(t => t.toLowerCase()));
 function bmpDesignFor(bmp, params) {
-  if (!PARAM_BMP_TYPES.has(bmp.type)) return null;
-  return (params.bmpDesign || {})[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
+  if (!_PARAM_BMP_TYPES_LC.has(String(bmp.type ?? '').toLowerCase())) return null;
+  const design = params.bmpDesign || {};
+  const key = `${bmp.type} / ${bmp.subType ?? ''}`;
+  if (design[key]) return design[key];
+  const lk = key.toLowerCase();
+  const hit = Object.keys(design).find(k => k.toLowerCase() === lk);
+  return hit ? design[hit] : null;
 }
 
 // Warning for a PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
@@ -1495,7 +1504,8 @@ function _svForBmp(bmp, params, cdaRows = []) {
 // no rows (template BMP col AR = "").
 function cdaCoverByLandUse(cdas, cdaId) {
   if (!cdaId) return null;
-  const rows = (cdas || []).filter(c => c.cdaId === cdaId);
+  const id = String(cdaId).toLowerCase();   // CDA_IDs join case-insensitively (SUMIFS)
+  const rows = (cdas || []).filter(c => String(c.cdaId ?? '').toLowerCase() === id);
   if (!rows.length) return null;
   const out = {};
   for (const c of rows) {
@@ -2179,6 +2189,10 @@ const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Numb
 
 // Guidebook §3.9.1: CDA ≤ 2.5 ac (template BMP col AV warning).
 const GC_CDA_MAX_AC = 2.5;
+// = template BMP!CZ's Grass Channel message (tests/grass-channel.test.mjs).
+const GC_CDA = '⚠ CDA > 2.5 ac (§3.9.1)';
+// = template BMP!CY's Grass Channel message: CX (design-storm Sv) blank or text.
+const GC_SV_MISSING = '✗ GC Sv missing';
 const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of the channel’s volume, ' +
   'V = MIN(R, S) − T, as treated volume, but Guidebook §3.9.8 does not accept grass channels ' +
   'as a TSS treatment practice. The DOEE spreadsheet is the authoritative compliance source.';
@@ -2388,11 +2402,18 @@ function infiltrationWarnings(bmp, cda, cdas, params) {
   return out;
 }
 
-// Grass Channel Guidebook-only check (template CZ): CDA over 2.5 ac.
+// Grass Channel Sizing Check rules: the ✗ for a missing design-storm Sv
+// (template CY) and the Guidebook-only CDA over 2.5 ac (template CZ).
 function grassChannelWarnings(bmp, cda) {
-  return cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE
-    ? [`⚠ CDA ${bmp.cdaId} is ${_wFmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`]
-    : [];
+  const out = [];
+  const sv = bmp.grassChannel?.sv;
+  if (!(typeof sv === 'number' && Number.isFinite(sv))) {
+    out.push(`${GC_SV_MISSING} — enter the design-storm volume Sv (BMP col CX); no credit until then.`);
+  }
+  if (cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE) {
+    out.push(`${GC_CDA} — CDA ${bmp.cdaId} is ${_wFmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`);
+  }
+  return out;
 }
 
 // Rainwater Harvesting: the RWH calculator's Sv (template col CO) not entered.
@@ -2402,7 +2423,7 @@ function rwhWarnings(bmp) {
     : [`${RWH_SV_MISSING} — enter the RWH calculator's Sv (BMP col CO); no credit until then.`];
 }
 
-return { PARAM_BMP_TYPES, bmpDesignFor, bmpParamWarning, infiltrationInputs, cdaCoverByLandUse, TRAIN, trainChecks, trainOutputs, sharedCdaBmps, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING, bmpWarnings, bmpOutputs, rvProvidedPerSda, rvProvidedPerBmp, bmpKsat, eisaBmpCredits, eisaBmpStorage, swrvComplianceRows, swrvComplianceTableRows, doeeMinimumRequirements, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, GC_CDA_MAX_AC, GC_TSS_NOTE, RWH_SV_MISSING, RWH_SV_NOTE, RWH_TSS_NOTE, DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF, DISC_SAP_MIN_SF, DISC_ROOF_MAX_SF, DISC_IMPERVIOUS_LAND_USES, DISC_ROOF_NOTE, DISC_DESC, GR_SA_MISSING, GR_D_MISSING, GR_D_MIN, GR_CDA_RATIO, GR_ETA1_TEXT, GR_ETA2_TEXT, GR_ETA1_ZERO, NO_BMP_COVER, FOOTPRINT_MSG_FMT, GR_FOOTPRINT, GR_MWR_DEFAULT, GR_IMPERVIOUS_LAND_USES, INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX, INF_BASIN_POND, INF_CDA, INF_FOOTPRINT, INF_ETA_PCT, INF_KSAT_DEFAULT, restrictiveHsg, disconnectionWarnings, cdaFootprintWarnings, greenRoofWarnings, infiltrationWarnings, grassChannelWarnings, rwhWarnings };
+return { PARAM_BMP_TYPES, bmpDesignFor, bmpParamWarning, infiltrationInputs, cdaCoverByLandUse, TRAIN, trainChecks, trainOutputs, sharedCdaBmps, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING, bmpWarnings, bmpOutputs, rvProvidedPerSda, rvProvidedPerBmp, bmpKsat, eisaBmpCredits, eisaBmpStorage, swrvComplianceRows, swrvComplianceTableRows, doeeMinimumRequirements, areaSummaryRollup, peakDischargeRollup, detentionBmpRollup, GC_CDA_MAX_AC, GC_CDA, GC_SV_MISSING, GC_TSS_NOTE, RWH_SV_MISSING, RWH_SV_NOTE, RWH_TSS_NOTE, DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF, DISC_SAP_MIN_SF, DISC_ROOF_MAX_SF, DISC_IMPERVIOUS_LAND_USES, DISC_ROOF_NOTE, DISC_DESC, GR_SA_MISSING, GR_D_MISSING, GR_D_MIN, GR_CDA_RATIO, GR_ETA1_TEXT, GR_ETA2_TEXT, GR_ETA1_ZERO, NO_BMP_COVER, FOOTPRINT_MSG_FMT, GR_FOOTPRINT, GR_MWR_DEFAULT, GR_IMPERVIOUS_LAND_USES, INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX, INF_BASIN_POND, INF_CDA, INF_FOOTPRINT, INF_ETA_PCT, INF_KSAT_DEFAULT, restrictiveHsg, disconnectionWarnings, cdaFootprintWarnings, greenRoofWarnings, infiltrationWarnings, grassChannelWarnings, rwhWarnings };
 })();
 
 // ─ src/parse.mjs ─
@@ -2900,8 +2921,9 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     };
   } else if (type === 'Grass Channel' && col('GC Design-storm Sv (CF)') != null) {
     // Template col CX: the design-storm volume (official '3.9 O-1' D22).
-    // Workbooks without the column get no grassChannel sub-object.
-    row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
+    // Workbooks without the column get no grassChannel sub-object. Blank
+    // (or text) stays null (template AV "✗ GC Sv missing"); the credit reads 0.
+    row.grassChannel = { sv: opt('GC Design-storm Sv (CF)') };
   } else if (type === 'Rainwater Harvesting' && col('RWH Sv (CF)') != null) {
     // Template col CO: the Sv from DOEE's Rainwater Harvesting calculator
     // ('Storage Volume Results (in ft3)' row 20). Blank stays null so the

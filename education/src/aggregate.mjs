@@ -24,11 +24,18 @@ export const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'D
   'Grass Channel', 'Rainwater Harvesting', 'Impervious Surface Disconnection', 'Green Roof', 'Infiltration']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
-// exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
-// returns "" for ηr / η_media / η_gravel / multiplier, so Sv and Rv are 0.
+// (Dry / Wet Swale use sub-type "—"), compared without regard to case as
+// Excel's = does. No row → null: the template returns "" for ηr / η_media /
+// η_gravel / multiplier, so Sv and Rv are 0.
+const _PARAM_BMP_TYPES_LC = new Set([...PARAM_BMP_TYPES].map(t => t.toLowerCase()));
 export function bmpDesignFor(bmp, params) {
-  if (!PARAM_BMP_TYPES.has(bmp.type)) return null;
-  return (params.bmpDesign || {})[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
+  if (!_PARAM_BMP_TYPES_LC.has(String(bmp.type ?? '').toLowerCase())) return null;
+  const design = params.bmpDesign || {};
+  const key = `${bmp.type} / ${bmp.subType ?? ''}`;
+  if (design[key]) return design[key];
+  const lk = key.toLowerCase();
+  const hit = Object.keys(design).find(k => k.toLowerCase() === lk);
+  return hit ? design[hit] : null;
 }
 
 // Warning for a PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
@@ -142,7 +149,8 @@ function _svForBmp(bmp, params, cdaRows = []) {
 // no rows (template BMP col AR = "").
 export function cdaCoverByLandUse(cdas, cdaId) {
   if (!cdaId) return null;
-  const rows = (cdas || []).filter(c => c.cdaId === cdaId);
+  const id = String(cdaId).toLowerCase();   // CDA_IDs join case-insensitively (SUMIFS)
+  const rows = (cdas || []).filter(c => String(c.cdaId ?? '').toLowerCase() === id);
   if (!rows.length) return null;
   const out = {};
   for (const c of rows) {

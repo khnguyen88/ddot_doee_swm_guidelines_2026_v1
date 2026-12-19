@@ -115,3 +115,12 @@ test('case-insensitive: PROJECT dropdown fields canonicalize', () => {
   assert.equal(p.project.trigger, 'MLD');
   assert.equal(p.project.eisa438Applies, 'Yes');
 });
+
+test('case-insensitive: an edu sizing page whose CDA_ID differs only in case keeps its CDA trace', async () => {
+  const { renderBioSizingPage } = await import('../src/render-edu.mjs');
+  const p = parseWorkbook(canonical());
+  const bio = p.bmps.filter(b => b.name === 'BMP-01-BIO-A');
+  const canon = renderBioSizingPage(p.project, bio, p.cdas, p.params);
+  const lower = renderBioSizingPage(p.project, bio.map(b => ({ ...b, cdaId: 'cda-1' })), p.cdas, p.params);
+  assert.equal(lower.replaceAll('cda-1', 'CDA-1'), canon);
+});
