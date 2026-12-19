@@ -331,6 +331,8 @@ function _bmpGroup(bmp) {
 // Decision notes:
 //   • Permeable Pavement Enhanced defaults to "Porous asphalt - Enhanced" — most
 //     common PROW material; no material sub-field in the parsed template v1.
+export function _bmpTypeForTest(bmp) { return _bmpType(bmp); }
+
 function _bmpType(bmp) {
   // Tree class → spread / preservation category (small ≤ 40 ft, large > 40 ft).
   if (bmp.treeClass) return bmp.treeClass.swdb;
@@ -339,7 +341,8 @@ function _bmpType(bmp) {
   if (!type) return null;
 
   if (type === 'Bioretention') {
-    if (sub === 'Enhanced') return 'Traditional bioretention - Enhanced';
+    // Enhanced w/ Underdrain is an Enhanced design (SWDB X = Yes).
+    if (sub === 'Enhanced' || sub === 'Enhanced w/ Underdrain') return 'Traditional bioretention - Enhanced';
     if (sub === 'Standard') return 'Traditional bioretention - Standard';
     return 'Traditional bioretention - Standard';
   }

@@ -45,3 +45,9 @@ test('mapping writes X and Y on the SWDB BMPs sheet', async () => {
   assert.match(src, /col: 'X', from: '\*derive:underdrain'/);
   assert.match(src, /col: 'Y', from: '\*derive:sumpSv'/);
 });
+
+test('K: Bioretention Enhanced w/ Underdrain is an Enhanced practice', async () => {
+  const { _bmpTypeForTest } = await import('../../src/mappings/swdb-prow.mjs');
+  assert.equal(_bmpTypeForTest({ type: 'Bioretention', subType: 'Enhanced w/ Underdrain' }),
+    'Traditional bioretention - Enhanced');
+});
