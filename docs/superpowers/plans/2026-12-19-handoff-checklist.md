@@ -19,7 +19,7 @@ The handoff is complete when every box below is ticked. Tick a box only after ch
 
 - [x] **Comp sheets, Ksat typed as text:** `bmpKsat` returns null for text, and the BMP is listed without a comp sheet, showing the template's ✗ message. Evidence: 7e1e9c2, `comp_sheets/tests/comp-text-ksat.test.mjs`.
 - [x] **#15 SWDB 'BMPs' X / Y:** X Yes/No from the PP / Bio sub-type; Y = storage below the underdrain when X is Yes. Also fixed K for Bio Enhanced w/ Underdrain (it said Standard). Evidence: c9080cb, d18df0e, `populator/tests/mappings/swdb-underdrain.test.mjs`.
-- [ ] **#2 Comp sheets for Green Roof and Infiltration** (plan: `2026-12-19-comp-sheets-gr-inf.md`, branch `feat/comp-sheets-gr-inf`): a new Excel blank (`python -m workbook.comp_sheets`), `in_` / `cs_` / `ck_` names that pass `blank-sync.test.mjs`, a print page, and an export check.
+- [x] **#2 Comp sheets for Green Roof and Infiltration** (plan: `2026-12-19-comp-sheets-gr-inf.md`, branch `feat/comp-sheets-gr-inf`): a new Excel blank (`python -m workbook.comp_sheets`), `in_` / `cs_` / `ck_` names that pass `blank-sync.test.mjs`, a print page, and an export check. Evidence: 651652d, 1909419, 4e5edcf, 8babbf3; `comp-green-roof.xlsx` / `comp-infiltration.xlsx` pass `blank-sync.test.mjs` (comp_sheets 83 node tests, 5 Playwright incl. BmpTypes, `tests/test_comp_sheets.py` 48); filled BmpTypes blanks recalculated in desktop Excel match the model (Sv, dmax, Sizing Check), and a basin edited to d = 1.8 ft gives "✗ Infil d > dmax (72-hour)" in Excel as in the model. PR not opened yet.
 - [ ] **#3–#7 DOEE open questions:** each one is answered by DOEE or explicitly parked by the user, and `docs/PROJECT_STATUS.md` is updated. The questions:
   - PP Standard defaults;
   - mixed MLD + MSI sites;

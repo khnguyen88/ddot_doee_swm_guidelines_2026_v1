@@ -11,7 +11,7 @@
 | Summary Calculator | Filled template → print-ready DOEE submission deck |
 | Populator | Filled template → the five official DOEE/DDOT submission workbooks (macro-free `.xlsx`) |
 | Education | Four-block walkthrough of every calculation (a page per BMP type), EISA 438 in all three methods; demos for MinnesotaAve, Trail and BmpTypes |
-| Comp Sheets | Per-BMP computation sheets (print + live-formula Excel) for Bioretention, Dry Swale, Permeable Pavement |
+| Comp Sheets | Per-BMP computation sheets (print + live-formula Excel) for Bioretention, Dry Swale, Permeable Pavement, Green Roof, Infiltration |
 | `docs/`, `summary/` | Source regulations, guidebooks, DOEE training decks and our digests |
 
 ## Verification (2026-12-17)
@@ -59,7 +59,7 @@
 ## Open items (v1 backlog)
 
 1. *(Closed 2026-12-18: the five newer BMP types — see above.)*
-2. **Comp sheets** cover Bioretention, Dry Swale and Permeable Pavement (incl. Standard); not Wet Swale (no geometry to compute — Sv = pool + ED as entered), and not yet Green Roof or Infiltration, the two newer types with real sizing geometry (Grass Channel, RWH and Disconnection have no geometry beyond one typed value).
+2. **Comp sheets** cover Bioretention, Dry Swale, Permeable Pavement (incl. Standard), Green Roof (Eq. 3.1, '3.2' C35) and Infiltration Trench / Basin ('3.8' C47 dmax, C48, C49); Green Roof and Infiltration closed 2026-12-19 on `feat/comp-sheets-gr-inf`. Their Sizing Check is the template's Type Check order (CY ✗, shared CDA, CZ ⚠, else "—"); text in GR ŋ1 / ŋ2 or Infiltration Ksat (or a trench's ηr) lists the BMP without a comp sheet. Still not covered: Wet Swale (no geometry to compute — Sv = pool + ED as entered) and Grass Channel, RWH and Disconnection (no geometry beyond one typed value).
 3. **PP Standard defaults:** the sizing check applies the template's 1.0 ft minimum reservoir depth (no DOEE rule either way), and Ksat has no HSG default (user-typed). Revisit if DOEE guidance says otherwise.
 4. **Mixed MLD + MSI sites:** the template's Trigger Type is project-wide, so a site with both can't be represented per SDA.
 5. **DOEE detention vs template mirror:** DOEE's '3. Detention' reads only MLD/PROW areas and zeroes PROW SDAs; the template's DOEE_DETENTION mirror computes every SDA. Project-specific detention CNs are not written (DOEE's CN cells are formulas).
