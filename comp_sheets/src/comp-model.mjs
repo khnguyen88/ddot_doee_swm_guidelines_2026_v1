@@ -4,7 +4,10 @@
 import {
   trainOutputs, trainChecks, sharedCdaBmps, eisaBmpCredits, detentionBmpRollup,
   bmpParamWarning, ksatTextWarnings, greenRoofWarnings, GR_ETA1_TEXT, GR_ETA2_TEXT,
+  infiltrationWarnings, infiltrationInputs, INF_KSAT_TEXT, INF_ETA,
 } from './aggregate.mjs';
+import { isInvalidNumber } from './parse.mjs';
+import { INF_TRENCH_SUBTYPE } from './calc.mjs';
 import { COMP_KIND_BY_TYPE, KIND_LABEL, KIND_SUB, cuCdaInfo } from './comp-util.mjs';
 import { buildGivens } from './comp-givens.mjs';
 import { buildRetention } from './comp-retention.mjs';
@@ -24,13 +27,23 @@ function cmGeo(bmp, kind) {
   return bmp[KIND_SUB[kind]];
 }
 
-// Text typed in a green roof ŋ1 / ŋ2 cell: the template's AV shows the ✗
-// (ŋ1 text leaves no Sv), so no sheet is built on it, as for PP / Bio Ksat.
+// Text typed in a green roof ŋ1 / ŋ2 or an infiltration Ksat / trench ηr
+// cell: the template's AV shows the ✗ (no Sv or a #VALUE!), so no sheet is
+// built on it, as for PP / Bio Ksat.
 function cmTextWarning(bmp, kind, parsed) {
-  if (kind !== 'gr' || !bmp.greenRoof) return null;
-  const text = [GR_ETA1_TEXT, GR_ETA2_TEXT];
-  return greenRoofWarnings(bmp, cuCdaInfo(parsed.cdas, bmp), parsed.cdas)
-    .find(w => text.some(t => w.startsWith(t))) ?? null;
+  const cda = cuCdaInfo(parsed.cdas, bmp);
+  if (kind === 'gr' && bmp.greenRoof) {
+    const text = [GR_ETA1_TEXT, GR_ETA2_TEXT];
+    return greenRoofWarnings(bmp, cda, parsed.cdas).find(w => text.some(t => w.startsWith(t))) ?? null;
+  }
+  if (kind === 'inf' && bmp.infiltration) {
+    const text = [INF_KSAT_TEXT];
+    const etaR = infiltrationInputs(bmp, parsed.cdas, parsed.params).etaR;
+    if (bmp.subType === INF_TRENCH_SUBTYPE && isInvalidNumber(etaR)) text.push(INF_ETA);
+    return infiltrationWarnings(bmp, cda, parsed.cdas, parsed.params)
+      .find(w => text.some(t => w.startsWith(t))) ?? null;
+  }
+  return null;
 }
 
 export function listCompSheetBmps(parsed) {

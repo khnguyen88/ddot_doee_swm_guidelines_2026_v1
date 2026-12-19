@@ -4,10 +4,12 @@
 import {
   bioInfiltrationCheck, bioFreeboardFt, drySwaleFreeboardFt, ppDrawdownDays,
   BIO_MIN_KSAT, BIO_TD_DAYS, BIO_SUMP_NR, GR_MIN_MEDIA_IN, GR_ETA1_DEFAULT,
+  infiltrationDmax, INF_MIN_KSAT, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE,
+  INF_BASIN_MAX_POND_FT, INF_CDA_MAX_AC, SQFT_PER_ACRE,
 } from './calc.mjs';
 import {
   bmpKsat, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING,
-  greenRoofWarnings, GR_IMPERVIOUS_LAND_USES,
+  greenRoofWarnings, GR_IMPERVIOUS_LAND_USES, infiltrationWarnings, infiltrationInputs,
 } from './aggregate.mjs';
 import { cuLine, cuNum, cuZ, cuCdaInfo, SECTION_TITLES } from './comp-util.mjs';
 
@@ -401,7 +403,66 @@ function ccChecksGr(ctx, bmp) {
   return { lines, inputs, avResult: ccAvTypeChecks(greenRoofWarnings(bmp, cda, ctx.cdas), shared) };
 }
 
-const CC_KIND = { bio: ccChecksBio, swale: ccChecksSwale, pp: ccChecksPp, gr: ccChecksGr };
+// Infiltration: the template's Type Check rules (official '3.8' C47 / C48 /
+// E43, Guidebook §3.8.1 / §3.8.4), the rules of infiltrationWarnings.
+function ccChecksInf(ctx, bmp) {
+  const lines = [];
+  const inputs = {};
+  const add = (l) => { lines.push(l); if (l.cell === 'in') inputs[l.key] = l.value; };
+  const inp = infiltrationInputs(bmp, ctx.cdas, ctx.params);
+  const cda = cuCdaInfo(ctx.cdas, bmp);
+  const trench = bmp.subType === INF_TRENCH_SUBTYPE;
+  const basin = bmp.subType === INF_BASIN_SUBTYPE;
+  const k = cuZ(inp.ksat), n = cuZ(inp.etaR);
+  add(ccL({ key: 'chkSa', cell: 'cs', label: 'Infiltration area entered', symbol: 'SA',
+    equation: 'SA is a number', substituted: ccIsNum(inp.sa) ? ccN(inp.sa, 0) : 'blank',
+    value: ccIsNum(inp.sa) ? inp.sa : null, units: 'sf', check: ccIsNum(inp.sa) ? 'OK' : 'NG' }));
+  add(ccL({ key: 'chkD', cell: 'cs', label: 'Depth entered', symbol: 'd',
+    equation: 'd is a number', substituted: ccIsNum(inp.d) ? ccN(inp.d) : 'blank',
+    value: ccIsNum(inp.d) ? inp.d : null, units: 'ft', check: ccIsNum(inp.d) ? 'OK' : 'NG' }));
+  add(ccL({ key: 'ksatMin', cell: 'in', label: 'Minimum Ksat', symbol: '', value: INF_MIN_KSAT, units: 'ft/d',
+    note: "Official '3.8' E43: must exceed 0.1 ft/day" }));
+  add(ccL({ key: 'chkKsat', cell: 'cs', label: 'Infiltration rate', symbol: 'Ksat',
+    equation: 'Ksat ≥ 0.1 ft/d', substituted: `${ccN(k)} ≥ ${INF_MIN_KSAT}`,
+    value: k, units: 'ft/d', check: k >= INF_MIN_KSAT ? 'OK' : 'NG' }));
+  add(ccL({ key: 'chkEta', cell: 'cs', label: 'Stone porosity is positive', symbol: 'η_r',
+    equation: 'Trench: η_r > 0', substituted: trench ? `${n} > 0` : 'Basin: not used',
+    value: trench ? n : 'N/A', units: '', check: trench ? (n > 0 ? 'OK' : 'NG') : 'N/A' }));
+  add(ccL({ key: 'chkEtaPct', cell: 'cs', label: 'Stone porosity entered as a decimal', symbol: 'η_r',
+    equation: 'Trench: η_r ≤ 1', substituted: trench ? `${n} ≤ 1` : 'Basin: not used',
+    value: trench ? n : 'N/A', units: '', check: trench ? (n > 1 ? 'WARN' : 'OK') : 'N/A' }));
+  const dm = infiltrationDmax({ subType: bmp.subType, ksat: inp.ksat, etaR: inp.etaR, d: inp.d });
+  add(ccL({ key: 'dmax', cell: 'cs', label: 'Maximum depth (72-hour drawdown)', symbol: 'd_max',
+    equation: basin ? 'd_max = Ksat × t_d   (DOEE Eq. 3.15, official C47)' : 'd_max = Ksat × t_d / η_r   (DOEE Eq. 3.11, official C47)',
+    substituted: dm.value == null ? 'η_r = 0: not computed'
+      : basin ? `${ccN(k)} × ${INF_TD_DAYS}` : `${ccN(k)} × ${INF_TD_DAYS} / ${n}`,
+    value: dm.value, units: 'ft' }));
+  const within = dm.withinRange;
+  add(ccL({ key: 'chkDmax', cell: 'cs', label: 'Depth within the 72-hour maximum', symbol: 'd',
+    equation: 'd ≤ d_max   (official C48)',
+    substituted: within == null ? 'not checked' : `${ccN(inp.d)} ≤ ${ccN(dm.value)}`,
+    value: within == null ? 'N/A' : within ? 'Within range' : 'Out of Range', units: '',
+    check: within == null ? 'N/A' : within ? 'OK' : 'NG' }));
+  add(ccL({ key: 'maxPond', cell: 'in', label: 'Maximum basin ponding depth', symbol: '', value: INF_BASIN_MAX_POND_FT,
+    units: 'ft', note: 'Guidebook §3.8.4: 24 in' }));
+  const pondOk = !(ccIsNum(inp.d) && inp.d > INF_BASIN_MAX_POND_FT);
+  add(ccL({ key: 'chkBasinPond', cell: 'cs', label: 'Basin ponding depth', symbol: 'd',
+    equation: 'Basin: d ≤ maximum', substituted: basin ? `${ccN(inp.d)} ≤ ${INF_BASIN_MAX_POND_FT}` : 'Trench: not used',
+    value: basin ? cuZ(inp.d) : 'N/A', units: basin ? 'ft' : '', check: basin ? (pondOk ? 'OK' : 'WARN') : 'N/A' }));
+  const daSf = cda ? cda.postIn : 0;
+  const maxCda = INF_CDA_MAX_AC * SQFT_PER_ACRE;
+  add(ccL({ key: 'daSf', cell: 'in', label: 'CDA area', symbol: 'A_CDA', value: daSf, units: 'sf',
+    note: `CDA_Proposed total, ${bmp.cdaId || 'no CDA'}` }));
+  add(ccL({ key: 'maxCdaSf', cell: 'in', label: 'CDA area limit', symbol: '', value: maxCda, units: 'sf',
+    note: 'Guidebook §3.8.1: under 2 ac' }));
+  add(ccL({ key: 'chkCda', cell: 'cs', label: 'CDA area', symbol: 'A_CDA',
+    equation: 'A_CDA < 2 ac', substituted: `${ccN(daSf, 0)} < ${ccN(maxCda, 0)}`,
+    value: daSf, units: 'sf', check: daSf >= maxCda ? 'WARN' : 'OK' }));
+  const shared = ccTypeFootprintLines(ctx, bmp, inp.sa, 'SA', add);
+  return { lines, inputs, avResult: ccAvTypeChecks(infiltrationWarnings(bmp, cda, ctx.cdas, ctx.params), shared) };
+}
+
+const CC_KIND = { bio: ccChecksBio, swale: ccChecksSwale, pp: ccChecksPp, gr: ccChecksGr, inf: ccChecksInf };
 
 export function buildChecks(ctx, bmp, i, kind, model) {
   const out = CC_KIND[kind](ctx, bmp, model);

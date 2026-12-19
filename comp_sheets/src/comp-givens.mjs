@@ -3,8 +3,11 @@
 // note (string or (geo, design, bmp) => string), read(geo, design, bmp, ctx), blankLabel].
 // blankLabel is the BMP header the parser records in bmp.blankLabels when the
 // cell was blank (then the value is printed as "—").
-import { bmpDesignFor, bmpKsat } from './aggregate.mjs';
-import { PP_TF_DAYS, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT } from './calc.mjs';
+import { bmpDesignFor, bmpKsat, infiltrationInputs } from './aggregate.mjs';
+import { isInvalidNumber } from './parse.mjs';
+import {
+  PP_TF_DAYS, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, INF_TF_DAYS, INF_TD_DAYS, INF_BASIN_SUBTYPE,
+} from './calc.mjs';
 import { cuLine, SECTION_TITLES, KIND_SUB } from './comp-util.mjs';
 
 const CG_STACK = [
@@ -94,7 +97,31 @@ const CG_GR = [
     (g, d) => d.retMultiplier, null],
 ];
 
-const CG_ROWS = { bio: [...CG_STACK, ...CG_BIO], swale: [...CG_STACK, ...CG_SWALE], pp: CG_PP, gr: CG_GR };
+// Infiltration: template cols CR..CU (official '3.8 Infiltration' C40..C45).
+// Ksat / ηr left on the template default formula are the HSG default and
+// the PARAMS_BMP2 n_reservoir (infiltrationInputs). Text (basin ηr, which
+// the basin does not use) is shown as typed.
+const cgInf = (bmp, ctx) => infiltrationInputs(bmp, ctx.cdas, ctx.params);
+const cgShown = (v) => (isInvalidNumber(v) ? v.text : v);
+const CG_INF = [
+  ['sa', 'Infiltration area', 'SA', 'sf', "BMP col CR (official '3.8' C40)", (g, d, b, ctx) => cgInf(b, ctx).sa, null],
+  ['d', 'Depth', 'd', 'ft', 'BMP col CS (official C42)', (g, d, b, ctx) => cgInf(b, ctx).d, null],
+  ['etaR', 'Stone reservoir porosity', 'η_r', '',
+    (g, d, bmp) => (g.etaR == null ? 'PARAMS_BMP2 n_reservoir (official C41 “Typically 0.40”)' : 'Typed in BMP col CU')
+      + (bmp.subType === INF_BASIN_SUBTYPE ? '; not used by a basin' : ''),
+    (g, d, b, ctx) => cgShown(cgInf(b, ctx).etaR), null],
+  ['ksat', 'Infiltration rate', 'Ksat', 'ft/d',
+    g => (g.ksat == null
+      ? 'HSG default from PARAMS_Ksat (most restrictive HSG in the CDA); a field-measured Ksat is required (Guidebook §3.8.1)'
+      : 'Typed in BMP col CT (field-measured); must exceed 0.1 ft/d (official E43)'),
+    (g, d, b, ctx) => cgShown(cgInf(b, ctx).ksat), null],
+  ['tf', 'Fill time', 't_f', 'd', 'Official C44: 0.083 days (2 hours)', () => INF_TF_DAYS, null],
+  ['td', 'Maximum drawdown time', 't_d', 'd', 'Official C45: 72 hours', () => INF_TD_DAYS, null],
+  ['retMult', 'Retention multiplier', 'f_Rv', '', "PARAMS_BMP2 (official '3.8' C50: Rv = Sv)",
+    (g, d) => d.retMultiplier, null],
+];
+
+const CG_ROWS = { bio: [...CG_STACK, ...CG_BIO], swale: [...CG_STACK, ...CG_SWALE], pp: CG_PP, gr: CG_GR, inf: CG_INF };
 
 export const GIVEN_KEYS = Object.fromEntries(
   Object.entries(CG_ROWS).map(([k, rows]) => [k, rows.map(r => r[0])]));

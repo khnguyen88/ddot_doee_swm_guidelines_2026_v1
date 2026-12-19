@@ -3,9 +3,9 @@
 // Calculator '2. BMP Data' (P, Q, R, T, U). Values come from the engine.
 import {
   bioSizingSv, drySwaleSizingSv, ppSizingSv, ppRetentionValue, greenRoofSv, PP_TF_DAYS, DOEE_MAX_CREDIT_RV,
-  GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE,
+  GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, infiltrationSv, INF_TF_DAYS, INF_BASIN_SUBTYPE,
 } from './calc.mjs';
-import { bmpDesignFor, bmpKsat, cdaCoverByLandUse } from './aggregate.mjs';
+import { bmpDesignFor, bmpKsat, cdaCoverByLandUse, infiltrationInputs } from './aggregate.mjs';
 import { cuLine, cuNum, cuZ, SECTION_TITLES } from './comp-util.mjs';
 
 // [land use, area key, Rv key, subscript]
@@ -109,6 +109,21 @@ function crStorageGr(bmp) {
   ];
 }
 
+// Infiltration: official '3.8 Infiltration' C49 (Guidebook Eq. 3.12 trench,
+// 3.16 basin), template col CW.
+function crStorageInf(bmp, ctx) {
+  const inp = infiltrationInputs(bmp, ctx.cdas, ctx.params);
+  const t = infiltrationSv({ subType: bmp.subType, ...inp });
+  const basin = bmp.subType === INF_BASIN_SUBTYPE;
+  const A = crN(cuZ(inp.sa), 0), d = crN(cuZ(inp.d)), k = cuZ(inp.ksat), n = cuZ(inp.etaR);
+  return [
+    crL({ key: 'sv', cell: 'cs', label: `Storage volume (DOEE Eq. ${basin ? '3.16' : '3.12'})`, symbol: 'Sv',
+      equation: basin ? 'Sv = SA × (d + Ksat × t_f)' : 'Sv = SA × (η_r × d + Ksat × t_f)',
+      substituted: basin ? `${A} × (${d} + ${k} × ${INF_TF_DAYS})` : `${A} × (${n} × ${d} + ${k} × ${INF_TF_DAYS})`,
+      value: t.value, units: 'cf', note: "Official '3.8 Infiltration' C49 (template col CW)" }),
+  ];
+}
+
 export const SWALE_ACTUAL_NOTE =
   'Actual mode replaces DOEE’s SA_avg × d_pond with check-dam wedge storage. The official ' +
   'DOEE SWMP-BMP Calc uses Eq. 3.23; confirm acceptance with the DOEE reviewer. The wedge ' +
@@ -190,6 +205,10 @@ const CR_STORAGE = {
     crDSumpLine(bmp.bio),
   ] }),
   pp: (bmp, design, ctx, o) => ({ lines: crStoragePp(bmp, design, ctx, o) }),
+  inf: (bmp, design, ctx, o) => ({ lines: [
+    ...crStorageInf(bmp, ctx),
+    crRvStructLine(o.sv, design, o.structuralRv),
+  ] }),
   gr: (bmp, design, ctx, o) => ({ lines: [
     ...crStorageGr(bmp),
     crRvStructLine(o.sv, design, o.structuralRv),
