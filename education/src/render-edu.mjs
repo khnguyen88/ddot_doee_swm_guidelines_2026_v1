@@ -14,7 +14,7 @@ import {
   grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED, disconnectionRv, DISC_RATE, DISC_SWMP_ROW,
   greenRoofSv, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_MIN_MEDIA_IN,
   infiltrationDmax, infiltrationSv, INF_TF_DAYS, INF_TD_DAYS, INF_MIN_KSAT, INF_BASIN_SUBTYPE,
-  INF_BASIN_MAX_POND_FT, INF_CDA_MAX_AC,
+  INF_CDA_MAX_AC,
 } from './calc.mjs';
 import {
   GC_CDA_MAX_AC, GC_TSS_NOTE, RWH_SV_NOTE, RWH_TSS_NOTE, DISC_DESC, DISC_SAP_MIN_SF, restrictiveHsg,
@@ -809,7 +809,8 @@ export function renderDrySwaleSizingPage(project, bmps, cdas, params) {
 // ── Newer BMP types: Grass Channel, RWH, Disconnection, Green Roof, Infiltration ──
 // Each page follows the four-block pattern; the Worked block traces every BMP
 // of that type in the loaded workbook (the BmpTypes sample has one per
-// sub-type). Wording and constants mirror the summary deck (render.mjs).
+// sub-type). Shared notes, limits and the per-type Sizing Check warnings come
+// from the engine (aggregate.mjs), the same ones the summary deck uses.
 
 const EDU_AUTH = 'The DOEE SWMP-BMP Calc spreadsheet is the authoritative compliance source; the template mirrors its cells.';
 const EDU_RWH_SV_EXTRA = ' Use one RWH calculator per RWH BMP (the populator builds one for each).';

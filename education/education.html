@@ -4217,7 +4217,8 @@ function renderDrySwaleSizingPage(project, bmps, cdas, params) {
 // ── Newer BMP types: Grass Channel, RWH, Disconnection, Green Roof, Infiltration ──
 // Each page follows the four-block pattern; the Worked block traces every BMP
 // of that type in the loaded workbook (the BmpTypes sample has one per
-// sub-type). Wording and constants mirror the summary deck (render.mjs).
+// sub-type). Shared notes, limits and the per-type Sizing Check warnings come
+// from the engine (aggregate.mjs), the same ones the summary deck uses.
 
 const EDU_AUTH = 'The DOEE SWMP-BMP Calc spreadsheet is the authoritative compliance source; the template mirrors its cells.';
 const EDU_RWH_SV_EXTRA = ' Use one RWH calculator per RWH BMP (the populator builds one for each).';
