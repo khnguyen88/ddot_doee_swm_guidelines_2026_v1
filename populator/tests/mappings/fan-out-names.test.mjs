@@ -34,6 +34,14 @@ test('fanOutNamer: "<base> - <name>.xlsx", numbered on a repeat', () => {
   assert.equal(fanOutNamer('Calc')('RWH_1'), 'Calc - RWH_1.xlsx');   // a fresh namer starts over
 });
 
+test('fanOutNamer: names differing only in case do not clash (Windows / zip are case-insensitive)', () => {
+  const name = fanOutNamer('Calc');
+  assert.equal(name('BMP-a'), 'Calc - BMP-a.xlsx');      // first keeps its own casing
+  assert.equal(name('BMP-A'), 'Calc - BMP-A-2.xlsx');
+  assert.equal(name('bmp-A-2'), 'Calc - bmp-A-2-2.xlsx'); // clashes with the suffixed one too
+  assert.equal(name('bmp-a'), 'Calc - bmp-a-3.xlsx');
+});
+
 const parsed = {
   project: {},
   cdas: [{ cdaId: 'CDA-A', landUse: 'Impervious Non-Vehicular', postIn: 1000 },
