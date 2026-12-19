@@ -38,7 +38,8 @@
 //     C66 = dponding (ft)
 //     C68 = Ksat (ft/day) — as for PP; written only when > 0. An HSG default
 //           (not a typed value) in C61 / C68 adds a warning to replace it
-//           with the field-measured Ksat.
+//           with the field-measured Ksat. Text in the template's Ksat cell
+//           (PP col I / Bio col AB): no practice cells and a warning.
 //     (C60/C62/C65 are formula or default cells; not overwritten)
 //     Official Sv C67 = C59·(C61·0.25 + (C63 + C64)·0.4) + C60·C66
 //       = SAbot·((d_topsoil + d_media)·0.25 + (d_choker + d_gravel)·0.4) + SAavg·d_pond
@@ -129,7 +130,7 @@
 import {
   ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS, DISC_SWMP_ROW, discReceivingArea,
   greenRoofInputs, greenRoofMwrWarning, GR_IRRIGATED_SUBTYPE, infiltrationInputs, INF_BASIN_SUBTYPE, INF_TRENCH_SUBTYPE,
-  INF_ETA_PCT,
+  INF_ETA_PCT, ksatInvalid,
 } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
 import { fanOutNamer } from './fan-out.mjs';
@@ -180,7 +181,13 @@ export const target = {
       if (!sheet && treeClasses.length === 0) continue;
 
       const cells = [];
-      if (bmp.type === 'Permeable Pavement') {
+      // Text in a PP / Bio Ksat cell: the official C61 / C68 would hold text
+      // (Sv #VALUE!), so no practice cells; tree counts still get a file.
+      const badKsat = ksatInvalid(bmp);
+      if (badKsat != null) {
+        warnings.push(`${bmp.name}: Ksat (BMP col ${bmp.type === 'Bioretention' ? 'AB' : 'I'}) is not a number ` +
+          `(“${badKsat}”) — no SWMP-BMP Calc file.`);
+      } else if (bmp.type === 'Permeable Pavement') {
         if (!bmp.pp) { warnings.push(`${bmp.name}: missing pp sub-object; skipped.`); continue; }
         const pp = bmp.pp;
         const ppType = _ppSubType(bmp.subType);

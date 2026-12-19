@@ -31,7 +31,7 @@ import {
   INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX, INF_BASIN_POND,
   INF_CDA, INF_FOOTPRINT, INF_ETA_PCT, INF_KSAT_DEFAULT,
   cdaFootprintWarnings, restrictiveHsg, grassChannelWarnings, rwhWarnings,
-  disconnectionWarnings, greenRoofWarnings, infiltrationWarnings,
+  disconnectionWarnings, greenRoofWarnings, infiltrationWarnings, ksatTextWarnings,
 } from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
@@ -343,7 +343,10 @@ function _scRvBlock(title, structuralTrace, bmp, cda, params, link = null) {
 function _renderPp(project, bmp, cda, params, link = null) {
   const design = bmpDesignFor(bmp, params);
   const typed = typeof bmp.pp.ksat === 'number';
-  const ksat = typed ? bmp.pp.ksat : defaultKsat({
+  // Text in Ksat (template col I): no HSG default; the template's Sv errors
+  // to 0 (ksatTextWarnings).
+  const bad = isInvalidNumber(bmp.pp.ksat);
+  const ksat = typed ? bmp.pp.ksat : bad ? 0 : defaultKsat({
     bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
     cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
   });
@@ -351,6 +354,7 @@ function _renderPp(project, bmp, cda, params, link = null) {
   const ksatSource = typed ? 'typed on the BMP row'
     : ksat > 0 ? `default from most restrictive HSG ${hsg} in ${bmp.cdaId}`
     : `no infiltration credit: sub-type ${bmp.subType} has no default, or no HSG in the CDA`;
+  const ksatWarn = ksatTextWarnings(bmp).map(w => renderWarn(w)).join('');
   const inputsHtml = renderKvTable([
     ['BMP',           `${bmp.name} (${bmp.type} / ${bmp.subType})`],
     ['SDA',           bmp.sdaId],
@@ -358,21 +362,27 @@ function _renderPp(project, bmp, cda, params, link = null) {
     ['A_p (surface area)', `${fmtN(bmp.pp.sa)} sf`],
     ['d_p (reservoir depth)', `${fmtN(bmp.pp.dReservoir, 2)} ft`],
     ['η_r (reservoir porosity)', `${design.nReservoir}`],
-    ['Ksat',          `${ksat} ft/d (${ksatSource})`],
+    ['Ksat',          bad ? `“${bmp.pp.ksat.text}” — not a number` : `${ksat} ft/d (${ksatSource})`],
     ['t_f (fill time)', `${PP_TF_DAYS} d`],
     ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
-  const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
-    nReservoir: design.nReservoir, ksat });
+  const svError = (expr) => ({ value: 0, units: 'cf', steps: [
+    { expr, sub: `Ksat “${bmp.pp.ksat.text}” is not a number`, eval: '#VALUE! → 0 (template IFERROR)', result: 0 }] });
+  const svTrace = bad ? svError('Sv = Ap × (dp × ηr + Ksat × tf),  tf = 0.083 d')
+    : ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir, nReservoir: design.nReservoir, ksat });
   const ddTrace = ppDrawdownDays({ subType: bmp.subType, dReservoir: bmp.pp.dReservoir,
     dSump: bmp.pp.dSump, nReservoir: design.nReservoir, ksat });
-  const rvTrace = ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
-    nReservoir: design.nReservoir, ksat, sv: svTrace.value, retMultiplier: design.retMultiplier });
+  const rvTrace = bad && bmp.subType === 'Underdrained Enhanced'
+    ? svError('Rv = Ap × (d_sump × ηr + Ksat × tf) + 5 × Ap / 100')
+    : ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
+      nReservoir: design.nReservoir, ksat, sv: svTrace.value, retMultiplier: design.retMultiplier });
   const svHtml =
     _scLine('Sv = A_p × (d_p × η_r + Ksat × t_f)   [DOEE Eq. 3.4]') +
-    _scLine(`Ksat × t_f = ${ksat} × ${PP_TF_DAYS} = ${_scF(ksat * PP_TF_DAYS, 4)} ft  (infiltration during filling; Ksat ${typed ? 'typed' : hsg && ksat > 0 ? `from HSG ${hsg}` : '= 0'})`) +
-    renderTrace(svTrace);
-  const ddHtml = ddTrace.applies === false
+    (bad ? '' : _scLine(`Ksat × t_f = ${ksat} × ${PP_TF_DAYS} = ${_scF(ksat * PP_TF_DAYS, 4)} ft  (infiltration during filling; Ksat ${typed ? 'typed' : hsg && ksat > 0 ? `from HSG ${hsg}` : '= 0'})`)) +
+    renderTrace(svTrace) + ksatWarn;
+  const ddHtml = bad && ddTrace.applies !== false
+    ? renderNote('Ksat is not a number → no drawdown check (template col L blank).')
+    : ddTrace.applies === false
     ? renderNote('Drawdown: not applicable to Standard (official 3.5 Permeable Pavement shows "Not Applicable"; template col L blank).')
     : ddTrace.value == null
     ? renderNote('Ksat = 0 → no drawdown check (no infiltration credit).')
@@ -465,7 +475,12 @@ function _renderBio(project, bmp, cda, params, link = null) {
   // Official '3.6 Bioretention' C68–C73 (template BMP col AV). Old 57/66-col
   // layouts have no Underdrain / Ksat columns, so no `underdrain` key.
   let infBlock = '';
-  if ('underdrain' in bmp.bio) {
+  const ksatWarn = ksatTextWarnings(bmp);
+  if (ksatWarn.length) {
+    // Text in Ksat (template col AB): no HSG default, no 72-hour check.
+    infBlock = renderBlock(`72-HOUR DRAWDOWN (official '3.6 Bioretention' C68–C73)`,
+      ksatWarn.map(w => renderWarn(w)).join(''));
+  } else if ('underdrain' in bmp.bio) {
     const ksat = typeof bmp.bio.ksat === 'number' ? bmp.bio.ksat : defaultKsat({
       bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
       cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,

@@ -49,8 +49,10 @@ function _designFor(bmp, params) {
 }
 
 // Ksat used by the template: the typed value, else the HSG default (cols I / AB).
+// Text typed in the cell (parse's invalid marker) is passed through, as the
+// template has no default then: PP Sv errors to 0 (ksatTextWarnings).
 function _ksatFor(bmp, sub, cdaRows, params) {
-  if (sub && typeof sub.ksat === 'number') return sub.ksat;
+  if (sub && (typeof sub.ksat === 'number' || isInvalidNumber(sub.ksat))) return sub.ksat;
   return defaultKsat({
     bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId ?? null,
     cdaRows, ksatTable: params.ksatByHsg,
@@ -92,9 +94,10 @@ function _svForBmp(bmp, params, cdaRows = []) {
   }
   if (!design) return 0;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
+    const ksat = _ksatFor(bmp, bmp.pp, cdaRows, params);
+    if (isInvalidNumber(ksat)) return 0;   // template K: #VALUE! → IFERROR 0
     return ppSizingSv({
-      sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir, nReservoir: design.nReservoir,
-      ksat: _ksatFor(bmp, bmp.pp, cdaRows, params),
+      sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir, nReservoir: design.nReservoir, ksat,
     }).value;
   }
   if (bmp.type === 'Bioretention' && bmp.bio) {
@@ -170,9 +173,13 @@ function _bmpBase(bmp, cdas, params) {
   if (!design) {
     structuralRv = 0;   // AP = "" → AO·N(AP) = 0
   } else if (bmp.type === 'Permeable Pavement' && bmp.pp) {
-    structuralRv = ppRetentionValue({
+    // Text Ksat: template AQ errors to 0 except on Standard (5·Ap/100 has
+    // no Ksat term).
+    const ksat = _ksatFor(bmp, bmp.pp, cdas, params);
+    const bad = isInvalidNumber(ksat);
+    structuralRv = bad && bmp.subType !== 'Standard' ? 0 : ppRetentionValue({
       subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
-      nReservoir: design.nReservoir, ksat: _ksatFor(bmp, bmp.pp, cdas, params),
+      nReservoir: design.nReservoir, ksat: bad ? 0 : ksat,
       sv, retMultiplier: design.retMultiplier,
     }).value;
   } else if (design) {
@@ -394,12 +401,35 @@ export function rvProvidedPerBmp(bmps, cdas, params) {
 }
 
 // Ksat the template uses for a BMP (PP col I / Bio col AB): the typed value,
-// else the HSG default. Dry Swale / Wet Swale have no Ksat → null.
+// else the HSG default. Dry Swale / Wet Swale have no Ksat → null. Used by
+// the comp sheets only, which do not yet handle text in the cell: for text
+// this still returns the HSG default (the deck / education flag it through
+// ksatTextWarnings and credit as the template does).
 export function bmpKsat(bmp, cdas, params) {
   const sub = bmp.type === 'Permeable Pavement' ? bmp.pp
     : bmp.type === 'Bioretention' ? bmp.bio : null;
   if (!sub) return null;
-  return _ksatFor(bmp, sub, cdas, params);
+  const k = _ksatFor(bmp, sub, cdas, params);
+  return isInvalidNumber(k) ? _ksatFor(bmp, { ksat: null }, cdas, params) : k;
+}
+
+// = template BMP!AV's PP / Bio branch messages for text in Ksat (cols I / AB).
+export const PP_KSAT_TEXT = '✗ PP Ksat not a number';
+export const BIO_KSAT_TEXT = '✗ Bio Ksat not a number';
+
+// The ✗ for text typed in a PP / Bio Ksat cell (template AV), else [].
+export function ksatTextWarnings(bmp) {
+  if (bmp.type === 'Permeable Pavement' && isInvalidNumber(bmp.pp?.ksat)) {
+    return [`${PP_KSAT_TEXT} — BMP col I holds “${bmp.pp.ksat.text}”; the template's Sv (col K) is #VALUE!, ` +
+      (bmp.subType === 'Standard'
+        ? 'so Sv = 0 (Standard still credits Rv = 5·Ap/100, which has no Ksat term).'
+        : 'so the pavement gets no Sv and no retention credit.')];
+  }
+  if (bmp.type === 'Bioretention' && isInvalidNumber(bmp.bio?.ksat)) {
+    return [`${BIO_KSAT_TEXT} — BMP col AB holds “${bmp.bio.ksat.text}”; Sv (Eq. 3.5) has no Ksat term, but ` +
+      'the 72-hour drawdown checks (official ‘3.6 Bioretention’ C68–C73) cannot be made until it is a number.'];
+  }
+  return [];
 }
 
 // EISA 438 credit per BMP — template 'EISA_Direct' / 'EISA_TR55' "Volume

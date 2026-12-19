@@ -229,20 +229,32 @@ export function defaultKsatHsg(bmp, parsed) {
   return ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0) ?? null;
 }
 
+// Text typed in a PP / Bio Ksat cell (parse's invalid marker): the text, else
+// null. The template has no default then: PP Sv K is #VALUE! → 0, the Bio
+// Sv has no Ksat term. Infiltration reads it through infiltrationInputs.
+export function ksatInvalid(bmp) {
+  if (bmp.type !== 'Permeable Pavement' && bmp.type !== 'Bioretention') return null;
+  const k = _ksatSub(bmp)?.ksat;
+  return k != null && typeof k !== 'number' ? String(k.text ?? k) : null;
+}
+
 // Warning when the Ksat written to the official calc is the HSG default.
 export function defaultKsatWarning(bmp, parsed) {
   const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return null;
+  if (ksatInvalid(bmp) != null) return null;
   const k = defaultKsat(bmp, parsed);
   if (!(k > 0)) return null;
   return `${bmp.name}: Ksat ${k} ft/d is the HSG ${defaultKsatHsg(bmp, parsed)} default, ` +
     'not a field-verified value — replace with the measured Ksat in the official calc.';
 }
 
-// Ksat the template uses: the typed value, else the HSG default.
+// Ksat the template uses: the typed value, else the HSG default; 0 for
+// text in a PP / Bio Ksat cell (no default; ksatInvalid).
 export function ksatFor(bmp, parsed) {
   const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return sub.ksat;
+  if (ksatInvalid(bmp) != null) return 0;
   return defaultKsat(bmp, parsed);
 }
 
@@ -282,6 +294,7 @@ export function bmpSv(bmp, parsed) {
   const design = _design(bmp, parsed);
   if (!design) return null;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
+    if (ksatInvalid(bmp) != null) return 0;   // template K: #VALUE! → IFERROR 0
     const Ap = _num(bmp.pp.sa), dp = _num(bmp.pp.dReservoir);
     return Ap * (dp * _num(design.nReservoir) + ksatFor(bmp, parsed) * PP_TF_DAYS);
   }

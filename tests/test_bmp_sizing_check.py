@@ -175,3 +175,30 @@ def test_sizing_check_flags_structural_bmp_without_cda(wb):
         '=IFERROR(IF(D6="","",IF(AND(CF6="",D6<>"Planted Trees",D6<>"Preserve Trees"),'
         'IF(C6="","⚠ No CDA: no retention credit",'
         '"⚠ CDA not listed on Area_Summary: no retention credit"),')
+
+
+# Text typed in PP Ksat (I) or Bio Ksat (AB). Real Excel: the PP Sv K is
+# #VALUE! → 0, so Enhanced / Underdrained Enhanced get no credit (Standard
+# keeps Rv = 5·Ap/100) while the PP branch read "✓"; the Bio Sv AC does not
+# use Ksat, but its 72-hour rules error and IFERROR turned AV into "—".
+# Both branches now name the bad input first-in-place, ISNUMBER-guarded
+# ("" — a cleared cell — reads 0 and is left to the Ksat < 0.1 rule).
+def test_ksat_text_messages():
+    assert bmp.PP_KSAT_TEXT_MSG == "✗ PP Ksat not a number"
+    assert bmp.BIO_KSAT_TEXT_MSG == "✗ Bio Ksat not a number"
+
+
+def test_pp_branch_flags_text_ksat_before_drawdown(wb):
+    f = wb["BMP"].cell(row=6, column=48).value
+    assert (f'IF(AND(I6<>"",NOT(ISNUMBER(I6))),"{bmp.PP_KSAT_TEXT_MSG}",'
+            f'IF(AND(ISNUMBER(L6),L6>2),"✗ Drawdown > 2 d",') in f
+    assert f.count(bmp.PP_KSAT_TEXT_MSG) == 1
+
+
+def test_bio_branch_flags_text_ksat_before_the_72_hour_rules(wb):
+    body = _bio_branch(wb["BMP"].cell(row=6, column=48).value)
+    assert (f'IF(AND(AB6<>"",NOT(ISNUMBER(AB6))),"{bmp.BIO_KSAT_TEXT_MSG}",'
+            f'IF(AND(OR(E6="Enhanced",E6="Enhanced w/ Underdrain"),AB6<0.1),') in body
+    order = [body.index("✗ d_gravel < min"), body.index(bmp.BIO_KSAT_TEXT_MSG), body.index(bmp.BIO_KSAT_MSG)]
+    assert order == sorted(order)
+    assert wb["BMP"].cell(row=6, column=48).value.count(bmp.BIO_KSAT_TEXT_MSG) == 1

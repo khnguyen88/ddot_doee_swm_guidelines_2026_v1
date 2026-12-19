@@ -19,6 +19,7 @@ import {
 import {
   GC_CDA_MAX_AC, GC_TSS_NOTE, RWH_SV_NOTE, RWH_TSS_NOTE, DISC_DESC, DISC_SAP_MIN_SF, restrictiveHsg,
   grassChannelWarnings, rwhWarnings, disconnectionWarnings, greenRoofWarnings, infiltrationWarnings,
+  ksatTextWarnings,
 } from './aggregate.mjs';
 import { infiltrationInputs, rvProvidedPerSda, rvProvidedPerBmp, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, TRAIN, bmpWarnings, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
 import { tr16LookupQ, TR16_CN_LIST } from './tr16-exhibit.mjs';
@@ -579,25 +580,31 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
     const design = bmpDesignFor(bmp, params);
     const cda = _cdaFor(bmp, cdas);
     const typed = typeof bmp.pp.ksat === 'number';
-    const ksat = typed ? bmp.pp.ksat : defaultKsat({
+    // Text in Ksat (template col I): no HSG default; the template's Sv K is
+    // #VALUE! → 0, and so is the Underdrained Enhanced Rv (ksatTextWarnings).
+    const bad = ksatTextWarnings(bmp).length > 0;
+    const ksat = typed ? bmp.pp.ksat : bad ? 0 : defaultKsat({
       bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
       cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
     });
     const hsg = restrictiveHsg(cda);
-    const ksatSrc = typed ? 'typed' : ksat > 0 ? `default, most restrictive HSG ${hsg}` : 'no infiltration credit';
-    const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
-      nReservoir: design.nReservoir, ksat });
-    const rvTrace = ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
-      nReservoir: design.nReservoir, ksat, sv: svTrace.value, retMultiplier: design.retMultiplier });
+    const ksatSrc = typed ? 'typed' : bad ? `“${bmp.pp.ksat.text}” is not a number`
+      : ksat > 0 ? `default, most restrictive HSG ${hsg}` : 'no infiltration credit';
     const ud = bmp.subType === 'Underdrained Enhanced';
     const std = bmp.subType === 'Standard';
+    const svTrace = bad ? { value: 0 } : ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
+      nReservoir: design.nReservoir, ksat });
+    const rvTrace = bad && ud ? { value: 0 } : ppRetentionValue({ subType: bmp.subType, sa: bmp.pp.sa,
+      dSump: bmp.pp.dSump, nReservoir: design.nReservoir, ksat, sv: svTrace.value,
+      retMultiplier: design.retMultiplier });
     const ddTrace = ppDrawdownDays({ subType: bmp.subType, dReservoir: bmp.pp.dReservoir,
       dSump: bmp.pp.dSump, nReservoir: design.nReservoir, ksat });
     const steps = [
       { label: `${bmp.name} — Ksat × t_f (${ksatSrc})`, formula: 'Ksat × t_f',
         substitution: `${ksat} × ${PP_TF_DAYS}`, result: `${_eduF(ksat * PP_TF_DAYS, 4)} ft` },
       { label: `${bmp.name} — Sv`, formula: 'A_p × (d_p × η_r + Ksat × t_f)',
-        substitution: `${bmp.pp.sa} × (${bmp.pp.dReservoir} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)})`,
+        substitution: bad ? 'Ksat not a number → #VALUE! → 0 (template IFERROR)'
+          : `${bmp.pp.sa} × (${bmp.pp.dReservoir} × ${design.nReservoir} + ${_eduF(ksat * PP_TF_DAYS, 4)})`,
         result: `${_eduF(svTrace.value)} cf` },
       { label: `${bmp.name} — Drawdown`,
         formula: ddTrace.applies === false ? 't_d — not applicable (Standard)'
@@ -616,7 +623,7 @@ export function renderPpSizingPage(project, bmps, cdas, params) {
             substitution: `${_eduF(svTrace.value)} × ${design.retMultiplier}`, result: `${_eduF(rvTrace.value)} cf` },
       ..._eduRvSteps(bmp, rvTrace.value, cda, params, 'Rv', bmpOutputs(bmp, cdas, params, bmps)),
     ];
-    return renderBlock(`${bmp.name} (${bmp.subType})`, renderArithmeticTrace(steps));
+    return renderBlock(`${bmp.name} (${bmp.subType})`, renderArithmeticTrace(steps) + _eduWarns(ksatTextWarnings(bmp)));
   }).join('');
   const body = overview + why + formula + renderWorked(traces || '<p>No Permeable Pavement BMPs in this project.</p>');
   return renderSheetShell({
@@ -684,7 +691,7 @@ export function renderBioSizingPage(project, bmps, cdas, params) {
     const freeboardLine = fb == null ? '' :
       `<div class="cs-formula-line" style="margin-top:4px;">Freeboard = min(sidewalk, curb-cut) − (surface elev + d_pond + 15-yr head)</div>` +
       `<div class="cs-formula-line"><b>Freeboard (DDOT §33.14.5.5 min 3″): ${fb.toFixed(2)} ft (${(fb*12).toFixed(1)}″) ${fb >= 0.25 ? '✓' : '✗'}</b></div>`;
-    return renderBlock(`${bmp.name} (${bmp.type} / ${bmp.subType})`, arith + freeboardLine);
+    return renderBlock(`${bmp.name} (${bmp.type} / ${bmp.subType})`, arith + freeboardLine + _eduWarns(ksatTextWarnings(bmp)));
   }).join('');
   const body = overview + why + formula + renderWorked(traces || '<p>No Bioretention BMPs in this project.</p>');
   return renderSheetShell({

@@ -1608,7 +1608,7 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
 
 
 // ─ src/mappings/bmp-sv.mjs ─
-const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
+const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, ksatInvalid, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
 // src/mappings/bmp-sv.mjs
 // DOEE storage volume (Sv, CF) for one parsed BMP — the value written to the
 // compliance cells General Retention '2. BMP Data'!S and SWDB 'BMPs'!V.
@@ -1838,20 +1838,32 @@ function defaultKsatHsg(bmp, parsed) {
   return ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0) ?? null;
 }
 
+// Text typed in a PP / Bio Ksat cell (parse's invalid marker): the text, else
+// null. The template has no default then: PP Sv K is #VALUE! → 0, the Bio
+// Sv has no Ksat term. Infiltration reads it through infiltrationInputs.
+function ksatInvalid(bmp) {
+  if (bmp.type !== 'Permeable Pavement' && bmp.type !== 'Bioretention') return null;
+  const k = _ksatSub(bmp)?.ksat;
+  return k != null && typeof k !== 'number' ? String(k.text ?? k) : null;
+}
+
 // Warning when the Ksat written to the official calc is the HSG default.
 function defaultKsatWarning(bmp, parsed) {
   const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return null;
+  if (ksatInvalid(bmp) != null) return null;
   const k = defaultKsat(bmp, parsed);
   if (!(k > 0)) return null;
   return `${bmp.name}: Ksat ${k} ft/d is the HSG ${defaultKsatHsg(bmp, parsed)} default, ` +
     'not a field-verified value — replace with the measured Ksat in the official calc.';
 }
 
-// Ksat the template uses: the typed value, else the HSG default.
+// Ksat the template uses: the typed value, else the HSG default; 0 for
+// text in a PP / Bio Ksat cell (no default; ksatInvalid).
 function ksatFor(bmp, parsed) {
   const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return sub.ksat;
+  if (ksatInvalid(bmp) != null) return 0;
   return defaultKsat(bmp, parsed);
 }
 
@@ -1891,6 +1903,7 @@ function bmpSv(bmp, parsed) {
   const design = _design(bmp, parsed);
   if (!design) return null;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
+    if (ksatInvalid(bmp) != null) return 0;   // template K: #VALUE! → IFERROR 0
     const Ap = _num(bmp.pp.sa), dp = _num(bmp.pp.dReservoir);
     return Ap * (dp * _num(design.nReservoir) + ksatFor(bmp, parsed) * PP_TF_DAYS);
   }
@@ -1931,7 +1944,7 @@ function bmpSv(bmp, parsed) {
   return null;
 }
 
-return { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
+return { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, ksatInvalid, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
 })();
 
 // ─ src/mappings/tree-rows.mjs ─
@@ -3353,7 +3366,8 @@ const target_3 = (() => {
 //     C66 = dponding (ft)
 //     C68 = Ksat (ft/day) — as for PP; written only when > 0. An HSG default
 //           (not a typed value) in C61 / C68 adds a warning to replace it
-//           with the field-measured Ksat.
+//           with the field-measured Ksat. Text in the template's Ksat cell
+//           (PP col I / Bio col AB): no practice cells and a warning.
 //     (C60/C62/C65 are formula or default cells; not overwritten)
 //     Official Sv C67 = C59·(C61·0.25 + (C63 + C64)·0.4) + C60·C66
 //       = SAbot·((d_topsoil + d_media)·0.25 + (d_choker + d_gravel)·0.4) + SAavg·d_pond
@@ -3489,7 +3503,13 @@ return {
       if (!sheet && treeClasses.length === 0) continue;
 
       const cells = [];
-      if (bmp.type === 'Permeable Pavement') {
+      // Text in a PP / Bio Ksat cell: the official C61 / C68 would hold text
+      // (Sv #VALUE!), so no practice cells; tree counts still get a file.
+      const badKsat = ksatInvalid(bmp);
+      if (badKsat != null) {
+        warnings.push(`${bmp.name}: Ksat (BMP col ${bmp.type === 'Bioretention' ? 'AB' : 'I'}) is not a number ` +
+          `(“${badKsat}”) — no SWMP-BMP Calc file.`);
+      } else if (bmp.type === 'Permeable Pavement') {
         if (!bmp.pp) { warnings.push(`${bmp.name}: missing pp sub-object; skipped.`); continue; }
         const pp = bmp.pp;
         const ppType = _ppSubType(bmp.subType);
