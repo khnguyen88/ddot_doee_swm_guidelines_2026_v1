@@ -1608,7 +1608,7 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
 
 
 // ─ src/mappings/bmp-sv.mjs ─
-const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, ksatInvalid, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
+const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, ksatInvalid, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv, swdbUnderdrain, swdbSumpSv } = (() => {
 // src/mappings/bmp-sv.mjs
 // DOEE storage volume (Sv, CF) for one parsed BMP — the value written to the
 // compliance cells General Retention '2. BMP Data'!S and SWDB 'BMPs'!V.
@@ -1944,7 +1944,34 @@ function bmpSv(bmp, parsed) {
   return null;
 }
 
-return { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, ksatInvalid, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
+// SWDB 'BMPs' X: "Is the BMP an enhanced practice with an underdrain?"
+// (blank list "Yes, No"). Asked of PP and Bioretention only.
+const SWDB_UNDERDRAIN_SUB = {
+  'Permeable Pavement': 'Underdrained Enhanced',
+  'Bioretention': 'Enhanced w/ Underdrain',
+};
+function swdbUnderdrain(bmp) {
+  const sub = SWDB_UNDERDRAIN_SUB[bmp?.type];
+  if (!sub) return null;
+  return String(bmp.subType ?? '').toLowerCase() === sub.toLowerCase() ? 'Yes' : 'No';
+}
+
+// SWDB 'BMPs' Y: "the portion of the total BMP storage volume that is below
+// the underdrain", entered only when X = Yes. PP: Ap·d_sump·ηr (the sump
+// term of '3.5' C67); Bio: SA_bot·d_sump·η_gravel (gravel term of Eq. 3.5).
+function swdbSumpSv(bmp, parsed) {
+  if (swdbUnderdrain(bmp) !== 'Yes') return null;
+  const design = _design(bmp, parsed);
+  if (!design) return null;
+  if (bmp.pp) return _num(bmp.pp.sa) * _num(bmp.pp.dSump) * _num(design.nReservoir);
+  if (bmp.bio) {
+    const bot = bmp.bio.saBot == null ? _num(bmp.bio.saTop) : _num(bmp.bio.saBot);
+    return bot * _num(bmp.bio.dSump) * _num(design.nGravel);
+  }
+  return null;
+}
+
+return { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, ksatInvalid, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv, swdbUnderdrain, swdbSumpSv };
 })();
 
 // ─ src/mappings/tree-rows.mjs ─
@@ -3054,9 +3081,6 @@ const target_2 = (() => {
 // tabs. staticCells array is therefore empty.
 //
 // Signature sheets pick up likely template drift indicators.
-
-
-
 return {
   id: 'swdb-prow',
   filename: 'SWDB Template for PROW Information.xlsx',
@@ -3148,8 +3172,10 @@ return {
         { col: 'V', from: '*derive:sv' },
         // W = Disconnection Receiving area (SF): SAp (template col CP)
         { col: 'W', from: '*derive:discArea' },
-        // X = Enhanced w/ underdrain? — left blank v1 (could derive from subType)
-        // Y = Infiltration sump — left blank v1
+        // X = Enhanced practice with an underdrain? (Yes/No, PP and Bio only)
+        { col: 'X', from: '*derive:underdrain' },
+        // Y = Infiltration sump storage (CF), only when X = Yes
+        { col: 'Y', from: '*derive:sumpSv' },
         // Z, AA = Proprietary — left blank v1
         // AB = Number of trees
         { col: 'AB', from: '*derive:treeCount' },
@@ -3185,6 +3211,8 @@ return {
     bmpType:            (bmp) => _bmpType(bmp),
     treeCount:          (bmp) => _bmpTreeCount(bmp),
     discArea:           (bmp) => discReceivingArea(bmp),
+    underdrain:         (bmp) => swdbUnderdrain(bmp),
+    sumpSv:             (bmp, p) => swdbSumpSv(bmp, p),
 
     // Post CDA land cover (what drains to this BMP, post-construction)
     cdaPostNaturalSf:    (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Natural (Woods)'], 'postIn'),
@@ -3248,7 +3276,8 @@ function _bmpType(bmp) {
   if (!type) return null;
 
   if (type === 'Bioretention') {
-    if (sub === 'Enhanced') return 'Traditional bioretention - Enhanced';
+    // Enhanced w/ Underdrain is an Enhanced design (SWDB X = Yes).
+    if (sub === 'Enhanced' || sub === 'Enhanced w/ Underdrain') return 'Traditional bioretention - Enhanced';
     if (sub === 'Standard') return 'Traditional bioretention - Standard';
     return 'Traditional bioretention - Standard';
   }

@@ -53,6 +53,8 @@
 - **Grass Channel with a blank Sv** (was item 12) — "✗ GC Sv missing" in the template (CY), deck and education; the populator warns and writes no '3.9 O-1' file.
 - **Grass Channel warning wording** (was item 13) — shared `GC_CDA` constant = the template's "⚠ CDA > 2.5 ac (§3.9.1)".
 - **Fan-out file names on Windows** (was item 14) — names that differ only in case get the -2, -3 suffix.
+- **SWDB 'BMPs' X / Y** (was item 15) — X is Yes for PP Underdrained Enhanced and Bio Enhanced w/ Underdrain, No for other PP / Bio sub-types; Y (storage below the underdrain) is Ap·d_sump·ηr or SA_bot·d_sump·η_gravel, written only when X is Yes. K now maps Bio Enhanced w/ Underdrain to "Traditional bioretention - Enhanced" (it said Standard).
+- **Comp sheets, Ksat typed as text** — listed without a comp sheet, with the template's ✗ message (PR #9).
 
 ## Open items (v1 backlog)
 
@@ -63,7 +65,6 @@
 5. **DOEE detention vs template mirror:** DOEE's '3. Detention' reads only MLD/PROW areas and zeroes PROW SDAs; the template's DOEE_DETENTION mirror computes every SDA. Project-specific detention CNs are not written (DOEE's CN cells are formulas).
 6. **The SWMP-BMP Calc output is `.xlsx` by default; an opt-in `.xlsm` copy is also offered.** The official file is `.xlsm`. Both downloads are macro-free: the VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block them; the `.xlsm` differs only in package type (Excel opens it as FileFormat 52 with no VBA project; `olevba` finds no macros). Still confirm which extension DOEE accepts; spot-check a download with Microsoft Defender.
 7. **DOEE quirk, '2. BMP Data' col O:** its VLOOKUP of the BMP's SDA reads only 'Site Data' D5:E21, the rows for SDAs 1–13 ('1. Site Drainage Areas' rows 9–21), so DOEE returns #N/A in O (and Y) for BMPs in SDAs 14–17. The template's DOEE_BMP_DATA N looks the SDA up over all 20 rows and computes a real minimum vehicular volume instead. Expect that difference only on sites with more than 13 SDAs; none of the samples has one.
-15. **SWDB 'BMPs' X / Y** ("Enhanced w/ underdrain", "Infiltration sump") are still left blank; Y could now be filled from the Infiltration inputs.
 
 ## Lessons learned (keep for any rewrite)
 
