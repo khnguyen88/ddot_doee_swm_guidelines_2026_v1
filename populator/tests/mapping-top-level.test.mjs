@@ -23,3 +23,14 @@ test('mappings: no top-level const/let/class after `export const target`', async
     assert.deepEqual(bad, [], `${f}: declared after target, never initialized in the build`);
   }
 });
+
+// The IIFE keeps every export keyword except `export const target =`, so any
+// other export in a mapping file is a SyntaxError in the built HTML.
+test('mappings: a mapping file exports only `target`', async () => {
+  for (const f of (await readdir(dir)).filter(n => n.endsWith('.mjs'))) {
+    const src = await readFile(join(dir, f), 'utf8');
+    if (!/^export const target = /m.test(src)) continue;
+    const bad = src.split(/\r?\n/).filter(l => /^\s*export\s/.test(l) && !/^export const target = /.test(l));
+    assert.deepEqual(bad, [], `${f}: only target may be exported (build.js wraps it in a function)`);
+  }
+});
