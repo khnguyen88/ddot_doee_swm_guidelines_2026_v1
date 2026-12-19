@@ -11,6 +11,7 @@ const UI_BLANK_FILES = {
   swale: './blanks/comp-dry-swale.xlsx',
   pp: './blanks/comp-permeable-pavement.xlsx',
   gr: './blanks/comp-green-roof.xlsx',
+  inf: './blanks/comp-infiltration.xlsx',
 };
 
 const uiState = { parsed: null, models: [], unsupported: [], ctx: null, sourceName: '' };

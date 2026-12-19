@@ -14,7 +14,7 @@ const LIB = join(__dirname, '..', 'populator', 'lib');
 const MODULES = ['calc', 'aggregate', 'parse', 'comp-util', 'comp-givens', 'comp-retention',
   'comp-checks', 'comp-detention', 'comp-eisa', 'comp-model', 'render-print', 'fill-xlsx'];
 const BLANKS = { bio: 'comp-bioretention.xlsx', swale: 'comp-dry-swale.xlsx', pp: 'comp-permeable-pavement.xlsx',
-  gr: 'comp-green-roof.xlsx' };
+  gr: 'comp-green-roof.xlsx', inf: 'comp-infiltration.xlsx' };
 
 function stripImports(src) {
   return src.replace(/^\s*import[^;]*from\s*['"]\.\.?\/[^'"]+['"];?\s*$/gm, '');

@@ -7,7 +7,7 @@ import { buildCompModels } from '../src/comp-model.mjs';
 import { KIND_FILE } from '../src/comp-util.mjs';
 import { fillCompSheet, compFileName, buildCompZip, zipFileName, readDefinedNames, fxSetCell } from '../src/fill-xlsx.mjs';
 
-const blanks = Object.fromEntries(['bio', 'swale', 'pp', 'gr'].map(k =>
+const blanks = Object.fromEntries(['bio', 'swale', 'pp', 'gr', 'inf'].map(k =>
   [k, new Uint8Array(readFileSync(resolve(ROOT, 'comp_sheets', 'blanks', `comp-${KIND_FILE[k]}.xlsx`)))]));
 const two = loadParsed(SAMPLES.two);
 const { models } = buildCompModels(two);
@@ -93,4 +93,16 @@ test('fillCompSheet: a Green Roof model fills the green roof blank', async () =>
   assert.match(ws[names.cs_sv.ref].f, /in_sa/);
   const zip = await JSZip.loadAsync(await bytesOf(await buildCompZip([m], blanks)));
   assert.deepEqual(Object.keys(zip.files), ['BMP-10-GR-IRR_green-roof.xlsx']);
+});
+
+test('fillCompSheet: an Infiltration model fills the infiltration blank', async () => {
+  const bt = loadParsed('SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx');
+  const m = buildCompModels(bt).models.find(x => x.bmpName === 'BMP-11-INF-TR');
+  assert.equal(compFileName(m), 'BMP-11-INF-TR_infiltration.xlsx');
+  const out = await bytesOf(await fillCompSheet(blanks.inf, m));
+  const names = await readDefinedNames(await JSZip.loadAsync(out));
+  const ws = sheetOf(out);
+  assert.equal(ws[names.in_sa.ref].v, 600);
+  assert.equal(ws[names.in_subType.ref].v, 'Trench');
+  assert.match(ws[names.cs_dmax.ref].f, /in_ksat/);
 });
