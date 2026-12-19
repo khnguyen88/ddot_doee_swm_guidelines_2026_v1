@@ -2284,6 +2284,7 @@ return {
       ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
       ...sdaLookupRangeWarnings(parsed, ms4), ...droppedSdaBmpWarnings(parsed),
+      ...droppedDownstreamWarnings(parsed),
     ] };
   },
   // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
@@ -2439,7 +2440,10 @@ return {
     cdaVehicularSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, VEHICULAR),
 
     sv:                      (bmp, p) => bmpSv(bmp, p),
-    downstreamBmpId:         (bmp, p) => officialDownstreamId(bmp, p),
+    // Blank when the downstream BMP's row was dropped past the table's
+    // last row (droppedDownstreamWarnings): DOEE's Q would route to nothing.
+    downstreamBmpId:         (bmp, p) => (_droppedDownstreamRoutes(p).some(d => d.up === bmp)
+      ? null : officialDownstreamId(bmp, p)),
 
     // ---------- Detention CNs ----------
     detentionNaturalCn:      (_row, p) => p.params.detentionCn?.Natural ?? 70,
@@ -2541,6 +2545,25 @@ function droppedSdaBmpWarnings(parsed) {
 // The '2. BMP Data' rows that fit the table (populate.mjs drops the rest).
 function _writtenBmpRows(parsed) {
   return bmpRowsWithTreeRows(parsed).slice(0, GR_BMP_ROWS);
+}
+
+// Written rows the template routes (Train Check ✓) to a downstream BMP whose
+// own row was dropped past the table's last row: [{ up, down }]. Names
+// match case-insensitively, as the template's MATCH / SUMIFS do.
+function _droppedDownstreamRoutes(parsed) {
+  const lc = (v) => String(v ?? '').toLowerCase();
+  const written = _writtenBmpRows(parsed).filter(r => !r.treeHost);
+  const writtenNames = new Set(written.map(r => lc(r.name)));
+  return written
+    .filter(r => officialDownstreamId(r, parsed) != null && !writtenNames.has(lc(r.downstream)))
+    .map(r => ({ up: r, down: (parsed.bmps ?? []).find(b => lc(b.name) === lc(r.downstream)) }));
+}
+
+function droppedDownstreamWarnings(parsed) {
+  return _droppedDownstreamRoutes(parsed).map(({ up, down }) =>
+    `${up.name}: Downstream BMP ${down?.name ?? up.downstream} is past the ${GR_BMP_ROWS} rows of ` +
+    `General Retention '2. BMP Data' and was not written — col X left blank, so DOEE routes none of ` +
+    `${up.name}'s leftover volume`);
 }
 
 // "a, b, c" — at most 10 names, then "… and N more".

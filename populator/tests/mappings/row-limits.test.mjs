@@ -98,6 +98,30 @@ test('General Retention: exactly 17 SDAs + 49 BMP rows → no limit warning', as
   assert.deepEqual(limitWarnings(res.warnings), []);
 });
 
+test('General Retention: a written BMP routed to a dropped BMP gets no col X and a warning naming both', async () => {
+  // 50 BMP rows: BMP-50 is dropped. BMP-2 → BMP-50 (dropped), BMP-3 → BMP-4 (written).
+  const p = project({ nSda: 1, nBmp: 50, ms4: 'CSS w/ GI' });
+  p.bmps[1].downstream = 'bmp-50';
+  p.bmps[2].downstream = 'BMP-4';
+  const res = await applyMapping(genRet, p, await blank('general-retention.xlsx'));
+  const out = await open(res.blob);
+  assert.equal(readCell(out, '2. BMP Data', 'E8'), 'BMP-2');
+  assert.equal(readCell(out, '2. BMP Data', 'X8'), null);
+  assert.equal(readCell(out, '2. BMP Data', 'E9'), 'BMP-3');
+  assert.equal(readCell(out, '2. BMP Data', 'X9'), '1-4');
+  const w = res.warnings.filter(x => typeof x === 'string' && /Downstream BMP/.test(x) && /BMP-50/.test(x));
+  assert.deepEqual(w, ["BMP-2: Downstream BMP BMP-50 is past the 49 rows of General Retention " +
+    "'2. BMP Data' and was not written — col X left blank, so DOEE routes none of BMP-2's leftover volume"]);
+});
+
+test('General Retention: no dropped-downstream warning when every routed BMP fits', async () => {
+  const p = project({ nSda: 1, nBmp: 49, ms4: 'CSS w/ GI' });
+  p.bmps[1].downstream = 'BMP-49';
+  const res = await applyMapping(genRet, p, await blank('general-retention.xlsx'));
+  assert.equal(readCell(await open(res.blob), '2. BMP Data', 'X8'), '1-49');
+  assert.ok(!res.warnings.some(x => typeof x === 'string' && /was not written — col X/.test(x)));
+});
+
 test('General Retention: MS4 + a BMP in SDA-14 → O7 VLOOKUP range warning naming it, file still produced', async () => {
   for (const ms4 of ['Tidal MS4', 'Non-tidal MS4']) {
     const p = project({ nSda: 14, nBmp: 2, ms4, bmpSda: (i) => (i === 2 ? 'SDA-14' : 'SDA-1') });
