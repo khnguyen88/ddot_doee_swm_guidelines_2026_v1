@@ -130,6 +130,7 @@ test('edu Worked blocks show exactly the engine warnings (deck text)', () => {
     [renderInfiltrationEduPage, one('BMP-11-INF-TR', b => ({ infiltration: { ...b.infiltration, etaR: 0 } })), infiltrationWarnings],
     [renderRwhEduPage, one('BMP-03-RWH', b => ({ rwh: { sv: null } })), (b) => rwhWarnings(b)],
     [renderGrassChannelEduPage, one('BMP-01-GC', b => b), grassChannelWarnings],
+    [renderGrassChannelEduPage, one('BMP-01-GC', b => ({ grassChannel: { sv: null } })), grassChannelWarnings],
   ];
   for (const [fn, bmps, warnFn] of cases) {
     const html = fn(s.project, bmps, s.cdas, s.params);

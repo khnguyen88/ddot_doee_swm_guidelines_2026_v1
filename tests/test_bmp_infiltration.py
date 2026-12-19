@@ -282,7 +282,7 @@ def test_earlier_types_rules_are_unchanged():
     by_type = {}
     for t, _c, m, s in bmp.NO_SIZING_PARAMS_RULES:
         by_type.setdefault(t, []).append((m, s))
-    assert by_type["Grass Channel"] == [(bmp.GC_CDA_MSG, "warn")]
+    assert by_type["Grass Channel"] == [(bmp.GC_SV_MISSING_MSG, "fail"), (bmp.GC_CDA_MSG, "warn")]
     assert by_type["Rainwater Harvesting"] == [(bmp.RWH_SV_MISSING_MSG, "fail")]
     assert [m for m, _s in by_type[bmp.DISC_TYPE]] == [
         bmp.DISC_SAP_MISSING_MSG, bmp.DISC_SAP_MIN_MSG, bmp.DISC_SOIL_MSG, bmp.DISC_ROOF_MSG]

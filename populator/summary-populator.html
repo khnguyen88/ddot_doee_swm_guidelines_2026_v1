@@ -703,8 +703,9 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     };
   } else if (type === 'Grass Channel' && col('GC Design-storm Sv (CF)') != null) {
     // Template col CX: the design-storm volume (official '3.9 O-1' D22).
-    // Workbooks without the column get no grassChannel sub-object.
-    row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
+    // Workbooks without the column get no grassChannel sub-object. Blank
+    // (or text) stays null (template AV "✗ GC Sv missing"); the credit reads 0.
+    row.grassChannel = { sv: opt('GC Design-storm Sv (CF)') };
   } else if (type === 'Rainwater Harvesting' && col('RWH Sv (CF)') != null) {
     // Template col CO: the Sv from DOEE's Rainwater Harvesting calculator
     // ('Storage Volume Results (in ft3)' row 20). Blank stays null (template
@@ -1607,7 +1608,7 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
 
 
 // ─ src/mappings/bmp-sv.mjs ─
-const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
+const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, ksatInvalid, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
 // src/mappings/bmp-sv.mjs
 // DOEE storage volume (Sv, CF) for one parsed BMP — the value written to the
 // compliance cells General Retention '2. BMP Data'!S and SWDB 'BMPs'!V.
@@ -1747,6 +1748,9 @@ const INF_TF_DAYS = 0.083;
 const INF_TD_DAYS = 3;
 const INF_TRENCH_SUBTYPE = 'Trench';
 const INF_BASIN_SUBTYPE = 'Basin';
+// = template BMP!CZ / engine INF_ETA_PCT: a trench ηr above 1 was likely
+// typed as a percentage (40 for 0.40).
+const INF_ETA_PCT = '⚠ Infil ηr > 1 (enter as a decimal)';
 const INF_SWDB_TYPE = Object.freeze({
   'Trench': 'Infiltration trench',
   'Basin':  'Infiltration basin',
@@ -1777,11 +1781,16 @@ const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
-// exactly (Dry / Wet Swale use sub-type "—"); no row → null, and the template
-// gives the BMP no Sv / Rv credit.
+// (Dry / Wet Swale use sub-type "—"), compared without regard to case as
+// Excel's = does; no row → null, and the template gives the BMP no Sv / Rv
+// credit.
 function _design(bmp, parsed) {
   const d = parsed?.params?.bmpDesign || {};
-  return d[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
+  const key = `${bmp.type} / ${bmp.subType ?? ''}`;
+  if (d[key]) return d[key];
+  const lk = key.toLowerCase();
+  const hit = Object.keys(d).find(k => k.toLowerCase() === lk);
+  return hit ? d[hit] : null;
 }
 
 // One warning per PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
@@ -1819,28 +1828,42 @@ function defaultKsatHsg(bmp, parsed) {
   // collapses rows by land use, so it is only a fallback.
   const rows = parsed?.cdaProposed ?? parsed?.cdas ?? [];
   const areaByHsg = { A: 0, B: 0, C: 0, D: 0 };
+  // CDA_IDs compare case-insensitively, as the template's SUMIFS does.
+  const id = String(bmp.cdaId ?? '').toLowerCase();
   for (const r of rows) {
-    if (r.cdaId !== (bmp.cdaId ?? null)) continue;
+    if (String(r.cdaId ?? '').toLowerCase() !== id) continue;
     if (!(r.hsg in areaByHsg)) continue;
     areaByHsg[r.hsg] += _num(r.postIn ?? r.areaIn);
   }
   return ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0) ?? null;
 }
 
+// Text typed in a PP / Bio Ksat cell (parse's invalid marker): the text, else
+// null. The template has no default then: PP Sv K is #VALUE! → 0, the Bio
+// Sv has no Ksat term. Infiltration reads it through infiltrationInputs.
+function ksatInvalid(bmp) {
+  if (bmp.type !== 'Permeable Pavement' && bmp.type !== 'Bioretention') return null;
+  const k = _ksatSub(bmp)?.ksat;
+  return k != null && typeof k !== 'number' ? String(k.text ?? k) : null;
+}
+
 // Warning when the Ksat written to the official calc is the HSG default.
 function defaultKsatWarning(bmp, parsed) {
   const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return null;
+  if (ksatInvalid(bmp) != null) return null;
   const k = defaultKsat(bmp, parsed);
   if (!(k > 0)) return null;
   return `${bmp.name}: Ksat ${k} ft/d is the HSG ${defaultKsatHsg(bmp, parsed)} default, ` +
     'not a field-verified value — replace with the measured Ksat in the official calc.';
 }
 
-// Ksat the template uses: the typed value, else the HSG default.
+// Ksat the template uses: the typed value, else the HSG default; 0 for
+// text in a PP / Bio Ksat cell (no default; ksatInvalid).
 function ksatFor(bmp, parsed) {
   const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return sub.ksat;
+  if (ksatInvalid(bmp) != null) return 0;
   return defaultKsat(bmp, parsed);
 }
 
@@ -1880,6 +1903,7 @@ function bmpSv(bmp, parsed) {
   const design = _design(bmp, parsed);
   if (!design) return null;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
+    if (ksatInvalid(bmp) != null) return 0;   // template K: #VALUE! → IFERROR 0
     const Ap = _num(bmp.pp.sa), dp = _num(bmp.pp.dReservoir);
     return Ap * (dp * _num(design.nReservoir) + ksatFor(bmp, parsed) * PP_TF_DAYS);
   }
@@ -1920,7 +1944,7 @@ function bmpSv(bmp, parsed) {
   return null;
 }
 
-return { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
+return { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_ETA_PCT, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, ksatInvalid, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
 })();
 
 // ─ src/mappings/tree-rows.mjs ─
@@ -2141,7 +2165,9 @@ const { sanitizeFilename, fanOutNamer } = (() => {
 // src/mappings/fan-out.mjs — file naming for per-BMP fan-out outputs
 // (SWMP-BMP Calc, Rainwater Harvesting calculator): "<base> - <BMP>.xlsx",
 // the BMP name with the characters Windows forbids replaced by "_", and
-// "-2", "-3" … when two BMP names give the same file name. Each fan-out
+// "-2", "-3" … when two BMP names give the same file name, compared
+// case-insensitively (Windows file systems and zip extractors treat BMP-a
+// and BMP-A as one file; the first keeps its own casing). Each fan-out
 // entry also carries `bmpName`, so nothing has to parse a filename back.
 function sanitizeFilename(name) {
   return String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
@@ -2149,13 +2175,13 @@ function sanitizeFilename(name) {
 
 // One namer per build(): remembers the names it has handed out.
 function fanOutNamer(base) {
-  const used = new Set();
+  const used = new Set();   // lower-cased names handed out
   return (bmpName) => {
     const first = `${base} - ${sanitizeFilename(bmpName)}.xlsx`;
     let name = first;
     let i = 2;
-    while (used.has(name)) name = first.replace(/\.xlsx$/, `-${i++}.xlsx`);
-    used.add(name);
+    while (used.has(name.toLowerCase())) name = first.replace(/\.xlsx$/, `-${i++}.xlsx`);
+    used.add(name.toLowerCase());
     return name;
   };
 }
@@ -2271,6 +2297,7 @@ return {
       ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
       ...sdaLookupRangeWarnings(parsed, ms4), ...droppedSdaBmpWarnings(parsed),
+      ...droppedDownstreamWarnings(parsed),
     ] };
   },
   // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
@@ -2426,7 +2453,10 @@ return {
     cdaVehicularSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, VEHICULAR),
 
     sv:                      (bmp, p) => bmpSv(bmp, p),
-    downstreamBmpId:         (bmp, p) => officialDownstreamId(bmp, p),
+    // Blank when the downstream BMP's row was dropped past the table's
+    // last row (droppedDownstreamWarnings): DOEE's Q would route to nothing.
+    downstreamBmpId:         (bmp, p) => (_droppedDownstreamRoutes(p).some(d => d.up === bmp)
+      ? null : officialDownstreamId(bmp, p)),
 
     // ---------- Detention CNs ----------
     detentionNaturalCn:      (_row, p) => p.params.detentionCn?.Natural ?? 70,
@@ -2528,6 +2558,25 @@ function droppedSdaBmpWarnings(parsed) {
 // The '2. BMP Data' rows that fit the table (populate.mjs drops the rest).
 function _writtenBmpRows(parsed) {
   return bmpRowsWithTreeRows(parsed).slice(0, GR_BMP_ROWS);
+}
+
+// Written rows the template routes (Train Check ✓) to a downstream BMP whose
+// own row was dropped past the table's last row: [{ up, down }]. Names
+// match case-insensitively, as the template's MATCH / SUMIFS do.
+function _droppedDownstreamRoutes(parsed) {
+  const lc = (v) => String(v ?? '').toLowerCase();
+  const written = _writtenBmpRows(parsed).filter(r => !r.treeHost);
+  const writtenNames = new Set(written.map(r => lc(r.name)));
+  return written
+    .filter(r => officialDownstreamId(r, parsed) != null && !writtenNames.has(lc(r.downstream)))
+    .map(r => ({ up: r, down: (parsed.bmps ?? []).find(b => lc(b.name) === lc(r.downstream)) }));
+}
+
+function droppedDownstreamWarnings(parsed) {
+  return _droppedDownstreamRoutes(parsed).map(({ up, down }) =>
+    `${up.name}: Downstream BMP ${down?.name ?? up.downstream} is past the ${GR_BMP_ROWS} rows of ` +
+    `General Retention '2. BMP Data' and was not written — col X left blank, so DOEE routes none of ` +
+    `${up.name}'s leftover volume`);
 }
 
 // "a, b, c" — at most 10 names, then "… and N more".
@@ -3317,7 +3366,8 @@ const target_3 = (() => {
 //     C66 = dponding (ft)
 //     C68 = Ksat (ft/day) — as for PP; written only when > 0. An HSG default
 //           (not a typed value) in C61 / C68 adds a warning to replace it
-//           with the field-measured Ksat.
+//           with the field-measured Ksat. Text in the template's Ksat cell
+//           (PP col I / Bio col AB): no practice cells and a warning.
 //     (C60/C62/C65 are formula or default cells; not overwritten)
 //     Official Sv C67 = C59·(C61·0.25 + (C63 + C64)·0.4) + C60·C66
 //       = SAbot·((d_topsoil + d_media)·0.25 + (d_choker + d_gravel)·0.4) + SAavg·d_pond
@@ -3353,7 +3403,8 @@ const target_3 = (() => {
 //     D22 = Sv, the design-storm volume (BMP col CX). E22 = IF(C22="Yes",
 //     D22*0.3, D22*0.1) and F22 (gal) are formulas — not written. A channel
 //     whose Sub-Type has no PARAMS row (template Sv = 0, no credit) gets no
-//     file, only the "not in PARAMS" warning.
+//     file, only the "not in PARAMS" warning; a blank Sv gets no file and a
+//     warning.
 //
 //   3.4 Impervious Surface Discon. (rows 26-29, one per disconnection type):
 //     C26 D-1 (A/B) / C27 D-1 (C/D) / C28 D-2 / C29 D-3 = SAp (BMP col CP).
@@ -3383,7 +3434,8 @@ const target_3 = (() => {
 //     C44 tf (0.083) / C45 td (3) keep the blank's values; C47 dmax, C48
 //     range, C49 Sv, C50 Rv are formulas. A blank SA or d, a Ksat / trench
 //     ηr that is not a number, or a trench ηr ≤ 0 (C47 #DIV/0!) gets no
-//     file and a warning; an unknown Sub-Type gets no file.
+//     file and a warning; an unknown Sub-Type gets no file. A trench ηr
+//     above 1 (likely a percentage) is written, with the template's ⚠.
 //
 // NOT populated:
 //   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
@@ -3451,7 +3503,13 @@ return {
       if (!sheet && treeClasses.length === 0) continue;
 
       const cells = [];
-      if (bmp.type === 'Permeable Pavement') {
+      // Text in a PP / Bio Ksat cell: the official C61 / C68 would hold text
+      // (Sv #VALUE!), so no practice cells; tree counts still get a file.
+      const badKsat = ksatInvalid(bmp);
+      if (badKsat != null) {
+        warnings.push(`${bmp.name}: Ksat (BMP col ${bmp.type === 'Bioretention' ? 'AB' : 'I'}) is not a number ` +
+          `(“${badKsat}”) — no SWMP-BMP Calc file.`);
+      } else if (bmp.type === 'Permeable Pavement') {
         if (!bmp.pp) { warnings.push(`${bmp.name}: missing pp sub-object; skipped.`); continue; }
         const pp = bmp.pp;
         const ppType = _ppSubType(bmp.subType);
@@ -3519,8 +3577,12 @@ return {
         if (!bmp.grassChannel) { warnings.push(`${bmp.name}: missing grassChannel sub-object; skipped.`); continue; }
         // No PARAMS row for the Sub-Type: the template gives no Sv / credit
         // (bmpParamWarnings already says so), so no official file either.
+        // A blank Sv (template "✗ GC Sv missing"): no file, as a blank SAp.
         const gcSv = bmpSv(bmp, parsed);
-        if (gcSv != null) {
+        const svEntered = typeof bmp.grassChannel.sv === 'number' && Number.isFinite(bmp.grassChannel.sv);
+        if (gcSv != null && !svEntered) {
+          warnings.push(`${bmp.name}: GC Sv (BMP col CX) blank — no SWMP-BMP Calc file.`);
+        } else if (gcSv != null) {
           cells.push(
             { sheet, ref: 'C22', value: bmp.subType === 'Amended Soils' ? 'Yes' : 'No' },
             { sheet, ref: 'D22', value: gcSv },
@@ -3585,6 +3647,10 @@ return {
             cells.push({ sheet, ref: 'C42', value: i.d });
             if (Number.isFinite(i.ksat)) cells.push({ sheet, ref: 'C43', value: i.ksat });
             cells.push({ sheet, ref: 'C46', value: basin ? INF_BASIN_SUBTYPE : INF_TRENCH_SUBTYPE });
+            if (!basin && i.etaR > 1) {
+              warnings.push(`${bmp.name}: ${INF_ETA_PCT} — ηr (BMP col CU) = ${i.etaR} looks like a ` +
+                'percentage; enter the porosity as a decimal (0.40, ‘3.8’ C41).');
+            }
             const kw = defaultKsatWarning(bmp, parsed);
             if (kw) warnings.push(kw);
           }

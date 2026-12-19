@@ -138,6 +138,9 @@ export const INF_TF_DAYS = 0.083;
 export const INF_TD_DAYS = 3;
 export const INF_TRENCH_SUBTYPE = 'Trench';
 export const INF_BASIN_SUBTYPE = 'Basin';
+// = template BMP!CZ / engine INF_ETA_PCT: a trench ηr above 1 was likely
+// typed as a percentage (40 for 0.40).
+export const INF_ETA_PCT = '⚠ Infil ηr > 1 (enter as a decimal)';
 export const INF_SWDB_TYPE = Object.freeze({
   'Trench': 'Infiltration trench',
   'Basin':  'Infiltration basin',
@@ -169,11 +172,16 @@ const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
-// exactly (Dry / Wet Swale use sub-type "—"); no row → null, and the template
-// gives the BMP no Sv / Rv credit.
+// (Dry / Wet Swale use sub-type "—"), compared without regard to case as
+// Excel's = does; no row → null, and the template gives the BMP no Sv / Rv
+// credit.
 function _design(bmp, parsed) {
   const d = parsed?.params?.bmpDesign || {};
-  return d[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
+  const key = `${bmp.type} / ${bmp.subType ?? ''}`;
+  if (d[key]) return d[key];
+  const lk = key.toLowerCase();
+  const hit = Object.keys(d).find(k => k.toLowerCase() === lk);
+  return hit ? d[hit] : null;
 }
 
 // One warning per PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
@@ -211,28 +219,42 @@ export function defaultKsatHsg(bmp, parsed) {
   // collapses rows by land use, so it is only a fallback.
   const rows = parsed?.cdaProposed ?? parsed?.cdas ?? [];
   const areaByHsg = { A: 0, B: 0, C: 0, D: 0 };
+  // CDA_IDs compare case-insensitively, as the template's SUMIFS does.
+  const id = String(bmp.cdaId ?? '').toLowerCase();
   for (const r of rows) {
-    if (r.cdaId !== (bmp.cdaId ?? null)) continue;
+    if (String(r.cdaId ?? '').toLowerCase() !== id) continue;
     if (!(r.hsg in areaByHsg)) continue;
     areaByHsg[r.hsg] += _num(r.postIn ?? r.areaIn);
   }
   return ['D', 'C', 'B', 'A'].find(h => areaByHsg[h] > 0) ?? null;
 }
 
+// Text typed in a PP / Bio Ksat cell (parse's invalid marker): the text, else
+// null. The template has no default then: PP Sv K is #VALUE! → 0, the Bio
+// Sv has no Ksat term. Infiltration reads it through infiltrationInputs.
+export function ksatInvalid(bmp) {
+  if (bmp.type !== 'Permeable Pavement' && bmp.type !== 'Bioretention') return null;
+  const k = _ksatSub(bmp)?.ksat;
+  return k != null && typeof k !== 'number' ? String(k.text ?? k) : null;
+}
+
 // Warning when the Ksat written to the official calc is the HSG default.
 export function defaultKsatWarning(bmp, parsed) {
   const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return null;
+  if (ksatInvalid(bmp) != null) return null;
   const k = defaultKsat(bmp, parsed);
   if (!(k > 0)) return null;
   return `${bmp.name}: Ksat ${k} ft/d is the HSG ${defaultKsatHsg(bmp, parsed)} default, ` +
     'not a field-verified value — replace with the measured Ksat in the official calc.';
 }
 
-// Ksat the template uses: the typed value, else the HSG default.
+// Ksat the template uses: the typed value, else the HSG default; 0 for
+// text in a PP / Bio Ksat cell (no default; ksatInvalid).
 export function ksatFor(bmp, parsed) {
   const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return sub.ksat;
+  if (ksatInvalid(bmp) != null) return 0;
   return defaultKsat(bmp, parsed);
 }
 
@@ -272,6 +294,7 @@ export function bmpSv(bmp, parsed) {
   const design = _design(bmp, parsed);
   if (!design) return null;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
+    if (ksatInvalid(bmp) != null) return 0;   // template K: #VALUE! → IFERROR 0
     const Ap = _num(bmp.pp.sa), dp = _num(bmp.pp.dReservoir);
     return Ap * (dp * _num(design.nReservoir) + ksatFor(bmp, parsed) * PP_TF_DAYS);
   }

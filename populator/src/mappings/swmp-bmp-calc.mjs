@@ -38,7 +38,8 @@
 //     C66 = dponding (ft)
 //     C68 = Ksat (ft/day) — as for PP; written only when > 0. An HSG default
 //           (not a typed value) in C61 / C68 adds a warning to replace it
-//           with the field-measured Ksat.
+//           with the field-measured Ksat. Text in the template's Ksat cell
+//           (PP col I / Bio col AB): no practice cells and a warning.
 //     (C60/C62/C65 are formula or default cells; not overwritten)
 //     Official Sv C67 = C59·(C61·0.25 + (C63 + C64)·0.4) + C60·C66
 //       = SAbot·((d_topsoil + d_media)·0.25 + (d_choker + d_gravel)·0.4) + SAavg·d_pond
@@ -74,7 +75,8 @@
 //     D22 = Sv, the design-storm volume (BMP col CX). E22 = IF(C22="Yes",
 //     D22*0.3, D22*0.1) and F22 (gal) are formulas — not written. A channel
 //     whose Sub-Type has no PARAMS row (template Sv = 0, no credit) gets no
-//     file, only the "not in PARAMS" warning.
+//     file, only the "not in PARAMS" warning; a blank Sv gets no file and a
+//     warning.
 //
 //   3.4 Impervious Surface Discon. (rows 26-29, one per disconnection type):
 //     C26 D-1 (A/B) / C27 D-1 (C/D) / C28 D-2 / C29 D-3 = SAp (BMP col CP).
@@ -104,7 +106,8 @@
 //     C44 tf (0.083) / C45 td (3) keep the blank's values; C47 dmax, C48
 //     range, C49 Sv, C50 Rv are formulas. A blank SA or d, a Ksat / trench
 //     ηr that is not a number, or a trench ηr ≤ 0 (C47 #DIV/0!) gets no
-//     file and a warning; an unknown Sub-Type gets no file.
+//     file and a warning; an unknown Sub-Type gets no file. A trench ηr
+//     above 1 (likely a percentage) is written, with the template's ⚠.
 //
 // NOT populated:
 //   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
@@ -127,6 +130,7 @@
 import {
   ksatFor, bmpParamWarnings, defaultKsatWarning, bmpSv, BMP_TYPE_SPECS, DISC_SWMP_ROW, discReceivingArea,
   greenRoofInputs, greenRoofMwrWarning, GR_IRRIGATED_SUBTYPE, infiltrationInputs, INF_BASIN_SUBTYPE, INF_TRENCH_SUBTYPE,
+  INF_ETA_PCT, ksatInvalid,
 } from './bmp-sv.mjs';
 import { treeClassesOf } from './tree-rows.mjs';
 import { fanOutNamer } from './fan-out.mjs';
@@ -177,7 +181,13 @@ export const target = {
       if (!sheet && treeClasses.length === 0) continue;
 
       const cells = [];
-      if (bmp.type === 'Permeable Pavement') {
+      // Text in a PP / Bio Ksat cell: the official C61 / C68 would hold text
+      // (Sv #VALUE!), so no practice cells; tree counts still get a file.
+      const badKsat = ksatInvalid(bmp);
+      if (badKsat != null) {
+        warnings.push(`${bmp.name}: Ksat (BMP col ${bmp.type === 'Bioretention' ? 'AB' : 'I'}) is not a number ` +
+          `(“${badKsat}”) — no SWMP-BMP Calc file.`);
+      } else if (bmp.type === 'Permeable Pavement') {
         if (!bmp.pp) { warnings.push(`${bmp.name}: missing pp sub-object; skipped.`); continue; }
         const pp = bmp.pp;
         const ppType = _ppSubType(bmp.subType);
@@ -245,8 +255,12 @@ export const target = {
         if (!bmp.grassChannel) { warnings.push(`${bmp.name}: missing grassChannel sub-object; skipped.`); continue; }
         // No PARAMS row for the Sub-Type: the template gives no Sv / credit
         // (bmpParamWarnings already says so), so no official file either.
+        // A blank Sv (template "✗ GC Sv missing"): no file, as a blank SAp.
         const gcSv = bmpSv(bmp, parsed);
-        if (gcSv != null) {
+        const svEntered = typeof bmp.grassChannel.sv === 'number' && Number.isFinite(bmp.grassChannel.sv);
+        if (gcSv != null && !svEntered) {
+          warnings.push(`${bmp.name}: GC Sv (BMP col CX) blank — no SWMP-BMP Calc file.`);
+        } else if (gcSv != null) {
           cells.push(
             { sheet, ref: 'C22', value: bmp.subType === 'Amended Soils' ? 'Yes' : 'No' },
             { sheet, ref: 'D22', value: gcSv },
@@ -311,6 +325,10 @@ export const target = {
             cells.push({ sheet, ref: 'C42', value: i.d });
             if (Number.isFinite(i.ksat)) cells.push({ sheet, ref: 'C43', value: i.ksat });
             cells.push({ sheet, ref: 'C46', value: basin ? INF_BASIN_SUBTYPE : INF_TRENCH_SUBTYPE });
+            if (!basin && i.etaR > 1) {
+              warnings.push(`${bmp.name}: ${INF_ETA_PCT} — ηr (BMP col CU) = ${i.etaR} looks like a ` +
+                'percentage; enter the porosity as a decimal (0.40, ‘3.8’ C41).');
+            }
             const kw = defaultKsatWarning(bmp, parsed);
             if (kw) warnings.push(kw);
           }

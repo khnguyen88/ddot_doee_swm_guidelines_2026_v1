@@ -671,6 +671,9 @@ TREE_TYPES = ("Planted Trees", "Preserve Trees")
 SQFT_PER_ACRE = 43560
 GC_CDA_MAX_SF = 2.5 * SQFT_PER_ACRE
 GC_CDA_MSG = "⚠ CDA > 2.5 ac (§3.9.1)"
+# A blank (or text) design-storm Sv CX leaves the channel with no Sv
+# (SWMP-BMP Calc '3.9 O-1' D22): a ✗, as for RWH Sv / Disconnection SAp.
+GC_SV_MISSING_MSG = "✗ GC Sv missing"
 
 
 def _cda_total(r: int) -> str:
@@ -697,6 +700,7 @@ RWH_SV_MISSING_MSG = "✗ RWH Sv missing (DOEE RWH calculator)"
 # cell must guard blanks itself (e.g. ISNUMBER).
 NO_SIZING_PARAMS_TYPES = ("Wet Swale", "Grass Channel", "Rainwater Harvesting")
 NO_SIZING_PARAMS_RULES = [
+    ("Grass Channel", lambda r: f"NOT(ISNUMBER(CX{r}))", GC_SV_MISSING_MSG, "fail"),
     ("Grass Channel", lambda r: f"{_cda_total(r)}>{GC_CDA_MAX_SF:g}", GC_CDA_MSG, "warn"),
     ("Rainwater Harvesting", lambda r: f"NOT(ISNUMBER(CO{r}))", RWH_SV_MISSING_MSG, "fail"),
 ]
@@ -883,6 +887,12 @@ BIO_SUMP_NR = 0.4
 BIO_KSAT_MSG = "✗ Ksat < 0.1 ft/d"
 BIO_72H_SV_MSG = "✗ Exceeds 72 hours (Sv > Sv_infiltrate)"
 BIO_72H_SUMP_MSG = "✗ Exceeds 72 hours (d_sump > Ksat·3/0.4)"
+# Text in Ksat (PP col I / Bio col AB). PP: Sv K is #VALUE! → 0, so the
+# pavement gets no Sv (Standard keeps Rv = 5·Ap/100); Bio: Sv AC has no
+# Ksat term, but the 72-hour rules would error. ISNUMBER-guarded: a cleared
+# cell reads 0 and is left to the Ksat rules.
+PP_KSAT_TEXT_MSG = "✗ PP Ksat not a number"
+BIO_KSAT_TEXT_MSG = "✗ Bio Ksat not a number"
 
 
 def _structural_countifs(crit_range: str, crit: str) -> str:
@@ -951,7 +961,7 @@ def _sizing_check_formula(r: int) -> str:
                 f'IF(ABS({bmp_area}-N{r})>1,"{BIO_SWALE_FOOTPRINT_MSG}",{rest})))')
 
     # Bio checks: SA:CDA, pond, media, gravel, official 72-hour rules
-    # (Ksat AB, Sv AC vs SA_bot*Ksat*3, d_sump Y vs Ksat*3/0.4), freeboard
+    # (text in Ksat AB, Ksat AB, Sv AC vs SA_bot*Ksat*3, d_sump Y vs Ksat*3/0.4), freeboard
     # (BD), then the footprint / cleanout warnings.
     enh = f'OR(E{r}="Enhanced",E{r}="Enhanced w/ Underdrain")'
     bio_check = (
@@ -960,13 +970,14 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(AA{r}<{bio["min_pond"]},"✗ d_pond < min",'
         f'IF(R{r}<{bio["min_media"]},"✗ d_media < min",'
         f'IF(U{r}<{bio["min_gravel"]},"✗ d_gravel < min",'
+        f'IF(AND(AB{r}<>"",NOT(ISNUMBER(AB{r}))),"{BIO_KSAT_TEXT_MSG}",'
         f'IF(AND({enh},AB{r}<{BIO_MIN_KSAT}),"{BIO_KSAT_MSG}",'
         f'IF(AND(E{r}="Enhanced",AC{r}>{_sa_bot(r)}*AB{r}*{BIO_TD_DAYS}),"{BIO_72H_SV_MSG}",'
         f'IF(AND(E{r}="Enhanced w/ Underdrain",Y{r}>AB{r}*{BIO_TD_DAYS}/{BIO_SUMP_NR}),"{BIO_72H_SUMP_MSG}",'
         f'IF(AND(ISNUMBER(BD{r}),BD{r}<{bio["min_fb"]}),"✗ Freeboard < 3 in",'
         + footprint(f'IF(NOT(ISNUMBER(BD{r})),"⚠ Freeboard not checked",'
                     f'IF(BE{r}<{bio["min_cln"]},"⚠ No cleanout/obs well","✓"))')
-        + ')' * 9
+        + ')' * 10
     )
 
     # Dry Swale: SA:CDA, H_cd≈d_pond, media, gravel, freeboard (BZ), cleanouts (BW),
@@ -986,12 +997,13 @@ def _sizing_check_formula(r: int) -> str:
         + '))))))'
     )
 
-    # PP: drawdown (L, numeric only — "" > 2 is TRUE in Excel) and min
+    # PP: text in Ksat (I), drawdown (L, numeric only — "" > 2 is TRUE in Excel) and min
     # reservoir depth dp (G ≥ 1.0 ft)
     pp_check = (
+        f'IF(AND(I{r}<>"",NOT(ISNUMBER(I{r}))),"{PP_KSAT_TEXT_MSG}",'
         f'IF(AND(ISNUMBER(L{r}),L{r}>2),"✗ Drawdown > 2 d",'
         f'IF(G{r}<{pp_min_gravel},"✗ d_gravel < 1 ft",'
-        f'IF({shared},"{SHARED_CDA_MSG}","✓")))'
+        f'IF({shared},"{SHARED_CDA_MSG}","✓"))))'
     )
 
     # Top-level: a structural BMP with no CDA and nothing routed in (CF = "")

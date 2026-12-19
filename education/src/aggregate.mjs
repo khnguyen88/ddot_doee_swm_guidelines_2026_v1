@@ -24,11 +24,18 @@ export const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'D
   'Grass Channel', 'Rainwater Harvesting', 'Impervious Surface Disconnection', 'Green Roof', 'Infiltration']);
 
 // Template _ifs_bmp_param: the PARAMS_BMP row whose Type AND Sub-Type match
-// exactly (Dry / Wet Swale use sub-type "—"). No row → null: the template
-// returns "" for ηr / η_media / η_gravel / multiplier, so Sv and Rv are 0.
+// (Dry / Wet Swale use sub-type "—"), compared without regard to case as
+// Excel's = does. No row → null: the template returns "" for ηr / η_media /
+// η_gravel / multiplier, so Sv and Rv are 0.
+const _PARAM_BMP_TYPES_LC = new Set([...PARAM_BMP_TYPES].map(t => t.toLowerCase()));
 export function bmpDesignFor(bmp, params) {
-  if (!PARAM_BMP_TYPES.has(bmp.type)) return null;
-  return (params.bmpDesign || {})[`${bmp.type} / ${bmp.subType ?? ''}`] || null;
+  if (!_PARAM_BMP_TYPES_LC.has(String(bmp.type ?? '').toLowerCase())) return null;
+  const design = params.bmpDesign || {};
+  const key = `${bmp.type} / ${bmp.subType ?? ''}`;
+  if (design[key]) return design[key];
+  const lk = key.toLowerCase();
+  const hit = Object.keys(design).find(k => k.toLowerCase() === lk);
+  return hit ? design[hit] : null;
 }
 
 // Warning for a PARAMS-driven BMP whose Type / Sub-Type has no PARAMS_BMP row.
@@ -42,8 +49,10 @@ function _designFor(bmp, params) {
 }
 
 // Ksat used by the template: the typed value, else the HSG default (cols I / AB).
+// Text typed in the cell (parse's invalid marker) is passed through, as the
+// template has no default then: PP Sv errors to 0 (ksatTextWarnings).
 function _ksatFor(bmp, sub, cdaRows, params) {
-  if (sub && typeof sub.ksat === 'number') return sub.ksat;
+  if (sub && (typeof sub.ksat === 'number' || isInvalidNumber(sub.ksat))) return sub.ksat;
   return defaultKsat({
     bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId ?? null,
     cdaRows, ksatTable: params.ksatByHsg,
@@ -85,9 +94,10 @@ function _svForBmp(bmp, params, cdaRows = []) {
   }
   if (!design) return 0;
   if (bmp.type === 'Permeable Pavement' && bmp.pp) {
+    const ksat = _ksatFor(bmp, bmp.pp, cdaRows, params);
+    if (isInvalidNumber(ksat)) return 0;   // template K: #VALUE! → IFERROR 0
     return ppSizingSv({
-      sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir, nReservoir: design.nReservoir,
-      ksat: _ksatFor(bmp, bmp.pp, cdaRows, params),
+      sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir, nReservoir: design.nReservoir, ksat,
     }).value;
   }
   if (bmp.type === 'Bioretention' && bmp.bio) {
@@ -142,7 +152,8 @@ function _svForBmp(bmp, params, cdaRows = []) {
 // no rows (template BMP col AR = "").
 export function cdaCoverByLandUse(cdas, cdaId) {
   if (!cdaId) return null;
-  const rows = (cdas || []).filter(c => c.cdaId === cdaId);
+  const id = String(cdaId).toLowerCase();   // CDA_IDs join case-insensitively (SUMIFS)
+  const rows = (cdas || []).filter(c => String(c.cdaId ?? '').toLowerCase() === id);
   if (!rows.length) return null;
   const out = {};
   for (const c of rows) {
@@ -162,9 +173,13 @@ function _bmpBase(bmp, cdas, params) {
   if (!design) {
     structuralRv = 0;   // AP = "" → AO·N(AP) = 0
   } else if (bmp.type === 'Permeable Pavement' && bmp.pp) {
-    structuralRv = ppRetentionValue({
+    // Text Ksat: template AQ errors to 0 except on Standard (5·Ap/100 has
+    // no Ksat term).
+    const ksat = _ksatFor(bmp, bmp.pp, cdas, params);
+    const bad = isInvalidNumber(ksat);
+    structuralRv = bad && bmp.subType !== 'Standard' ? 0 : ppRetentionValue({
       subType: bmp.subType, sa: bmp.pp.sa, dSump: bmp.pp.dSump,
-      nReservoir: design.nReservoir, ksat: _ksatFor(bmp, bmp.pp, cdas, params),
+      nReservoir: design.nReservoir, ksat: bad ? 0 : ksat,
       sv, retMultiplier: design.retMultiplier,
     }).value;
   } else if (design) {
@@ -386,12 +401,35 @@ export function rvProvidedPerBmp(bmps, cdas, params) {
 }
 
 // Ksat the template uses for a BMP (PP col I / Bio col AB): the typed value,
-// else the HSG default. Dry Swale / Wet Swale have no Ksat → null.
+// else the HSG default. Dry Swale / Wet Swale have no Ksat → null. Used by
+// the comp sheets only, which do not yet handle text in the cell: for text
+// this still returns the HSG default (the deck / education flag it through
+// ksatTextWarnings and credit as the template does).
 export function bmpKsat(bmp, cdas, params) {
   const sub = bmp.type === 'Permeable Pavement' ? bmp.pp
     : bmp.type === 'Bioretention' ? bmp.bio : null;
   if (!sub) return null;
-  return _ksatFor(bmp, sub, cdas, params);
+  const k = _ksatFor(bmp, sub, cdas, params);
+  return isInvalidNumber(k) ? _ksatFor(bmp, { ksat: null }, cdas, params) : k;
+}
+
+// = template BMP!AV's PP / Bio branch messages for text in Ksat (cols I / AB).
+export const PP_KSAT_TEXT = '✗ PP Ksat not a number';
+export const BIO_KSAT_TEXT = '✗ Bio Ksat not a number';
+
+// The ✗ for text typed in a PP / Bio Ksat cell (template AV), else [].
+export function ksatTextWarnings(bmp) {
+  if (bmp.type === 'Permeable Pavement' && isInvalidNumber(bmp.pp?.ksat)) {
+    return [`${PP_KSAT_TEXT} — BMP col I holds “${bmp.pp.ksat.text}”; the template's Sv (col K) is #VALUE!, ` +
+      (bmp.subType === 'Standard'
+        ? 'so Sv = 0 (Standard still credits Rv = 5·Ap/100, which has no Ksat term).'
+        : 'so the pavement gets no Sv and no retention credit.')];
+  }
+  if (bmp.type === 'Bioretention' && isInvalidNumber(bmp.bio?.ksat)) {
+    return [`${BIO_KSAT_TEXT} — BMP col AB holds “${bmp.bio.ksat.text}”; Sv (Eq. 3.5) has no Ksat term, but ` +
+      'the 72-hour drawdown checks (official ‘3.6 Bioretention’ C68–C73) cannot be made until it is a number.'];
+  }
+  return [];
 }
 
 // EISA 438 credit per BMP — template 'EISA_Direct' / 'EISA_TR55' "Volume
@@ -826,6 +864,10 @@ const _wF = (n, places = 2) => (n == null || !Number.isFinite(n)) ? '—' : Numb
 
 // Guidebook §3.9.1: CDA ≤ 2.5 ac (template BMP col AV warning).
 export const GC_CDA_MAX_AC = 2.5;
+// = template BMP!CZ's Grass Channel message (tests/grass-channel.test.mjs).
+export const GC_CDA = '⚠ CDA > 2.5 ac (§3.9.1)';
+// = template BMP!CY's Grass Channel message: CX (design-storm Sv) blank or text.
+export const GC_SV_MISSING = '✗ GC Sv missing';
 export const GC_TSS_NOTE = 'DOEE’s General Retention calculator counts the rest of the channel’s volume, ' +
   'V = MIN(R, S) − T, as treated volume, but Guidebook §3.9.8 does not accept grass channels ' +
   'as a TSS treatment practice. The DOEE spreadsheet is the authoritative compliance source.';
@@ -1035,11 +1077,18 @@ export function infiltrationWarnings(bmp, cda, cdas, params) {
   return out;
 }
 
-// Grass Channel Guidebook-only check (template CZ): CDA over 2.5 ac.
+// Grass Channel Sizing Check rules: the ✗ for a missing design-storm Sv
+// (template CY) and the Guidebook-only CDA over 2.5 ac (template CZ).
 export function grassChannelWarnings(bmp, cda) {
-  return cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE
-    ? [`⚠ CDA ${bmp.cdaId} is ${_wFmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`]
-    : [];
+  const out = [];
+  const sv = bmp.grassChannel?.sv;
+  if (!(typeof sv === 'number' && Number.isFinite(sv))) {
+    out.push(`${GC_SV_MISSING} — enter the design-storm volume Sv (BMP col CX); no credit until then.`);
+  }
+  if (cda && cda.postIn > GC_CDA_MAX_AC * SQFT_PER_ACRE) {
+    out.push(`${GC_CDA} — CDA ${bmp.cdaId} is ${_wFmtN(cda.postIn / SQFT_PER_ACRE, 2)} ac, over the ${GC_CDA_MAX_AC} ac limit (Guidebook §3.9.1).`);
+  }
+  return out;
 }
 
 // Rainwater Harvesting: the RWH calculator's Sv (template col CO) not entered.

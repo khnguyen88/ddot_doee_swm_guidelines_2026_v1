@@ -132,3 +132,15 @@ test('PROJECT sewer system: legacy MS4 / CSS / Non-MS4 values are kept as typed'
     assert.equal(parseWorkbook(wb).project.ms4, legacy);
   }
 });
+
+test('case-insensitive: bmpSv / Ksat find the PARAMS row and the CDA whatever the case (as the template)', async () => {
+  const { bmpParamWarnings } = await import('../src/mappings/bmp-sv.mjs');
+  const p = parseWorkbook(canonical());
+  const bio = p.bmps.find(b => b.name === 'BMP-01-BIO-A');
+  const odd = { ...bio, subType: 'ENHANCED w/ underdrain', cdaId: 'cda-1', bio: { ...bio.bio, ksat: null } };
+  const ref = { ...bio, bio: { ...bio.bio, ksat: null } };
+  assert.equal(bmpSv(odd, p), bmpSv(ref, p));
+  assert.ok(ksatFor(ref, p) > 0);
+  assert.equal(ksatFor({ ...ref, cdaId: 'cda-1' }, p), ksatFor(ref, p));
+  assert.deepEqual(bmpParamWarnings({ ...p, bmps: [odd] }), []);
+});

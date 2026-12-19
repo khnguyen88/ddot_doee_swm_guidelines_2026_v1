@@ -1,6 +1,6 @@
 # Project status
 
-**Status (2026-12-18):** v1 is the active version. A v2 rewrite is on hold; the open items below are the v1 backlog.
+**Status (2026-12-19):** v1 is the active version. A v2 rewrite is on hold; the open items below are the v1 backlog.
 
 ## What the project delivers
 
@@ -44,6 +44,16 @@
 - **Populator row limits** — every official table is capped at its real rows (General Retention 17 SDAs / 49 BMP rows, SWDB 500, DDOT MEP 33 per phase); overflow rows are dropped with a warning naming them, never written past the table.
 - **Populator bundle fix** — the single-file populator did not bundle `src/mappings/train.mjs`, so General Retention and SWDB threw "trainWarnings is not defined" and were skipped for every project. `build.js` now bundles it, and the smoke test fails if any mapping other than Rainwater Harvesting is skipped.
 
+## Closed on 2026-12-19
+
+- **Train routing past the BMP row limit** (was item 8) — a written BMP whose downstream BMP was dropped past General Retention '2. BMP Data' row 55 gets col X left blank and a warning naming both.
+- **Infiltration ηr > 1** (was item 9) — the populator now gives the template's "⚠ Infil ηr > 1 (enter as a decimal)" warning; the '3.8' file is still written.
+- **PP / Bioretention Ksat typed as text** (was item 10) — checked in Excel: the PP Sv is #VALUE! → 0 (no credit; Standard keeps 5·Ap/100), the Bio Sv is unchanged, and AV read "✓" (PP) / "—" (Bio). The template AV now shows "✗ PP Ksat not a number" / "✗ Bio Ksat not a number"; the apps no longer use the HSG default for such a cell and show the same ✗; the populator warns and writes no SWMP-BMP Calc file. The comp sheets still use the HSG default there.
+- **Case-sensitive lookups** (was item 11) — `_cdaFor` (deck, education), `bmpDesignFor`, `cdaCoverByLandUse`, `defaultKsat`'s CDA join and the populator's PARAMS / default-Ksat lookups ignore case, as the template does.
+- **Grass Channel with a blank Sv** (was item 12) — "✗ GC Sv missing" in the template (CY), deck and education; the populator warns and writes no '3.9 O-1' file.
+- **Grass Channel warning wording** (was item 13) — shared `GC_CDA` constant = the template's "⚠ CDA > 2.5 ac (§3.9.1)".
+- **Fan-out file names on Windows** (was item 14) — names that differ only in case get the -2, -3 suffix.
+
 ## Open items (v1 backlog)
 
 1. *(Closed 2026-12-18: the five newer BMP types — see above.)*
@@ -53,13 +63,6 @@
 5. **DOEE detention vs template mirror:** DOEE's '3. Detention' reads only MLD/PROW areas and zeroes PROW SDAs; the template's DOEE_DETENTION mirror computes every SDA. Project-specific detention CNs are not written (DOEE's CN cells are formulas).
 6. **The SWMP-BMP Calc output is `.xlsx` by default; an opt-in `.xlsm` copy is also offered.** The official file is `.xlsm`. Both downloads are macro-free: the VBA (only "Clear Data" buttons) is stripped so endpoint protection does not block them; the `.xlsm` differs only in package type (Excel opens it as FileFormat 52 with no VBA project; `olevba` finds no macros). Still confirm which extension DOEE accepts; spot-check a download with Microsoft Defender.
 7. **DOEE quirk, '2. BMP Data' col O:** its VLOOKUP of the BMP's SDA reads only 'Site Data' D5:E21, the rows for SDAs 1–13 ('1. Site Drainage Areas' rows 9–21), so DOEE returns #N/A in O (and Y) for BMPs in SDAs 14–17. The template's DOEE_BMP_DATA N looks the SDA up over all 20 rows and computes a real minimum vehicular volume instead. Expect that difference only on sites with more than 13 SDAs; none of the samples has one.
-8. **Train routing past the BMP row limit:** when a project has more than 49 BMP rows, the populator drops the overflow rows from General Retention '2. BMP Data', but an upstream BMP that is written can still name a dropped downstream BMP in col X. DOEE's SUMIFS then routes its volume nowhere. Clear col X (with a warning) when the downstream BMP was dropped.
-9. **Infiltration ηr > 1:** the template (CZ) and the summary deck warn "⚠ Infil ηr > 1 (enter as a decimal)"; the populator does not.
-10. **PP / Bioretention Ksat typed as text:** the template's Sv errors (#VALUE!), but the apps treat the text as blank and fall back to the HSG default Ksat, so they credit storage the template does not. Read it as `isInvalidNumber` and credit 0, as Green Roof and Infiltration already do.
-11. **Case-sensitive lookups in the deck:** `_cdaFor` (summary deck and education) compares CDA_ID exactly and the engine's `bmpDesignFor` compares Type / Sub-Type exactly, while the template's lookups (and the one-CDA-per-BMP check) ignore case. A BMP whose CDA_ID or Sub-Type differs only in case loses its page's CDA cap trace or PARAMS row there.
-12. **Grass Channel with a blank Sv:** every other newer type fails the Sizing Check with ✗ when its key input is blank (RWH Sv, Disconnection SAp, Green Roof SA/d, Infiltration SA/d), but a Grass Channel with blank CX gets zero credit while AV shows "—". Add a "✗ GC Sv missing" rule (template CY, deck and education).
-13. **Grass Channel warning wording:** the template says "⚠ CDA > 2.5 ac (§3.9.1)", while the deck and education build their own sentence; the other newer types export the template text verbatim. Add a shared `GC_CDA` constant.
-14. **Fan-out file names on Windows:** `fan-out.mjs` tells names apart case-sensitively, so BMPs named `BMP-a` and `BMP-A` produce files that clash on a Windows file system or in a zip.
 15. **SWDB 'BMPs' X / Y** ("Enhanced w/ underdrain", "Infiltration sump") are still left blank; Y could now be filled from the Infiltration inputs.
 
 ## Lessons learned (keep for any rewrite)
