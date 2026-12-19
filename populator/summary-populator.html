@@ -68,7 +68,6 @@ body {
 
 .phases { display: flex; gap: 14px; }
 .phases label { font-size: 13px; cursor: pointer; }
-.output-format label { font-size: 13px; cursor: pointer; }
 .format-hint { font-size: 12px; color: var(--muted, #666); margin-top: 6px; }
 
 .btn-primary {
@@ -1270,16 +1269,11 @@ function putPart(zip, path, content) {
   zip.file(path, content, { createFolders: false, ...(prev ? { date: prev.date } : {}) });
 }
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const XLSM_MIME = 'application/vnd.ms-excel.sheet.macroEnabled.12';
 const XLSX_MAIN_CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
-const XLSM_MAIN_CT = 'application/vnd.ms-excel.sheet.macroEnabled.main+xml';
 
-// format 'xlsx' (default) → plain workbook package.
-// format 'xlsm' → the same macro-free package (no VBA project, no macro
-// bindings) whose workbook part is typed macroEnabled.main+xml, as Excel
-// requires for a file named .xlsm. Only the package type differs.
+// Every output is a plain macro-free .xlsx package; no other format is written.
 async function saveXlsx(xlsx, { format = 'xlsx' } = {}) {
-  if (format !== 'xlsx' && format !== 'xlsm') throw new Error(`saveXlsx: unknown format "${format}"`);
+  if (format !== 'xlsx') throw new Error(`saveXlsx: unknown format "${format}" (only .xlsx is written)`);
   // Write back any mutated sheet XMLs.
   for (const sheetName of xlsx.sheetDirty) {
     const xml = xlsx.sheetXml[sheetName];
@@ -1293,13 +1287,13 @@ async function saveXlsx(xlsx, { format = 'xlsx' } = {}) {
   }
 
   await stripMacros(xlsx.zip);
-  await setWorkbookContentType(xlsx.zip, format === 'xlsm' ? XLSM_MAIN_CT : XLSX_MAIN_CT);
+  await setWorkbookContentType(xlsx.zip, XLSX_MAIN_CT);
 
   const out = await xlsx.zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
-    mimeType: format === 'xlsm' ? XLSM_MIME : XLSX_MIME,
+    mimeType: XLSX_MIME,
   });
   return out;
 }
@@ -1345,24 +1339,16 @@ async function stripMacros(zip) {
   }
 }
 
-// Type the workbook part (stripMacros has already made it the plain type).
-// The same xlsx object may be saved as both formats, so set it explicitly.
-// If an .xlsm is requested but the workbook part's Override can't be found
-// (e.g. an unusual user-supplied override blank), throw rather than write an
-// .xlsx-typed package under an .xlsm name, which Excel refuses to open.
+// Type the workbook part as a plain workbook (stripMacros normally has already
+// done so; this also covers an unusual user-supplied override blank).
 async function setWorkbookContentType(zip, contentType) {
-  const required = contentType === XLSM_MAIN_CT;
-  const fail = (why) => {
-    if (required) throw new Error(`Cannot save as .xlsm: ${why} for /xl/workbook.xml in [Content_Types].xml`);
-  };
   const ctFile = zip.file('[Content_Types].xml');
-  if (!ctFile) return fail('no [Content_Types].xml part');
+  if (!ctFile) return;
   const ct = await ctFile.async('string');
   // Opening tag only, so both <Override .../> and <Override ...></Override> match.
-  const tag = /<Override\b[^>]*\bPartName="\/xl\/workbook\.xml"[^>]*>/.exec(ct)?.[0];
-  if (!tag) return fail('no Override');
-  if (!/\bContentType="[^"]*"/.test(tag)) return fail('no ContentType on the Override');
-  const newTag = tag.replace(/\bContentType="[^"]*"/, `ContentType="${contentType}"`);
+  const tag = /<Override[^>]*PartName="\/xl\/workbook\.xml"[^>]*>/.exec(ct)?.[0];
+  if (!tag || !/ContentType="[^"]*"/.test(tag)) return;
+  const newTag = tag.replace(/ContentType="[^"]*"/, `ContentType="${contentType}"`);
   if (newTag !== tag) putPart(zip, '[Content_Types].xml', ct.replace(tag, () => newTag));
 }
 
@@ -1482,9 +1468,8 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
       for (const [sheet, entries] of Object.entries(bySheet)) {
         await setCells(workbook, sheet, entries);
       }
-      for (const o of await saveOutputs(workbook, entry.filename, mapping, options)) {
-        outputs.push(entry.bmpName === undefined ? o : { ...o, bmpName: entry.bmpName });
-      }
+      const o = { filename: entry.filename, blob: await saveXlsx(workbook) };
+      outputs.push(entry.bmpName === undefined ? o : { ...o, bmpName: entry.bmpName });
     }
     return { targetId: mapping.id, outputs, warnings };
   }
@@ -1537,9 +1522,7 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
     await setCells(xlsx, sheet, entries);
   }
 
-  const saved = await saveOutputs(xlsx, mapping.filename, mapping, options);
-  if (saved.length > 1) return { targetId: mapping.id, outputs: saved, warnings };
-  return { targetId: mapping.id, filename: saved[0].filename, blob: saved[0].blob, warnings };
+  return { targetId: mapping.id, filename: mapping.filename, blob: await saveXlsx(xlsx), warnings };
 }
 
 // "General Retention '2. BMP Data' holds 49 BMP rows (rows 7–55); 1 row not
@@ -1553,17 +1536,6 @@ function rowLimitWarning(table, dropped) {
   const names = dropped.slice(0, 10).map(nameOf).join(', ');   // at most 10 names
   return `${label} holds ${table.maxRows} ${noun} (rows ${table.firstDataRow}–${last}); ` +
     `${n} row${n === 1 ? '' : 's'} not written: ${names}${n > 10 ? ` … and ${n - 10} more` : ''}`;
-}
-
-// The .xlsx output, plus — for mappings that offer it (SWMP-BMP Calc) and only
-// when options.xlsm is set — a macro-free .xlsm copy with the same base name.
-async function saveOutputs(workbook, filename, mapping, options) {
-  const out = [{ filename, blob: await saveXlsx(workbook) }];
-  if (options.xlsm && mapping.xlsmCopy) {
-    out.push({ filename: filename.replace(/\.xlsx$/i, '') + '.xlsm',
-               blob: await saveXlsx(workbook, { format: 'xlsm' }), copy: true });
-  }
-  return out;
 }
 async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
   const parsed = wbOrParsed?.SheetNames ? parseWorkbook(wbOrParsed) : wbOrParsed;
@@ -1589,9 +1561,7 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
       const result = await applyMapping(mapping, parsed, blankBytes, options);
       if (Array.isArray(result.outputs)) {
         for (const o of result.outputs) {
-          // An .xlsm copy repeats its .xlsx twin; show the warnings once.
-          const warnings = o.copy ? [] : result.warnings;
-          const out = { targetId: result.targetId, filename: o.filename, blob: o.blob, warnings };
+          const out = { targetId: result.targetId, filename: o.filename, blob: o.blob, warnings: result.warnings };
           if (o.bmpName !== undefined) out.bmpName = o.bmpName;
           outputs.push(out);
         }
@@ -3081,6 +3051,9 @@ const target_2 = (() => {
 // tabs. staticCells array is therefore empty.
 //
 // Signature sheets pick up likely template drift indicators.
+
+
+
 return {
   id: 'swdb-prow',
   filename: 'SWDB Template for PROW Information.xlsx',
@@ -3492,10 +3465,7 @@ return {
   id: 'swmp-bmp-calc',
   filename: 'SWMP-BMP Calc Spreadsheet.xlsx',
   blankVersion: '2020-11-25',
-  // The official blank is an .xlsm. With options.xlsm the orchestrator also
-  // emits a macro-free .xlsm copy of each output (same cells; VBA still
-  // stripped). Default output stays .xlsx.
-  xlsmCopy: true,
+  // The official blank is an .xlsm; every output is a macro-free .xlsx.
   // Only assert the sheets present in the Minnesota Ave BMP set (PP, Bio, Trees).
   // 3.9 O-2 Dry Swale exists in the blank but no Dry Swale BMPs are in the fixture.
   signatureSheets: [
@@ -3865,7 +3835,6 @@ const state = {
   templateFilename: null,
   overrides: {},         // targetId → { bytes, filename, error? }
   phases: ['30% Phase'], // DDOT MEP phases
-  xlsm: false,           // also emit a macro-free .xlsm copy of each SWMP-BMP Calc output
   stage: 'load',         // 'load' | 'populate' | 'done'
   results: null,         // populateAll output
 };
@@ -3901,21 +3870,12 @@ function renderLoad() {
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-title">④ Output Format</div>
-        <div class="output-format">
-          <label><input type="checkbox" id="xlsmOpt" aria-describedby="xlsmHint" ${state.xlsm ? 'checked' : ''}> Also download SWMP-BMP Calc as .xlsm (macro-free)</label>
-        </div>
-        <div class="format-hint" id="xlsmHint">Every file is .xlsx by default. The .xlsm copy matches the official SWMP-BMP Calc file type; like the .xlsx it contains no macros.</div>
-      </div>
-
       <button class="btn-primary" id="populateBtn" ${canPopulate ? '' : 'disabled'}>Populate</button>
     </div>
   `;
 
   document.getElementById('templateInput').addEventListener('change', onTemplateChosen);
   document.getElementById('populateBtn').addEventListener('click', doPopulate);
-  document.getElementById('xlsmOpt').addEventListener('change', (e) => { state.xlsm = e.target.checked; });
   for (const cb of main.querySelectorAll('.phases input')) {
     cb.addEventListener('change', (e) => {
       if (e.target.checked) state.phases.push(e.target.value);
@@ -3996,7 +3956,7 @@ async function doPopulate() {
   state.results = await populateAll(state.parsed, {
     mappings: ALL_MAPPINGS,
     blanks,
-    options: { phases: state.phases, xlsm: state.xlsm },
+    options: { phases: state.phases },
   });
   state.stage = 'done';
   render();
@@ -4030,6 +3990,8 @@ function renderDone() {
         `).join('')}
       </div>
 
+      <div class="format-hint" id="xlsxNote">SWMP-BMP Calc outputs are macro-free .xlsx files; to use DOEE's .xlsm, copy the values into it yourself.</div>
+
       <div style="display: flex; gap: 10px;">
         <button class="btn-primary" id="zipBtn">Download all as ZIP</button>
         <button class="btn-secondary" id="resetBtn">Start over</button>
@@ -4049,7 +4011,6 @@ function renderDone() {
     state.templateFilename = null;
     state.overrides = {};
     state.phases = ['30% Phase'];
-    state.xlsm = false;
     state.stage = 'load';
     state.results = null;
     render();
