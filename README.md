@@ -12,7 +12,7 @@ Open any of the four apps directly in a browser — no install, works offline on
 |---|---|---|
 | **Summary Calculator** | [📄 Open](https://khnguyen88.github.io/ddot_doee_swm_guidelines_2026_v1/summary-calculator.html) | Loads a filled template → produces a print-ready DOEE submission deck |
 | **Populator** | [📝 Open](https://khnguyen88.github.io/ddot_doee_swm_guidelines_2026_v1/populator.html) | Loads a filled template → populates all official DOEE/DDOT submission workbooks |
-| **Education** | [🎓 Open](https://khnguyen88.github.io/ddot_doee_swm_guidelines_2026_v1/education.html) | Pedagogical walkthrough with step-by-step arithmetic for every page (2 bundled demos: Minnesota Ave + Multi-Use Trail/EISA 438) |
+| **Education** | [🎓 Open](https://khnguyen88.github.io/ddot_doee_swm_guidelines_2026_v1/education.html) | Pedagogical walkthrough with step-by-step arithmetic for every page (3 bundled demos: Minnesota Ave, Multi-Use Trail/EISA 438, BMP Types) |
 | **Comp Sheets** | [📐 Open](https://khnguyen88.github.io/ddot_doee_swm_guidelines_2026_v1/comp-sheets.html) | Loads a filled template → one computation sheet per Bioretention / Dry Swale / Permeable Pavement BMP (print or live-formula Excel) |
 
 Landing page with all four + reference downloads: [`khnguyen88.github.io/ddot_doee_swm_guidelines_2026_v1`](https://khnguyen88.github.io/ddot_doee_swm_guidelines_2026_v1/)
@@ -30,6 +30,7 @@ The master project workbook. Fill in project info, drainage areas, BMPs, and lan
   - [`SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx`](SW_Required_Provided_DOEE_EISA438_SAMPLE_MinnesotaAve.xlsx) — DDOT PROW streetscape (10 SDAs, DOEE MLD, mixed BMPs)
   - [`SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx`](SW_Required_Provided_DOEE_EISA438_SAMPLE_Trail.xlsx) — Multi-Use Trail retrofit (1 SDA mixed-HSG, EISA 438 applies)
   - [`SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx`](SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx) — Dry Swale DOEE-vs-Actual comparison: one swale sized with DOEE Eq. 3.23 (Sv 893.36 cf) and the same swale with BMP col CA `Swale Method` = Actual, which replaces `SA_avg·d_pond` with check-dam wedge storage (Sv 589.36 cf). DOEE is the default and what the official SWMP-BMP Calc computes; Actual is a deviation the DOEE reviewer must accept. It also demonstrates **treatment trains**: each bioretention cell overflows 189.56 cf to a swale (BMP col CD `Downstream BMP`), which lifts the DOEE swale's credit to R = 269.17 + 189.56 = 458.73 cf; the Actual swale stays storage-limited at 353.62 cf and passes 105.11 cf on.
+  - [`SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx`](SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx) — one BMP per newer DOEE type / sub-type, each on its own CDA: Grass Channel (not amended / Amended Soils, Guidebook §3.9 O-1), Rainwater Harvesting (§3.3, Sv typed from DOEE's RWH calculator), Impervious Surface Disconnection (D-1 A/B, D-1 C/D, D-2, D-3, §3.4), Green Roof (Extensive / Intensive / Intensive Irrigated, §3.2 Eq. 3.1) and Infiltration (Trench / Basin, §3.8). The first grass channel overflows to the infiltration trench as a treatment train.
 
 **Open the blank in Excel.** It has 15 sheets:
 
@@ -38,7 +39,7 @@ The master project workbook. Fill in project info, drainage areas, BMPs, and lan
 | **Project header** | `PROJECT` | Fill in project name/number, LOD area, **two rainfall fields** (Retention Target `1.2"` default · EISA 438 Depth `1.7"`), trigger (MLD/MSI/PROW), and EISA §438 applicability |
 | **Reference** | `PARAMS` | Don't edit — Rv coefficients, CN table, detention storm depths |
 | **Land cover inputs** | `SDA_Existing`, `SDA_Proposed`, `CDA_Existing`, `CDA_Proposed` | Four sheets: pre-development vs. proposed, same row shape. Each has one row per drainage area × land use × HSG. `_Proposed` dropdowns include `BMP` as a land use; `_Existing` does not. The Proposed summaries cross-check against Existing with an **Area Match?** flag. `CDA_Proposed` / `CDA_Existing` col K (**Fits SDA Land Cover?**) flags a land cover whose area, summed over an SDA's CDAs, exceeds that SDA's area on `SDA_Proposed` / `SDA_Existing` (HSG counts for pervious covers only); `Area_Summary` M2 rolls both up |
-| **BMP inputs** | `BMP` | Enter one row per BMP (name, parent SDA/CDA, type, dimensions). Ksat and max-credit auto-fill from CDA land cover. Give each structural BMP its own CDA — the Sizing Check (col AV) flags `⚠ CDA shared with another BMP` and `Area_Summary` N2 rolls it up. **Treatment trains** (cols CD–CH, 86 columns in all): pick a `Downstream BMP` and the BMP's unretained volume (CG, official General Retention col U) is added to the downstream BMP's cap (CE = Q, CF = R = Max BMP Credit + Q), exactly as the official '2. BMP Data' cols P–U and X do; Rv Applied (AS) = MIN(structural Rv, R) + trees. The Train Check (CH) flags self, missing, duplicate, tree-row and looped routings (loops of 2–4 BMPs; longer loops show as an Excel circular reference); `Area_Summary` O2 rolls it up. Retention counts in the SDA of the BMP that holds it |
+| **BMP inputs** | `BMP` | Enter one row per BMP (name, parent SDA/CDA, type, dimensions). Ksat and max-credit auto-fill from CDA land cover. Give each structural BMP its own CDA — the Sizing Check (col AV) flags `⚠ CDA shared with another BMP` and `Area_Summary` N2 rolls it up. **Treatment trains** (cols CD–CH, 104 columns in all, A..CZ): pick a `Downstream BMP` and the BMP's unretained volume (CG, official General Retention col U) is added to the downstream BMP's cap (CE = Q, CF = R = Max BMP Credit + Q), exactly as the official '2. BMP Data' cols P–U and X do; Rv Applied (AS) = MIN(structural Rv, R) + trees. The Train Check (CH) flags self, missing, duplicate, tree-row and looped routings (loops of 2–4 BMPs; longer loops show as an Excel circular reference); `Area_Summary` O2 rolls it up. Retention counts in the SDA of the BMP that holds it |
 | **Auto-calculated outputs** (don't edit) | `CORRECT_MEP_SUMMARY`, `EISA_DIRECT`, `EISA_TR55`, `DOEE_SDA`, `DOEE_BMP_DATA`, `DOEE_DETENTION` (SDA-keyed), `DOEE_DETENTION_BMP` (CDA-keyed, per BMP), `DOEE_COMPLIANCE` | Mirrors of the DOEE compliance calc sheets. All formulas auto-update from your SDA/CDA/BMP entries |
 
 > **Schema change — 2026-11:** The single `SDA` and `CDA` sheets were split into `_Existing` + `_Proposed` pairs because `BMP` as a land use has no coherent pre-development identity. Rainfall also split: SDA/CDA retention calcs use `PROJECT_Rainfall_Retention` (default 1.2″); EISA 438 calcs use `PROJECT_Rainfall_EISA` (fixed 1.7″). Templates filled before this change cannot be loaded by the current apps — regenerate from the blank template with `python -m workbook`.
@@ -75,8 +76,8 @@ Targets filled:
 | General Retention Compliance Calculator | Full — project header + per-SDA + per-BMP |
 | DDOT MEP Worksheet | Full — user-selected phases |
 | SWDB PROW Import Template | Full — Drainage Areas + BMPs sheets (`.xlsx` with sheet protection; written at XML level) |
-| SWMP-BMP Calc Spreadsheet (`.xlsx`; official blank is `.xlsm`) | **One output file per BMP** (fan-out). Each clone of the DOEE blank gets only its one BMP's cells populated on its type-specific sheet (3.5 PP / 3.6 Bio / 3.9 O-2 Dry Swale / 3.9 O-3 Wet Swale / 3.14 Trees). VBA removed (output is macro-free `.xlsx`) |
-| Rainwater Harvesting Calculator | Skipped unless the template has an RWH BMP |
+| SWMP-BMP Calc Spreadsheet (`.xlsx`; official blank is `.xlsm`) | **One output file per BMP** (fan-out). Each clone of the DOEE blank gets only its one BMP's cells populated on its type-specific sheet (3.2 Green Roof / 3.4 Disconnection / 3.5 PP / 3.6 Bio / 3.8 Infiltration / 3.9 O-1 Grass Channel / 3.9 O-2 Dry Swale / 3.9 O-3 Wet Swale / 3.14 Trees; Rainwater Harvesting has no SWMP-BMP Calc sheet). VBA removed (output is macro-free `.xlsx`) |
+| Rainwater Harvesting Calculator | One calculator per RWH BMP (CDA impervious / compacted cover in L7 / L9); skipped unless the template has an RWH BMP. Its 'Storage Volume Results (in ft3)' row 20 Sv is typed back into the template (BMP col CO) |
 
 ### Rebuilding the template or webapps (developers only)
 
@@ -89,6 +90,7 @@ python -m workbook
 python -m workbook.sample                 # Minnesota Ave
 python -m workbook.sample_trail           # Multi-Use Trail (EISA 438)
 python -m workbook.sample_two_methods     # Dry Swale DOEE vs Actual
+python -m workbook.sample_bmp_types       # one BMP per newer DOEE type
 python -m workbook.comp_sheets           # comp sheet Excel blanks
 
 # Sync engines (byte-identical calc/aggregate/parse from summary_calculator to education + comp_sheets)
@@ -153,9 +155,9 @@ Official DOEE/DDOT calculation tools required for SWMP submissions.
 
 ### 4. Education — `education/education.html`
 
-Pedagogical walkthrough of the full DOEE / EISA 438 compliance process. Every page shows the equation, the substitution with actual project values, and the arithmetic result. Bundled demos for both samples (Minnesota Ave + Multi-Use Trail).
+Pedagogical walkthrough of the full DOEE / EISA 438 compliance process. Every page shows the equation, the substitution with actual project values, and the arithmetic result. Bundled demos for three samples (Minnesota Ave, Multi-Use Trail, BMP Types).
 
-**To use:** open [`education/education.html`](education/education.html), click a demo button (or load your own filled template). The deck covers Compliance Landscape, Project Triggers, SWRv per SDA, each BMP sizing, MEP, **EISA 438 in all three methods** (Direct, TR-55, TR-16 Exhibit 2-7A lookup), Three-Method Comparison with "Why they diverge" narrative, Detention, Site Compliance, plus the full TR-16 exhibit as an appendix.
+**To use:** open [`education/education.html`](education/education.html), click a demo button (or load your own filled template). The deck covers Compliance Landscape, Project Triggers, SWRv per SDA, each BMP sizing (Permeable Pavement, Bioretention, Dry Swale, Grass Channel, Rainwater Harvesting, Impervious Surface Disconnection, Green Roof, Infiltration, trees), MEP, **EISA 438 in all three methods** (Direct, TR-55, TR-16 Exhibit 2-7A lookup), Three-Method Comparison with "Why they diverge" narrative, Detention, Site Compliance, plus the full TR-16 exhibit as an appendix.
 
 ### 5. Comp Sheets — `comp_sheets/comp-sheets.html`
 

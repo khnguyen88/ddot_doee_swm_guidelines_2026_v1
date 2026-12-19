@@ -15,10 +15,24 @@ export const fmtN = (n, places = 0) => {
 
 import {
   ppSizingSv, ppDrawdownDays, ppRetentionValue, defaultKsat, PP_TF_DAYS, bioSizingSv, drySwaleSizingSv, rvFromSv, maxBmpCredit, treeRetentionCredit,
-  bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE,
-  bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT,
+  bioFreeboardFt, drySwaleFreeboardFt, SQFT_PER_ACRE, grassChannelRv, GC_RV_FACTOR, GC_RV_FACTOR_AMENDED,
+  bioInfiltrationCheck, BIO_TD_DAYS, BIO_SUMP_NR, BIO_MIN_KSAT, disconnectionRv, DISC_RATE, DISC_SWMP_ROW,
+  greenRoofSv, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR,
+  infiltrationDmax, infiltrationSv, INF_TF_DAYS, INF_TD_DAYS, INF_BASIN_SUBTYPE,
 } from './calc.mjs';
-import { rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs, cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
+import { isInvalidNumber } from './parse.mjs';
+import {
+  infiltrationInputs, rvProvidedPerSda, swrvComplianceTableRows, bmpDesignFor, bmpParamWarning, bmpOutputs,
+  cdaCoverByLandUse, trainOutputs, sharedCdaBmps, TRAIN, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING,
+  GC_TSS_NOTE, RWH_SV_MISSING, RWH_SV_NOTE, RWH_TSS_NOTE,
+  DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF, DISC_IMPERVIOUS_LAND_USES, DISC_DESC,
+  GR_SA_MISSING, GR_D_MISSING, GR_D_MIN, GR_CDA_RATIO, GR_ETA1_TEXT, GR_ETA2_TEXT, GR_ETA1_ZERO,
+  NO_BMP_COVER, FOOTPRINT_MSG_FMT, GR_FOOTPRINT, GR_MWR_DEFAULT,
+  INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX, INF_BASIN_POND,
+  INF_CDA, INF_FOOTPRINT, INF_ETA_PCT, INF_KSAT_DEFAULT,
+  cdaFootprintWarnings, restrictiveHsg, grassChannelWarnings, rwhWarnings,
+  disconnectionWarnings, greenRoofWarnings, infiltrationWarnings,
+} from './aggregate.mjs';
 
 export function renderSheetShell({ title, sub, body, footer, landscape = false }) {
   const cls = landscape ? 'calc-sheet landscape' : 'calc-sheet';
@@ -202,10 +216,32 @@ export function renderCdaPostSheet(project, cdas) {
   );
 }
 
+// The Sizing Check messages live in the shared engine (aggregate.mjs); kept
+// exported here for the deck's tests.
+export { RWH_SV_MISSING, DISC_SAP_MISSING, DISC_SAP_MIN, DISC_SOIL, DISC_ROOF, DISC_IMPERVIOUS_LAND_USES, GR_SA_MISSING, GR_D_MISSING, GR_D_MIN, GR_CDA_RATIO, GR_ETA1_TEXT, GR_ETA2_TEXT, GR_ETA1_ZERO, NO_BMP_COVER, FOOTPRINT_MSG_FMT, GR_FOOTPRINT, GR_MWR_DEFAULT, INF_SA_MISSING, INF_D_MISSING, INF_KSAT_TEXT, INF_ETA, INF_KSAT_MIN, INF_DMAX, INF_BASIN_POND, INF_CDA, INF_FOOTPRINT, INF_ETA_PCT, INF_KSAT_DEFAULT, cdaFootprintWarnings };
+
 const PP_FOOTER  = 'DOEE Guidebook §3.5 · Permeable Pavement';
 const BIO_FOOTER = 'DOEE Guidebook §3.6 · Bioretention';
 const SWALE_FOOTER = 'DOEE Guidebook §3.9 O-2 Dry Swale · DDOT §33.14.5';
 const WET_SWALE_FOOTER = 'DOEE Guidebook §3.9 O-3 Wet Swale';
+const GRASS_CHANNEL_FOOTER = "DOEE Guidebook §3.9 O-1 Grass Channel; SWMP-BMP Calc '3.9 O-1' E22";
+const RWH_FOOTER = 'DOEE Guidebook §3.3 Rainwater Harvesting; DOEE Rainwater Harvesting calculator v3.1';
+// General Retention 'BMP Types': Rainwater Harvesting factor 1.
+const RWH_RV_FACTOR = 1;
+const DISC_FOOTER = 'DOEE Guidebook §3.4 Impervious Surface Disconnection; ' +
+  'SWMP-BMP Calc ‘3.4 Impervious Surface Discon.’ D26:D29';
+const DISC_COVER_NOTE = 'DOEE counts the receiving area as land cover in the CDA: compacted cover for ' +
+  'D-1 and D-3, natural cover for D-2 (Guidebook §3.4.8; SWMP-BMP Calc ‘3.4’ text box). The DOEE ' +
+  'spreadsheet is the authoritative compliance source.';
+const GR_FOOTER = 'DOEE Guidebook §3.2 Green Roof; SWMP-BMP Calc ‘3.2 Green Roof’ C35';
+const GR_IRRIGATION_NOTE = 'Only intensive roofs may be irrigated (§3.2.5); extensive roofs must not have ' +
+  'permanent irrigation. The official C34 Irrigation choice is “Irrigated” for Sub-Type Intensive ' +
+  'Irrigated and “Non-irrigated” otherwise; an irrigated roof keeps half the storage (C35 × 0.5).';
+const GR_AUTH_NOTE = 'Rv = Sv (Guidebook §3.2.8; official C36 = C35). The DOEE spreadsheet is the ' +
+  'authoritative compliance source.';
+const INF_FOOTER = 'DOEE Guidebook §3.8 Infiltration; SWMP-BMP Calc ‘3.8 Infiltration’ C47 / C49';
+const INF_AUTH_NOTE = 'Rv = Sv (Guidebook §3.8.8; official C50 = C49). The DOEE spreadsheet is the ' +
+  'authoritative compliance source.';
 const TREE_FOOTER = 'DOEE Guidebook §3.14 · Tree Credits';
 
 const SWALE_ACTUAL_NOTE = 'Actual mode replaces DOEE\u2019s SA_avg × d_pond with check-dam wedge storage. ' +
@@ -227,12 +263,6 @@ function _cdaFor(bmp, cdas) {
            cover: cdaCoverByLandUse(cdas, bmp.cdaId), rows };
 }
 
-// Most restrictive HSG (D > C > B > A) with area in the CDA — the default-Ksat source.
-function _scRestrictiveHsg(cda) {
-  if (!cda) return null;
-  return ['D', 'C', 'B', 'A'].find(h =>
-    cda.rows.some(r => r.hsg === h && ((r.postIn ?? r.areaIn) || 0) > 0)) || null;
-}
 
 // Rv applied block (template cols AN..AS, CD..CH): structural Rv capped at
 // R = P + Q — P = CDA Max BMP Credit (1.7″ runoff from the CDA land cover,
@@ -315,7 +345,7 @@ function _renderPp(project, bmp, cda, params, link = null) {
     bmpType: bmp.type, subType: bmp.subType, cdaId: bmp.cdaId,
     cdaRows: cda ? cda.rows : [], ksatTable: params.ksatByHsg,
   });
-  const hsg = _scRestrictiveHsg(cda);
+  const hsg = restrictiveHsg(cda);
   const ksatSource = typed ? 'typed on the BMP row'
     : ksat > 0 ? `default from most restrictive HSG ${hsg} in ${bmp.cdaId}`
     : `no infiltration credit: sub-type ${bmp.subType} has no default, or no HSG in the CDA`;
@@ -328,7 +358,7 @@ function _renderPp(project, bmp, cda, params, link = null) {
     ['η_r (reservoir porosity)', `${design.nReservoir}`],
     ['Ksat',          `${ksat} ft/d (${ksatSource})`],
     ['t_f (fill time)', `${PP_TF_DAYS} d`],
-    ['Ret. Multiplier', `${design.retMultiplier}`],
+    ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
   const svTrace = ppSizingSv({ sa: bmp.pp.sa, dReservoir: bmp.pp.dReservoir,
     nReservoir: design.nReservoir, ksat });
@@ -406,7 +436,7 @@ function _renderBio(project, bmp, cda, params, link = null) {
     ['d_pond',    `${fmtN(bmp.bio.dPond, 2)} ft`],
     ['η_media',   `${design.nMedia}`],
     ['η_gravel',  `${design.nGravel}`],
-    ['Ret. Multiplier', `${design.retMultiplier}`],
+    ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
 
   const svBreakdown = _scMediaPondLines(bmp.bio, design, svTrace, 'Eq. 3.5');
@@ -538,7 +568,7 @@ function _renderDrySwale(project, bmp, cda, params, link = null) {
     ['d_pond',   `${fmtN(s.dPond, 2)} ft`],
     ['η_media',  `${design.nMedia}`],
     ['η_gravel', `${design.nGravel}`],
-    ['Ret. Multiplier', `${design.retMultiplier}`],
+    ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
   ]);
 
   const doeeBlock = renderBlock('STORAGE VOLUME — DOEE Eq. 3.23',
@@ -601,12 +631,240 @@ function _renderWetSwale(project, bmp, cda, params, link = null) {
         ['CDA', bmp.cdaId || '—'],
         ['Permanent pool volume', `${fmtN(pool)} cf`],
         ['Extended detention volume', `${fmtN(ed)} cf`],
-        ['Ret. Multiplier', `${design.retMultiplier}`],
+        ['Ret. Multiplier', `${design.retMultiplier ?? '—'}`],
       ])) +
       renderBlock('STEP 1 — Storage Volume (Sv)',
         _scLine(`Sv = pool volume + ED volume = ${_scF(pool)} + ${_scF(ed)} = ${_scF(sv)} cf`, true)) +
       _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link),
     footer: WET_SWALE_FOOTER,
+  });
+}
+
+// Warning when the PARAMS Ret. Multiplier the template credits differs from
+// the factor hard-coded in the official SWMP-BMP Calc sheet (PARAMS is
+// locked and validate_doee_calc_parity.py pins them, so normally silent).
+// `source` names the official sheet holding the factor.
+export function paramsMultiplierWarning(paramsMult, officialFactor, sv, source = 'SWMP-BMP Calc') {
+  const ok = typeof paramsMult === 'number' && Math.abs(paramsMult - officialFactor) < 1e-9;
+  if (ok) return '';
+  const shown = typeof paramsMult === 'number' ? String(paramsMult) : '—';
+  return renderWarn(`⚠ PARAMS Ret. Multiplier ${shown} differs from the official ${source} ` +
+    `factor ${officialFactor}; the official calculator will report ${_scF((sv || 0) * officialFactor)} cf.`);
+}
+
+// Grass Channel — SWMP-BMP Calc '3.9 O-1': D22 Sv = design-storm volume
+// (entered, template col CX), E22 Rv = 0.3·Sv amended / 0.1·Sv not amended.
+function _renderGrassChannel(project, bmp, cda, params, link = null) {
+  const design = bmpDesignFor(bmp, params);
+  const amended = bmp.subType === 'Amended Soils';
+  const sv = bmp.grassChannel.sv || 0;
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const official = grassChannelRv(sv, amended);
+  const f = amended ? GC_RV_FACTOR_AMENDED : GC_RV_FACTOR;
+  const rvTrace = rvFromSv(sv, mult);
+  const cdaWarn = grassChannelWarnings(bmp, cda).map(w => renderWarn(w)).join('');
+  return renderSheetShell({
+    title: `${bmp.name} — Grass Channel`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Soil amendment', amended ? 'Amended Soils (official C22 = "Yes")' : 'Not amended (Sub-Type "—", official C22 = "No")'],
+        ['Design-storm volume', `${fmtN(sv)} cf`],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('STEP 1 — Storage Volume (Sv)',
+        _scLine(`Sv = design-storm volume (Guidebook Eq. 3.22, SWRv or other design storm) = ${_scF(sv)} cf   [official D22]`, true) +
+        cdaWarn) +
+      renderBlock('OFFICIAL RETENTION VALUE',
+        _scLine(`Rv = IF(amended, ${GC_RV_FACTOR_AMENDED} × Sv, ${GC_RV_FACTOR} × Sv) = ${f} × ${_scF(sv)} = ${_scF(official.value)} cf   [official E22, ${amended ? 'amended soils' : 'not amended'}]`, true) +
+        paramsMultiplierWarning(design.retMultiplier, f, sv)) +
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link) +
+      renderNote(GC_TSS_NOTE),
+    footer: GRASS_CHANNEL_FOOTER,
+  });
+}
+
+// Rainwater Harvesting — the Sv comes from DOEE's separate Rainwater
+// Harvesting calculator (template col CO); General Retention '2. BMP Data'
+// S = Sv, 'BMP Types' factor 1, T = MIN(S, R) (Guidebook §3.3.4).
+function _renderRwh(project, bmp, cda, params, link = null) {
+  const design = bmpDesignFor(bmp, params);
+  const entered = bmp.rwh.sv;
+  const missing = !(typeof entered === 'number' && Number.isFinite(entered));
+  const sv = missing ? 0 : entered;
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const rvTrace = rvFromSv(sv, mult);
+  const missingWarn = rwhWarnings(bmp).map(w => renderWarn(w)).join('');
+  return renderSheetShell({
+    title: `${bmp.name} — Rainwater Harvesting`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['RWH calculator Sv', missing ? '— (not entered)' : `${fmtN(sv, 2)} cf`],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('STEP 1 — Storage Volume (Sv)',
+        _scLine(`Sv = RWH calculator Sv = ${_scF(sv)} cf   [General Retention '2. BMP Data' S]`, true) +
+        renderNote(RWH_SV_NOTE) + missingWarn) +
+      renderBlock('OFFICIAL RETENTION VALUE',
+        _scLine(`Rv = ${RWH_RV_FACTOR} × Sv, capped at the Max BMP Credit   [General Retention 'BMP Types' factor ${RWH_RV_FACTOR}; T = MIN(S, R)]`, true) +
+        paramsMultiplierWarning(design.retMultiplier, RWH_RV_FACTOR, sv, "General Retention 'BMP Types'")) +
+      _scRvBlock('STEP 2 — Retention Volume (Rv)', rvTrace, bmp, cda, params, link) +
+      renderNote(RWH_TSS_NOTE),
+    footer: RWH_FOOTER,
+  });
+}
+
+
+// Impervious Surface Disconnection — official '3.4' D26:D29: Rv = rate ×
+// SAp / 100 (Guidebook §3.4.8 / Table 3-10). General Retention '2. BMP
+// Data' G = SAp, T = MIN(rate·G, R). The template holds Rv as the row's Sv.
+function _renderDisc(project, bmp, cda, params, link = null) {
+  const design = bmpDesignFor(bmp, params);
+  const sap = bmp.disc.sap;
+  const official = disconnectionRv(bmp.subType, sap);
+  const rate = DISC_RATE[bmp.subType] ?? 0;
+  const sapN = typeof sap === 'number' && Number.isFinite(sap) ? sap : 0;
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const rvTrace = rvFromSv(official.value, mult);
+  const row = DISC_SWMP_ROW[bmp.subType];
+  const rateTable = renderKvTable(Object.entries(DISC_RATE).map(([s, k]) =>
+    [`${s} — ${DISC_DESC[s]}`, `${k} CF per 100 SF${s === bmp.subType ? '  ◀' : ''}`]));
+  const warns = disconnectionWarnings(bmp, cda).map(w => renderWarn(w)).join('');
+  return renderSheetShell({
+    title: `${bmp.name} — Impervious Surface Disconnection`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Disconnection type', `${bmp.subType} — ${DISC_DESC[bmp.subType] || '—'}`],
+        ['Receiving area SAp', typeof sap === 'number' ? `${fmtN(sap)} SF` : '— (not entered)'],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('RETENTION RATES (Guidebook Table 3-10)', rateTable) +
+      renderBlock('OFFICIAL RETENTION VALUE',
+        _scLine(`Rv = rate × SAp / 100 = ${rate} × ${fmtN(sapN)} / 100 = ${_scF(official.value)} cf   ` +
+          `[SWMP-BMP Calc ‘3.4’ D${row ?? '26:D29'}; General Retention T = MIN(rate × G, R)]`, true) +
+        renderNote(DISC_COVER_NOTE) + warns +
+        paramsMultiplierWarning(design.retMultiplier, 1, official.value)) +
+      _scRvBlock('Retention Volume (Rv) applied', rvTrace, bmp, cda, params, link),
+    footer: DISC_FOOTER,
+  });
+}
+
+
+
+// Green Roof — official '3.2 Green Roof' C35: Sv = SA·((d·ŋ1) + (DL·ŋ2))/12,
+// × 0.5 when irrigated (Guidebook Eq. 3.1); C36 Rv = Sv. General Retention
+// '2. BMP Data' F "Green Roof", S = Sv, T = MIN(1·S, R).
+function _renderGreenRoof(project, bmp, cda, params, link = null, cdas = []) {
+  const design = bmpDesignFor(bmp, params);
+  const g = bmp.greenRoof;
+  const official = greenRoofSv(g, bmp.subType);
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const rvTrace = rvFromSv(official.value, mult);
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const shown = (v, unit) => (isNum(v) ? `${fmtN(v, 2)}${unit}` : '— (not entered)');
+  const eta = (v, def, cell) => (v == null ? `${def} (DOEE baseline default, ${cell})`
+    : isInvalidNumber(v) ? `“${v.text}” — not a number` : `${v}`);
+  const n = (v) => (isNum(v) ? v : 0);
+  const tail = official.irrigated ? ` × ${GR_IRRIGATED_FACTOR}` : '';
+  const warns = greenRoofWarnings(bmp, cda, cdas).map(w => renderWarn(w)).join('');
+  return renderSheetShell({
+    title: `${bmp.name} — Green Roof`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Sub-Type', `${bmp.subType} (official C34 = “${official.irrigated ? 'Irrigated' : 'Non-irrigated'}”)`],
+        ['Green roof area SA', shown(g.sa, ' SF')],
+        ['Media depth d', shown(g.d, ' in')],
+        ['Media MWR ŋ1', eta(g.eta1, GR_ETA1_DEFAULT, 'C31')],
+        ['Drainage layer DL', isNum(g.dl) ? `${fmtN(g.dl, 2)} in` : '0 in (blank: combined with the media)'],
+        ['Drainage layer MWR ŋ2', eta(g.eta2, GR_ETA2_DEFAULT, 'C33')],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('OFFICIAL STORAGE VOLUME (Guidebook Eq. 3.1)',
+        _scLine(`Sv = SA × ((d × ŋ1) + (DL × ŋ2)) / 12${official.irrigated ? ' × 0.5 (irrigated)' : ''}`) +
+        _scLine(`Sv = ${fmtN(n(g.sa))} × ((${n(g.d)} × ${official.eta1Invalid ? 'not a number' : official.eta1}) + ` +
+          `(${n(g.dl)} × ${official.eta2})) / 12${tail} = ` +
+          `${_scF(official.value)} cf   [SWMP-BMP Calc ‘3.2’ C35; General Retention S]`, true) +
+        renderNote(GR_IRRIGATION_NOTE) + renderNote(GR_AUTH_NOTE) + warns +
+        paramsMultiplierWarning(design.retMultiplier, 1, official.value)) +
+      _scRvBlock('Retention Volume (Rv) applied', rvTrace, bmp, cda, params, link),
+    footer: GR_FOOTER,
+  });
+}
+
+
+// Infiltration — official '3.8 Infiltration' C47 dmax and C49 Sv (Guidebook
+// Eqs. 3.11 / 3.12 trench, 3.15 / 3.16 basin); C50 Rv = Sv. General
+// Retention '2. BMP Data' F "Infiltration", S = Sv, T = MIN(S, R).
+function _renderInfiltration(project, bmp, cda, params, link = null, cdas = []) {
+  const design = bmpDesignFor(bmp, params);
+  const inp = infiltrationInputs(bmp, cdas, params);
+  const basin = bmp.subType === INF_BASIN_SUBTYPE;
+  const dmax = infiltrationDmax({ subType: bmp.subType, ksat: inp.ksat, etaR: inp.etaR, d: inp.d });
+  const sv = infiltrationSv({ subType: bmp.subType, ...inp });
+  const mult = typeof design.retMultiplier === 'number' ? design.retMultiplier : 0;
+  const rvTrace = rvFromSv(sv.value, mult);
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const n = (v) => (isNum(v) ? v : 0);
+  const shown = (v, unit) => (isNum(v) ? `${fmtN(v, 2)}${unit}` : '— (not entered)');
+  const hsg = restrictiveHsg(cda);
+  const ksatShown = isInvalidNumber(inp.ksat) ? `“${inp.ksat.text}” — not a number`
+    : inp.ksatDefault ? (n(inp.ksat) > 0 ? `${inp.ksat} ft/d (default from most restrictive HSG ${hsg} in ${bmp.cdaId})`
+      : '0 ft/d (no HSG in the CDA: enter the field Ksat)')
+    : `${inp.ksat} ft/d (entered on the BMP row)`;
+  const etaShown = isInvalidNumber(inp.etaR) ? `“${inp.etaR.text}” — not a number`
+    : `${inp.etaR ?? '—'}${inp.etaRDefault ? ' (PARAMS default, ‘3.8’ C41 “Typically 0.40”)' : ''}` +
+      (basin ? ' — not used by a basin' : '');
+  const k = n(inp.ksat), eta = n(inp.etaR), d = n(inp.d), sa = n(inp.sa);
+  const bad = isInvalidNumber(inp.ksat) || (!basin && isInvalidNumber(inp.etaR));
+  const dmaxLine = basin
+    ? `dmax = Ksat × t_d = ${k} × ${INF_TD_DAYS} = ${_scF(dmax.value)} ft   [Eq. 3.15; official C47]`
+    : `dmax = Ksat × t_d / η_r = ${k} × ${INF_TD_DAYS} / ${eta} = ${_scF(dmax.value)} ft   [Eq. 3.11; official C47]`;
+  const svLine = basin
+    ? `Sv = SA × (d + Ksat × t_f) = ${fmtN(sa)} × (${d} + ${k} × ${INF_TF_DAYS}) = ${_scF(sv.value)} cf   [Eq. 3.16; official C49; General Retention S]`
+    : `Sv = SA × (η_r × d + Ksat × t_f) = ${fmtN(sa)} × (${eta} × ${d} + ${k} × ${INF_TF_DAYS}) = ${_scF(sv.value)} cf   [Eq. 3.12; official C49; General Retention S]`;
+  const range = dmax.withinRange == null ? 'not checked'
+    : dmax.withinRange ? `d = ${d} ft ≤ dmax ${_scF(dmax.value)} ft — Within range ✓`
+    : `d = ${d} ft > dmax ${_scF(dmax.value)} ft — Out of Range ✗`;
+  const warns = infiltrationWarnings(bmp, cda, cdas, params).map(w => renderWarn(w)).join('');
+  return renderSheetShell({
+    title: `${bmp.name} — Infiltration`,
+    sub:   `${project.name || ''} · ${bmp.sdaId} · ${bmp.cdaId || ''}`,
+    body:
+      renderBlock('INPUTS', renderKvTable([
+        ['BMP', `${bmp.name} (${bmp.type})`],
+        ['SDA', bmp.sdaId],
+        ['CDA', bmp.cdaId || '—'],
+        ['Design type', `${bmp.subType} (official C46 = “${bmp.subType}”)`],
+        ['Infiltration area SA', shown(inp.sa, ' SF')],
+        ['Depth d', shown(inp.d, ' ft')],
+        ['Ksat', ksatShown],
+        ['Stone porosity η_r', etaShown],
+        ['t_f (fill time) / t_d (max drawdown)', `${INF_TF_DAYS} d / ${INF_TD_DAYS} d (official C44 / C45)`],
+        ['Ret. Multiplier', `${mult}`],
+      ])) +
+      renderBlock('MAXIMUM DEPTH (72-hour drawdown)',
+        (bad ? _scLine('dmax not computed: an input is not a number (#VALUE!)') : _scLine(dmaxLine)) +
+        _scLine(range, true)) +
+      renderBlock('OFFICIAL STORAGE VOLUME',
+        _scLine(svLine, true) + renderNote(INF_AUTH_NOTE) + warns +
+        paramsMultiplierWarning(design.retMultiplier, 1, sv.value)) +
+      _scRvBlock('Retention Volume (Rv) applied', rvTrace, bmp, cda, params, link),
+    footer: INF_FOOTER,
   });
 }
 
@@ -658,6 +916,20 @@ function _renderNoParams(project, bmp, cdas, params, link = null) {
   });
 }
 
+// Per-BMP calc page by BMP Type: the parsed sub-object it needs and its
+// renderer. Each newer type adds its row here.
+const BMP_PAGE_RENDERERS = {
+  'Permeable Pavement': { sub: 'pp',           render: _renderPp },
+  'Bioretention':       { sub: 'bio',          render: _renderBio },
+  'Dry Swale':          { sub: 'swale',        render: _renderDrySwale },
+  'Wet Swale':          { sub: 'wetSwale',     render: _renderWetSwale },
+  'Grass Channel':      { sub: 'grassChannel', render: _renderGrassChannel },
+  'Rainwater Harvesting': { sub: 'rwh',        render: _renderRwh },
+  'Impervious Surface Disconnection': { sub: 'disc', render: _renderDisc },
+  'Green Roof':         { sub: 'greenRoof',    render: _renderGreenRoof },
+  'Infiltration':       { sub: 'infiltration', render: _renderInfiltration },
+};
+
 // `allBmps`: the full BMP list, so treatment-train volume routed between
 // BMPs is counted even when only some pages are rendered.
 export function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
@@ -671,22 +943,14 @@ export function renderBmpSheets(project, bmps, cdas, params, allBmps = bmps) {
   };
   for (const bmp of bmps) {
     const link = linkFor(bmp);
+    const page = BMP_PAGE_RENDERERS[bmp.type];
     if (bmpParamWarning(bmp, params)) {
-      if (bmp.pp || bmp.bio || bmp.swale || bmp.wetSwale) pages.push(_renderNoParams(project, bmp, cdas, params, link));
-    } else if (bmp.type === 'Permeable Pavement') {
-      pages.push(_renderPp(project, bmp, _cdaFor(bmp, cdas), params, link));
-    } else if (bmp.type === 'Bioretention') {
-      pages.push(_renderBio(project, bmp, _cdaFor(bmp, cdas), params, link));
-    } else if (bmp.type === 'Dry Swale') {
-      pages.push(_renderDrySwale(project, bmp, _cdaFor(bmp, cdas), params, link));
-    } else if (bmp.type === 'Wet Swale' && bmp.wetSwale) {
-      pages.push(_renderWetSwale(project, bmp, _cdaFor(bmp, cdas), params, link));
+      if (page && bmp[page.sub]) pages.push(_renderNoParams(project, bmp, cdas, params, link));
+    } else if (page && bmp[page.sub]) {
+      pages.push(page.render(project, bmp, _cdaFor(bmp, cdas), params, link, cdas));
     } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
       pages.push(_renderTrees(project, bmp, params));
     }
-    // Green Roofs / Rainwater Harvesting / Impervious Disconnection are not yet
-    // modelled in the workbook's BMP sheet schema (bmp.py only emits columns for
-    // PP, Bio/Dry Swale, and Trees). When the schema adds those types, extend here.
   }
   return pages;
 }

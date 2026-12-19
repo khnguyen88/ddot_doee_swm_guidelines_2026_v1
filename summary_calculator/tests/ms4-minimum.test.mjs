@@ -195,6 +195,8 @@ test('root samples: per-SDA Minimum Requirements Met', async () => {
   const expected = {
     MinnesotaAve: { 'SDA-1': 'No', 'SDA-2': 'No', 'SDA-6': 'No', 'SDA-7': 'No', 'SDA-9': 'No', 'SDA-10': 'No' },
     TwoMethods: null,   // filled below: every SDA "No"
+    BmpTypes: { 'SDA-1': 'Yes' },   // 3,558.88 of 6,552.5 CF retained (≥ 50 %), all
+                                    // vehicular area in BMP CDAs, every BMP's Y = Yes
     Trail: null,        // CSS w/ GI, not AWDZ: every SDA "Yes"
   };
   for (const name of Object.keys(expected)) {
@@ -204,6 +206,8 @@ test('root samples: per-SDA Minimum Requirements Met', async () => {
     if (name === 'MinnesotaAve') {
       for (const [k, v] of Object.entries(expected[name])) assert.equal(met[k], v, `${name} ${k}`);
       assert.equal(r.siteMet, 'No');
+    } else if (name === 'BmpTypes') {
+      assert.deepEqual(met, expected[name]);
     } else if (name === 'TwoMethods') {
       assert.ok(Object.values(met).every(v => v === 'No'), JSON.stringify(met));
     } else {

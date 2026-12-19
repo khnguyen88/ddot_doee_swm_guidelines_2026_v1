@@ -541,23 +541,61 @@ function _numOrNull(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-// A number the user typed into an "AUTO + USER OK" cell (Ksat):
-//   - cell absent, or holding a formula (an openpyxl formula stub, or a
-//     cached value after an Excel save) → null: the template default, which
-//     the engine recomputes;
-//   - cell present but blank with no formula (the user cleared it: a stub
-//     cell when read with sheetStubs: true, or an empty string) → 0, because
-//     Excel reads a blank cell as 0 in the Sv formula;
-//   - a typed number → that number.
+// A non-blank value in a typed numeric cell that is not a number (text, a
+// boolean or an error value). Excel's arithmetic on it is #VALUE! (or it
+// reads 0 under N()), so the engine credits it as 0 and the apps flag it.
+function isInvalidNumber(v) {
+  return v != null && typeof v === 'object' && v.invalid === 'text';
+}
+function _invalidNumber(text) {
+  return Object.freeze({ invalid: 'text', text: String(text) });
+}
+
+// A number the user typed into an "AUTO + USER OK" cell (Ksat, green roof
+// ŋ1 / ŋ2):
+//   - cell absent → null: the template default, which the engine recomputes;
+//   - holding the template's own default formula (an openpyxl formula stub,
+//     or a cached value after an Excel save) → null. `isDefaultFormula(f)`
+//     tells the template's formula from one the user typed; without it
+//     every formula counts as the default;
+//   - holding the user's own formula → its cached value, as below (no
+//     cached value: null, the default, as nothing else is known);
+//   - blank with no formula (the user cleared it: a stub cell when read
+//     with sheetStubs: true, or an empty string) → 0, because Excel reads a
+//     blank cell as 0 in the Sv formula;
+//   - a number → that number;
+//   - anything else (text, boolean, error) → an invalid marker
+//     (isInvalidNumber), which the engine treats as Excel does.
 // The apps read with { sheetStubs: true }; without it a cleared cell is
 // indistinguishable from an absent one and falls back to the default.
-function _typedNumOrNull(sheet, r, c) {
+function _typedNumOrNull(sheet, r, c, isDefaultFormula = null) {
   if (c == null) return null;
   const x = sheet[`${colToLetters(c)}${r}`];
-  if (x == null || x.f != null) return null;
-  if (x.t === 'z') return 0;
-  if (typeof x.v === 'string' && x.v.trim() === '') return 0;
-  return _numOrNull(x.v);
+  if (x == null) return null;
+  if (x.f != null) {
+    if (!isDefaultFormula || isDefaultFormula(String(x.f))) return null;
+    if (x.t !== 'e' && x.v == null) return null;
+  }
+  if (x.t === 'e') return _invalidNumber(x.w ?? '#ERROR');
+  if (x.t === 'z' || x.v == null) return 0;
+  if (typeof x.v === 'string') return x.v.trim() === '' ? 0 : _invalidNumber(x.v);
+  if (typeof x.v === 'number') return Number.isFinite(x.v) ? x.v : _invalidNumber(x.v);
+  return _invalidNumber(x.v);
+}
+
+// isDefaultFormula for a template "AUTO + USER OK" default of the form
+// IF(D<r>="<type>",<value>,"") (green roof CK / CM), ignoring case, "$",
+// surrounding spaces and a leading "=".
+function _ifTypeDefault(r, type, value) {
+  const want = `IF(D${r}="${type}",${value},"")`.toUpperCase();
+  return (f) => f.trim().replace(/^=/, '').replace(/\$/g, '').toUpperCase() === want;
+}
+
+// isDefaultFormula for a template default that looks a value up in the
+// named range `name` (infiltration CT / CU): any formula mentioning it.
+function _mentions(name) {
+  const want = name.toUpperCase();
+  return (f) => f.toUpperCase().includes(want);
 }
 
 const _TREE_LABELS = [
@@ -574,7 +612,7 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
   const raw = (c) => (c == null ? null : cell(sheet, r, c));
   const opt = (label, nth) => _numOrNull(raw(col(label, nth)));
   const req = (label, nth) => opt(label, nth) ?? 0;
-  const typed = (label) => _typedNumOrNull(sheet, r, col(label));
+  const typed = (label, isDefaultFormula) => _typedNumOrNull(sheet, r, col(label), isDefaultFormula);
   // The swale's "15-yr head (ft)" is the occurrence AFTER "Swale L_s (ft)".
   const swaleStart = col('Swale L_s (ft)');
   const swaleHeadCol = (hdr.get('15-yr head (ft)') || [])
@@ -662,6 +700,45 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     row.wetSwale = {
       poolVol: req('WS Pool Vol (CF)'),
       edVol:   req('WS ED Vol (CF)'),
+    };
+  } else if (type === 'Grass Channel' && col('GC Design-storm Sv (CF)') != null) {
+    // Template col CX: the design-storm volume (official '3.9 O-1' D22).
+    // Workbooks without the column get no grassChannel sub-object.
+    row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
+  } else if (type === 'Rainwater Harvesting' && col('RWH Sv (CF)') != null) {
+    // Template col CO: the Sv from DOEE's Rainwater Harvesting calculator
+    // ('Storage Volume Results (in ft3)' row 20). Blank stays null (template
+    // AV "✗ RWH Sv missing"); the credit reads 0.
+    row.rwh = { sv: opt('RWH Sv (CF)') };
+  } else if (type === 'Impervious Surface Disconnection' && col('Disc SAp receiving area (SF)') != null) {
+    // Template col CP: the receiving area SAp (official '3.4' C26:C29).
+    // Blank stays null (template AV "✗ Disc SAp missing"); the credit reads 0.
+    row.disc = { sap: opt('Disc SAp receiving area (SF)') };
+  } else if (type === 'Green Roof' && col('GR SA (SF)') != null) {
+    // Template cols CI..CM (official '3.2 Green Roof' C29..C33). SA / d /
+    // DL blank stay null (the deck flags a missing SA / d; DL counts 0).
+    // ŋ1 / ŋ2 are "AUTO + USER OK": null while the template's DOEE default
+    // formula is in place (CK 0.10 / CM 0.0), else the typed value (a
+    // user formula's cached value; text → an isInvalidNumber marker).
+    row.greenRoof = {
+      sa:   opt('GR SA (SF)'),
+      d:    opt('GR media d (in)'),
+      eta1: typed('GR ŋ1 media MWR', _ifTypeDefault(r, 'Green Roof', '0.1')),
+      dl:   opt('GR DL drainage layer (in)'),
+      eta2: typed('GR ŋ2 drainage MWR', _ifTypeDefault(r, 'Green Roof', '0')),
+    };
+  } else if (type === 'Infiltration' && col('Infil SA (SF)') != null) {
+    // Template cols CR..CU (official '3.8 Infiltration' C40..C43 / C41).
+    // SA / d blank stay null (the deck flags them). Ksat / ηr are "AUTO +
+    // USER OK": null while the template's default formula is in place (CT
+    // the HSG lookup into PARAMS_Ksat, CU the PARAMS_BMP2 n_reservoir), else
+    // the typed value (a user formula's cached value; text → an
+    // isInvalidNumber marker).
+    row.infiltration = {
+      sa:   opt('Infil SA (SF)'),
+      d:    opt('Infil depth d (ft)'),
+      ksat: typed('Infil Ksat (ft/d)', _mentions('PARAMS_Ksat')),
+      etaR: typed('Infil ηr', _mentions('PARAMS_BMP2')),
     };
   }
   // Tree counts: tree rows always; any other row only when it has counts
@@ -758,6 +835,11 @@ function parseBmp(sheet, canon) {
 // PARAMS_BMP rows (template defined name PARAMS_BMP = PARAMS!A36:G43;
 // tests/params-range.test.mjs keeps these bounds in step with it).
 const PARAMS_BMP_ROWS = [36, 43];
+// PARAMS_BMP2 rows (PARAMS Section 12, defined name PARAMS_BMP2 =
+// PARAMS!A95:G106): the newer DOEE types (Green Roof, Rainwater Harvesting,
+// Impervious Surface Disconnection, Infiltration, Grass Channel), same seven
+// columns as PARAMS_BMP. Empty in older workbooks.
+const PARAMS_BMP2_ROWS = [95, 106];
 
 function parseParams(sheet) {
   // PARAMS layout (from workbook/builders/params.py):
@@ -765,6 +847,8 @@ function parseParams(sheet) {
   //   CN table: rows 15-18 cols A-E (A=land use label, B-E = HSG A-D)
   //   BMP design: rows 36-43 cols A-G (A=type, B=subtype, F=ret multiplier).
   //     Row 43 (Permeable Pavement / Standard) is blank in older workbooks.
+  //     Rows 95-106 (PARAMS_BMP2, same columns) continue it; blank in older
+  //     workbooks.
   //   Tree credits: rows 46-51 cols A-C (A=code, C=credit CF)
   //   Detention storm depths: rows 55-57 cols A-B (A=label, B=inches)
   //   Detention CN defaults: rows 61-64 cols A-B (A=label, B=cn)
@@ -796,17 +880,25 @@ function parseParams(sheet) {
   }
 
   const bmpDesign = {};
-  for (let r = PARAMS_BMP_ROWS[0]; r <= PARAMS_BMP_ROWS[1]; r++) {
+  const bmpRows = [];
+  for (const [r0, r1] of [PARAMS_BMP_ROWS, PARAMS_BMP2_ROWS]) {
+    for (let r = r0; r <= r1; r++) bmpRows.push(r);
+  }
+  for (const r of bmpRows) {
     const type = cell(sheet, r, 1);
     const subType = cell(sheet, r, 2);
     if (!type) continue;
     const key = `${type} / ${subType}`;
+    // First row wins, like the template's nested IF (first matching arm).
+    if (Object.prototype.hasOwnProperty.call(bmpDesign, key)) continue;
+    // Em-dash placeholders ("—") read as null.
+    const num = (c) => (typeof cell(sheet, r, c) === 'number' ? cell(sheet, r, c) : null);
     bmpDesign[key] = {
-      nMedia:      typeof cell(sheet, r, 3) === 'number' ? cell(sheet, r, 3) : null,
-      nGravel:     typeof cell(sheet, r, 4) === 'number' ? cell(sheet, r, 4) : null,
-      nReservoir:  typeof cell(sheet, r, 5) === 'number' ? cell(sheet, r, 5) : null,
-      retMultiplier: cell(sheet, r, 6),
-      maxDrawdownDays: cell(sheet, r, 7),
+      nMedia:      num(3),
+      nGravel:     num(4),
+      nReservoir:  num(5),
+      retMultiplier: num(6),
+      maxDrawdownDays: num(7),
     };
   }
 
@@ -1389,7 +1481,9 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
       for (const [sheet, entries] of Object.entries(bySheet)) {
         await setCells(workbook, sheet, entries);
       }
-      outputs.push(...await saveOutputs(workbook, entry.filename, mapping, options));
+      for (const o of await saveOutputs(workbook, entry.filename, mapping, options)) {
+        outputs.push(entry.bmpName === undefined ? o : { ...o, bmpName: entry.bmpName });
+      }
     }
     return { targetId: mapping.id, outputs, warnings };
   }
@@ -1418,7 +1512,16 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
   }
 
   for (const table of (effective.tables ?? [])) {
-    const rows = rowsForTable(table, parsed);
+    let rows = rowsForTable(table, parsed);
+    // maxRows: the official table's fixed data-row count. A row past it would
+    // land outside the workbook's formulas (or on a total row), so it is not
+    // written at all and one warning names what was dropped.
+    // A missing or non-integer maxRows means no cap.
+    if (Number.isInteger(table.maxRows) && rows.length > table.maxRows) {
+      const dropped = rows.slice(table.maxRows);
+      rows = rows.slice(0, table.maxRows);
+      warnings.push(rowLimitWarning(table, dropped));
+    }
     rows.forEach((row, i) => {
       const rowNum = table.firstDataRow + i;
       for (const col of table.columns) {
@@ -1436,6 +1539,19 @@ async function applyMapping(mapping, parsedOrWb, blankBytes, options = {}) {
   const saved = await saveOutputs(xlsx, mapping.filename, mapping, options);
   if (saved.length > 1) return { targetId: mapping.id, outputs: saved, warnings };
   return { targetId: mapping.id, filename: saved[0].filename, blob: saved[0].blob, warnings };
+}
+
+// "General Retention '2. BMP Data' holds 49 BMP rows (rows 7–55); 1 row not
+// written: BMP-49" (at most 10 names, then "… and N more"). `limitLabel` / `rowNoun` / `rowName` come from the table.
+function rowLimitWarning(table, dropped) {
+  const last = table.firstDataRow + table.maxRows - 1;
+  const label = table.limitLabel ?? `'${table.sheet}'`;
+  const noun = table.rowNoun ?? 'rows';
+  const nameOf = table.rowName ?? ((r) => r?.name ?? r?.sdaId ?? '?');
+  const n = dropped.length;
+  const names = dropped.slice(0, 10).map(nameOf).join(', ');   // at most 10 names
+  return `${label} holds ${table.maxRows} ${noun} (rows ${table.firstDataRow}–${last}); ` +
+    `${n} row${n === 1 ? '' : 's'} not written: ${names}${n > 10 ? ` … and ${n - 10} more` : ''}`;
 }
 
 // The .xlsx output, plus — for mappings that offer it (SWMP-BMP Calc) and only
@@ -1474,7 +1590,9 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
         for (const o of result.outputs) {
           // An .xlsm copy repeats its .xlsx twin; show the warnings once.
           const warnings = o.copy ? [] : result.warnings;
-          outputs.push({ targetId: result.targetId, filename: o.filename, blob: o.blob, warnings });
+          const out = { targetId: result.targetId, filename: o.filename, blob: o.blob, warnings };
+          if (o.bmpName !== undefined) out.bmpName = o.bmpName;
+          outputs.push(out);
         }
       } else {
         outputs.push(result);
@@ -1489,7 +1607,7 @@ async function populateAll(wbOrParsed, { mappings, blanks, options = {} }) {
 
 
 // ─ src/mappings/bmp-sv.mjs ─
-const { PP_TF_DAYS, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
+const { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv } = (() => {
 // src/mappings/bmp-sv.mjs
 // DOEE storage volume (Sv, CF) for one parsed BMP — the value written to the
 // compliance cells General Retention '2. BMP Data'!S and SWDB 'BMPs'!V.
@@ -1508,10 +1626,152 @@ const { PP_TF_DAYS, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWa
 //     Ncd·w·(X ≥ H/S ? H²/(2S) : X·(H − S·X/2)), Ncd = floor(L/X),
 //     S = (inv_US − inv_DS)/L. Incomplete wedge geometry → DOEE value.
 //   Wet Swale: permanent pool + extended-detention volume (template AG = AE + AF).
+//   Grass Channel: the design-storm volume (template CX; SWMP-BMP Calc
+//     '3.9 O-1' D22, Guidebook Eq. 3.22), only with a PARAMS row (AO gate).
+//   Rainwater Harvesting: the Sv from DOEE's RWH calculator (template CO;
+//     'Storage Volume Results (in ft3)' row 20), only with a PARAMS row.
+//   Impervious Surface Disconnection: the Rv rate·SAp/100 held as its Sv
+//     (template CQ; SWMP-BMP Calc '3.4 Impervious Surface Discon.' D26:D29),
+//     only with a PARAMS row.
+//   Green Roof: SA·((d·ŋ1) + (DL·ŋ2))/12, × 0.5 on Intensive Irrigated
+//     (template CN; SWMP-BMP Calc '3.2 Green Roof' C35, Guidebook Eq. 3.1),
+//     only with a PARAMS row.
+//   Infiltration: SA·(ηr·d + Ksat·tf) (Trench) or SA·(d + Ksat·tf) (Basin),
+//     tf = 0.083 d (template CW; SWMP-BMP Calc '3.8 Infiltration' C49,
+//     Guidebook Eqs. 3.12 / 3.16), only with a PARAMS row.
 const PP_TF_DAYS = 0.083;
 
-// BMP types whose design values come from PARAMS_BMP (template J/S/Z/AP).
-const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale']);
+// One spec per BMP type the populator handles:
+//   params    — credited through PARAMS_BMP / PARAMS_BMP2 (template J/S/Z/AP):
+//               exactly the template's BMP_PARAM_ROWS types
+//               (summary_calculator/tests/param-types-sync.test.mjs);
+//   swmpSheet — the SWMP-BMP Calc sheet its file fills (swmp-bmp-calc.mjs);
+//   ksatSub   — the parsed sub-object holding its typed Ksat (types with a
+//               Ksat default only; KSAT_SUBTYPES lists their sub-types).
+const BMP_TYPE_SPECS = {
+  'Permeable Pavement': { params: true,  swmpSheet: '3.5 Permeable Pavement', ksatSub: 'pp' },
+  'Bioretention':       { params: true,  swmpSheet: '3.6 Bioretention', ksatSub: 'bio' },
+  'Dry Swale':          { params: true,  swmpSheet: '3.9 O-2 Dry Swale' },
+  'Wet Swale':          { params: true,  swmpSheet: '3.9 O-3 Wet Swale' },
+  'Grass Channel':      { params: true,  swmpSheet: '3.9 O-1 Grass Channel' },
+  // '3.3 Rainwater Harvesting' has no inputs: the Sv comes from DOEE's
+  // separate RWH calculator (rainwater-harvesting.mjs), so no SWMP file.
+  'Rainwater Harvesting': { params: true, swmpSheet: null },
+  'Impervious Surface Disconnection': { params: true, swmpSheet: '3.4 Impervious Surface Discon.' },
+  'Green Roof':         { params: true,  swmpSheet: '3.2 Green Roof' },
+  'Infiltration':       { params: true,  swmpSheet: '3.8 Infiltration', ksatSub: 'infiltration' },
+  'Planted Trees':      { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
+  'Preserve Trees':     { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
+};
+
+// Impervious Surface Disconnection: official SWMP-BMP Calc '3.4 Impervious
+// Surface Discon.' row per type and its rate (D = rate·C/100, CF per 100 SF
+// of receiving area; Guidebook Table 3-10), plus the General Retention
+// 'BMP Types' A4:A7 group and SWDB 'BMP Types' type names.
+const DISC_RATE = Object.freeze({ 'D-1 (A/B)': 4, 'D-1 (C/D)': 2, 'D-2': 6, 'D-3': 4 });
+const DISC_SWMP_ROW = Object.freeze({ 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 });
+const DISC_GR_GROUP = Object.freeze({
+  'D-1 (A/B)': 'Disconnection to a Pervious Area (A/B Soils)',
+  'D-1 (C/D)': 'Disconnection to a Pervious Area (C/D Soils)',
+  'D-2':       'Disconnection to a Conservation Area',
+  'D-3':       'Disconnection to Amended Soils',
+});
+const DISC_SWDB_TYPE = Object.freeze({
+  'D-1 (A/B)': 'Simple disconnection to a pervious area - A/B Soils',
+  'D-1 (C/D)': 'Simple disconnection to a pervious area - C/D Soils',
+  'D-2':       'Simple disconnection to a conservation area',
+  'D-3':       'Simple disconnection to amended soils',
+});
+
+// The receiving area SAp (template col CP) of a disconnection row with a
+// known sub-type — General Retention '2. BMP Data' G and SWDB 'BMPs' W;
+// null on any other row (tree rows included) or when SAp is blank.
+function discReceivingArea(bmp) {
+  if (bmp.treeClass || bmp.type !== 'Impervious Surface Disconnection') return null;
+  if (!(bmp.subType in DISC_RATE)) return null;
+  const a = bmp.disc?.sap;
+  return typeof a === 'number' && Number.isFinite(a) ? a : null;
+}
+
+// Green Roof: official SWMP-BMP Calc '3.2 Green Roof' baseline MWR defaults
+// (E31 ŋ1 0.10, E33 ŋ2 0.0; template CK / CM), the C35 irrigation factor,
+// the template sub-type that is irrigated (only intensive roofs may be,
+// Guidebook §3.2.5), and the SWDB 'BMP Types' type names.
+const GR_ETA1_DEFAULT = 0.1;
+const GR_ETA2_DEFAULT = 0;
+const GR_IRRIGATED_FACTOR = 0.5;
+const GR_IRRIGATED_SUBTYPE = 'Intensive Irrigated';
+const GR_SWDB_TYPE = Object.freeze({
+  'Extensive':           'Extensive green roof',
+  'Intensive':           'Intensive green roof',
+  'Intensive Irrigated': 'Intensive green roof',
+});
+
+// The values the template's CN uses: ŋ1 / ŋ2 typed, else the DOEE default
+// (parse gives null while the template's default formula is in place);
+// a blank DL is 0. SA / d stay null when blank. A non-numeric ŋ1 / ŋ2
+// (parse's invalid marker) is reported in eta1Invalid / eta2Invalid and
+// counts 0 (ŋ1 makes CN #VALUE!, so bmpSv gives no Sv; CN reads ŋ2 with N()).
+function greenRoofInputs(bmp) {
+  const g = bmp.greenRoof || {};
+  const invalid = (v) => v != null && typeof v !== 'number';
+  return {
+    sa:   _isNum(g.sa) ? g.sa : null,
+    d:    _isNum(g.d) ? g.d : null,
+    eta1: g.eta1 == null ? GR_ETA1_DEFAULT : _num(g.eta1),
+    dl:   _num(g.dl),
+    eta2: g.eta2 == null ? GR_ETA2_DEFAULT : _num(g.eta2),
+    eta1Invalid: invalid(g.eta1) ? String(g.eta1.text ?? g.eta1) : null,
+    eta2Invalid: invalid(g.eta2) ? String(g.eta2.text ?? g.eta2) : null,
+  };
+}
+
+// Informational warning when a green roof's Sv rests on DOEE's baseline MWR
+// defaults (ŋ2 only matters with a drainage layer); null otherwise.
+function greenRoofMwrWarning(bmp) {
+  if (bmp.type !== 'Green Roof' || !bmp.greenRoof) return null;
+  const g = bmp.greenRoof;
+  const used = [];
+  if (g.eta1 == null) used.push(`ŋ1 = ${GR_ETA1_DEFAULT} (C31)`);
+  if (g.eta2 == null && _num(g.dl) > 0) used.push(`ŋ2 = ${GR_ETA2_DEFAULT} (C33)`);
+  if (!used.length) return null;
+  return `${bmp.name}: MWR defaults used (SWMP-BMP Calc '3.2' C31 / C33 baseline): ${used.join(', ')} ` +
+    'is DOEE’s value for an unknown maximum water retention — replace with the tested value of the ' +
+    'specified media / drainage layer in the official calc.';
+}
+
+// Infiltration: official SWMP-BMP Calc '3.8 Infiltration' C44 tf / C45 td
+// (kept at the blank's values, not written), the C46 basin design, and the
+// SWDB 'BMP Types' type names.
+const INF_TF_DAYS = 0.083;
+const INF_TD_DAYS = 3;
+const INF_TRENCH_SUBTYPE = 'Trench';
+const INF_BASIN_SUBTYPE = 'Basin';
+const INF_SWDB_TYPE = Object.freeze({
+  'Trench': 'Infiltration trench',
+  'Basin':  'Infiltration basin',
+});
+
+// Mirrors summary_calculator/src/aggregate.mjs infiltrationInputs.
+// The values the template's CV / CW use: SA / d as entered (null when
+// blank); Ksat entered (CT), else the HSG default; ηr entered (CU), else the
+// PARAMS_BMP2 n_reservoir of the sub-type. A non-numeric Ksat / ηr (parse's
+// invalid marker) is reported in ksatInvalid / etaRInvalid and counts 0.
+function infiltrationInputs(bmp, parsed) {
+  const i = bmp.infiltration || {};
+  const invalid = (v) => v != null && typeof v !== 'number';
+  const design = _design(bmp, parsed);
+  return {
+    sa:   _isNum(i.sa) ? i.sa : null,
+    d:    _isNum(i.d) ? i.d : null,
+    ksat: i.ksat == null ? defaultKsat(bmp, parsed) : _num(i.ksat),
+    etaR: i.etaR == null ? _num(design?.nReservoir) : _num(i.etaR),
+    ksatInvalid: invalid(i.ksat) ? String(i.ksat.text ?? i.ksat) : null,
+    etaRInvalid: invalid(i.etaR) ? String(i.etaR.text ?? i.etaR) : null,
+  };
+}
+const PARAM_BMP_TYPES = new Set(
+  Object.keys(BMP_TYPE_SPECS).filter(t => BMP_TYPE_SPECS[t].params));
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -1531,13 +1791,21 @@ function bmpParamWarnings(parsed) {
     .map(b => `${b.name}: Type/Sub-Type '${b.type} / ${b.subType ?? ''}' not in PARAMS — no credit`);
 }
 
-// Template PP col I / Bio col AB default: for PP Enhanced / Underdrained
-// Enhanced and Bio Enhanced / Enhanced w/ Underdrain, PARAMS_Ksat of the most
-// restrictive HSG (D > C > B > A) with area in the BMP's CDA on CDA_Proposed.
-// Anything else → 0.
+// Template PP col I / Bio col AB / Infiltration col CT default: for PP
+// Enhanced / Underdrained Enhanced, Bio Enhanced / Enhanced w/ Underdrain and
+// Infiltration Trench / Basin, PARAMS_Ksat of the most restrictive HSG
+// (D > C > B > A) with area in the BMP's CDA on CDA_Proposed. Anything else → 0.
+// Kept equal to the template's KSAT_SUBTYPES
+// (summary_calculator/tests/ksat-subtypes-sync.test.mjs).
 const KSAT_SUBTYPES = {
   'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
+  'Infiltration':       ['Trench', 'Basin'],
+};
+// The parsed sub-object holding a BMP's typed Ksat (BMP_TYPE_SPECS ksatSub).
+const _ksatSub = (bmp) => {
+  const k = BMP_TYPE_SPECS[bmp.type]?.ksatSub;
+  return k ? bmp[k] : undefined;
 };
 function defaultKsat(bmp, parsed) {
   const hsg = defaultKsatHsg(bmp, parsed);
@@ -1561,7 +1829,7 @@ function defaultKsatHsg(bmp, parsed) {
 
 // Warning when the Ksat written to the official calc is the HSG default.
 function defaultKsatWarning(bmp, parsed) {
-  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp : bmp.bio;
+  const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return null;
   const k = defaultKsat(bmp, parsed);
   if (!(k > 0)) return null;
@@ -1571,7 +1839,7 @@ function defaultKsatWarning(bmp, parsed) {
 
 // Ksat the template uses: the typed value, else the HSG default.
 function ksatFor(bmp, parsed) {
-  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp : bmp.bio;
+  const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return sub.ksat;
   return defaultKsat(bmp, parsed);
 }
@@ -1627,10 +1895,32 @@ function bmpSv(bmp, parsed) {
     }
     return mediaGravel + pondDoee;
   }
+  if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
+    return _num(bmp.grassChannel.sv);
+  }
+  if (bmp.type === 'Rainwater Harvesting' && bmp.rwh) {
+    return _num(bmp.rwh.sv);
+  }
+  if (bmp.type === 'Impervious Surface Disconnection' && bmp.disc) {
+    return (DISC_RATE[bmp.subType] ?? 0) * _num(bmp.disc.sap) / 100;
+  }
+  if (bmp.type === 'Green Roof' && bmp.greenRoof) {
+    const g = greenRoofInputs(bmp);
+    if (g.eta1Invalid != null) return 0;
+    const f = bmp.subType === GR_IRRIGATED_SUBTYPE ? GR_IRRIGATED_FACTOR : 1;
+    return _num(g.sa) * ((_num(g.d) * g.eta1) + (g.dl * g.eta2)) / 12 * f;
+  }
+  if (bmp.type === 'Infiltration' && bmp.infiltration) {
+    const i = infiltrationInputs(bmp, parsed);
+    const basin = bmp.subType === INF_BASIN_SUBTYPE;
+    if (i.ksatInvalid != null || (!basin && i.etaRInvalid != null)) return 0;
+    const sa = _num(i.sa), d = _num(i.d);
+    return basin ? sa * (d + i.ksat * INF_TF_DAYS) : sa * (i.etaR * d + i.ksat * INF_TF_DAYS);
+  }
   return null;
 }
 
-return { PP_TF_DAYS, bmpParamWarnings, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
+return { PP_TF_DAYS, BMP_TYPE_SPECS, DISC_RATE, DISC_SWMP_ROW, DISC_GR_GROUP, DISC_SWDB_TYPE, discReceivingArea, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT, GR_IRRIGATED_FACTOR, GR_IRRIGATED_SUBTYPE, GR_SWDB_TYPE, greenRoofInputs, greenRoofMwrWarning, INF_TF_DAYS, INF_TD_DAYS, INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE, INF_SWDB_TYPE, infiltrationInputs, PARAM_BMP_TYPES, bmpParamWarnings, KSAT_SUBTYPES, defaultKsat, defaultKsatHsg, defaultKsatWarning, ksatFor, checkDamWedgeSv, bmpSv };
 })();
 
 // ─ src/mappings/tree-rows.mjs ─
@@ -1846,6 +2136,33 @@ function officialDownstreamId(row, parsed) {
 return { TRAIN, SHARED_CDA_WARNING, trainChecks, sharedCdaBmps, trainWarnings, officialBmpId, officialDownstreamId };
 })();
 
+// ─ src/mappings/fan-out.mjs ─
+const { sanitizeFilename, fanOutNamer } = (() => {
+// src/mappings/fan-out.mjs — file naming for per-BMP fan-out outputs
+// (SWMP-BMP Calc, Rainwater Harvesting calculator): "<base> - <BMP>.xlsx",
+// the BMP name with the characters Windows forbids replaced by "_", and
+// "-2", "-3" … when two BMP names give the same file name. Each fan-out
+// entry also carries `bmpName`, so nothing has to parse a filename back.
+function sanitizeFilename(name) {
+  return String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
+}
+
+// One namer per build(): remembers the names it has handed out.
+function fanOutNamer(base) {
+  const used = new Set();
+  return (bmpName) => {
+    const first = `${base} - ${sanitizeFilename(bmpName)}.xlsx`;
+    let name = first;
+    let i = 2;
+    while (used.has(name)) name = first.replace(/\.xlsx$/, `-${i++}.xlsx`);
+    used.add(name);
+    return name;
+  };
+}
+
+return { sanitizeFilename, fanOutNamer };
+})();
+
 // ─ src/mappings/general-retention.mjs ─
 
 const target_0 = (() => {
@@ -1876,7 +2193,7 @@ const target_0 = (() => {
 //     The blank ships example inputs D9 = 1, E9 = No, L9 = AB9 = 10000: cleared.
 //
 //   Sheet "2. BMP Data":
-//     Per-BMP table starts at row 7 (rows 7..24 available):
+//     Per-BMP table starts at row 7 (rows 7..55 available):
 //       B = BMP ID (auto = CONCATENATE(C,"-",D))
 //       C = SDA Number (integer)      D = BMP Number in SDA
 //       E = BMP Name (optional)       F = BMP Group (dropdown from 'BMP Types'!A)
@@ -1930,6 +2247,11 @@ const HEADER_CELLS = [
   { sheet: '1. Site Drainage Areas', ref: 'B4', from: 'project.name' },
   { sheet: '1. Site Drainage Areas', ref: 'C4', from: 'project.awdz' },
 ];
+// Official table sizes: '1. Site Drainage Areas' rows 9..25, '2. BMP Data'
+// rows 7..55, '3. Detention' rows 8..24; O7's SDA VLOOKUP reaches 13 SDAs.
+const GR_SDA_ROWS = 17;
+const GR_BMP_ROWS = 49;
+const VLOOKUP_SDA_ROWS = 13;
 // (Top-level consts sit above `target`: build.js turns `export const target =`
 // into the IIFE's return, so anything declared below it is never initialized.)
 
@@ -1948,6 +2270,7 @@ return {
     ], warnings: [
       ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
+      ...sdaLookupRangeWarnings(parsed, ms4), ...droppedSdaBmpWarnings(parsed),
     ] };
   },
   // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
@@ -1973,6 +2296,10 @@ return {
     {
       sheet: '1. Site Drainage Areas',
       firstDataRow: 9,
+      maxRows: GR_SDA_ROWS,   // rows 9..25
+      limitLabel: "General Retention '1. Site Drainage Areas'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,  // function source — see populate.mjs rowsForTable
       columns: [
         { col: 'D', from: '*derive:sdaNumber' },
@@ -2008,12 +2335,19 @@ return {
     {
       sheet: '2. BMP Data',
       firstDataRow: 7,
+      maxRows: GR_BMP_ROWS,   // rows 7..55; each tree class is its own row
+      limitLabel: "General Retention '2. BMP Data'",
+      rowNoun: 'BMP rows',
+      rowName: (r) => r.name,
       source: bmpRowsWithTreeRows,
       columns: [
         { col: 'C', from: '*derive:bmpSdaNumber' },
         { col: 'D', from: '*derive:bmpNumberInSda' },
         { col: 'E', from: 'name' },
         { col: 'F', from: '*derive:bmpGroup' },
+        // G = Disconnection Area (Only for Impervious Disconnection BMPs):
+        // DOEE's T = MIN(rate·G, R) for the four disconnection groups.
+        { col: 'G', from: '*derive:discArea' },
         { col: 'I', from: '*derive:bmpTreeCount' },
         // CDA land cover (within LOD) addressed by this BMP
         { col: 'J', from: '*derive:cdaNaturalSf' },
@@ -2037,6 +2371,10 @@ return {
     {
       sheet: '3. Detention',
       firstDataRow: 8,
+      maxRows: GR_SDA_ROWS,   // rows 8..24
+      limitLabel: "General Retention '3. Detention'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,
       columns: [
         { col: 'G', from: '*derive:detentionNaturalCn' },
@@ -2079,6 +2417,7 @@ return {
     bmpNumberInSda:          (bmp) => bmp.bmpNumber ?? bmpSuffix(bmp.name),
     bmpGroup:                (bmp) => _bmpGroup(bmp),
     bmpTreeCount:            (bmp) => _bmpTreeCount(bmp),
+    discArea:                (bmp) => discReceivingArea(bmp),
 
     cdaNaturalSf:            (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, NATURAL),
     cdaCompactedSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, COMPACTED),
@@ -2160,6 +2499,43 @@ function ms4Warnings(parsed) {
     `vehicular access volume, 50% retention and detention checks depend on it`];
 }
 
+// DOEE quirk: '2. BMP Data' O7 (the BMP's ½·0.95·P/12·N minimum-requirement
+// volume) finds the BMP's SDA with VLOOKUP(C7,'1. Site Drainage Areas'!$D$5:$E$21,
+// 2,FALSE): only SDA rows 9..21 (the first 13 SDAs) are in range, so under an
+// MS4 sewer system a BMP in the 14th–17th SDA gets #N/A. Warn only, naming
+// the BMP rows (tree rows included) that sit in those SDAs.
+function sdaLookupRangeWarnings(parsed, ms4) {
+  if (ms4 !== 'Tidal MS4' && ms4 !== 'Non-tidal MS4') return [];
+  const late = new Set(_uniqueSdaRows(parsed).slice(VLOOKUP_SDA_ROWS, GR_SDA_ROWS).map(r => r.sdaId));
+  const hit = _writtenBmpRows(parsed).filter(r => late.has(r.sdaId));
+  if (!hit.length) return [];
+  return [`General Retention '2. BMP Data' O7 looks up each BMP's SDA in ` +
+    `'1. Site Drainage Areas'!$D$5:$E$21, which reaches only the first ${VLOOKUP_SDA_ROWS} SDAs (rows 9–21): ` +
+    `under ${ms4} DOEE's minimum-requirement columns show #N/A for ${_nameList(hit, r => `${r.name} (${r.sdaId})`)} ` +
+    `— DOEE calculator limitation, check those BMPs by hand`];
+}
+
+// BMP rows written to '2. BMP Data' whose SDA is past the 17 SDA rows of
+// '1. Site Drainage Areas' (and so was not written there).
+function droppedSdaBmpWarnings(parsed) {
+  const dropped = new Set(_uniqueSdaRows(parsed).slice(GR_SDA_ROWS).map(r => r.sdaId));
+  const hit = _writtenBmpRows(parsed).filter(r => dropped.has(r.sdaId));
+  if (!hit.length) return [];
+  return [`${_nameList(hit, r => `${r.name} (${r.sdaId})`)} still listed on '2. BMP Data' ` +
+    `but get no SDA credit: their SDA was not written to '1. Site Drainage Areas'`];
+}
+
+// The '2. BMP Data' rows that fit the table (populate.mjs drops the rest).
+function _writtenBmpRows(parsed) {
+  return bmpRowsWithTreeRows(parsed).slice(0, GR_BMP_ROWS);
+}
+
+// "a, b, c" — at most 10 names, then "… and N more".
+function _nameList(rows, nameOf) {
+  const names = rows.slice(0, 10).map(nameOf).join(', ');
+  return rows.length > 10 ? `${names} … and ${rows.length - 10} more` : names;
+}
+
 // Strip "SDA-" prefix and return an integer.  "SDA-7" → 7, "7" → 7.
 function _sdaInt(sdaId) {
   if (sdaId == null) return null;
@@ -2186,11 +2562,18 @@ function _bmpGroup(bmp) {
   }
   if (type === 'Dry Swale')             return 'Dry Swale';
   if (type === 'Wet Swale')             return 'Wet Swale';
-  if (type === 'Grass Channel')         return 'Grass Channel';
+  // 'BMP Types' C:D: Grass Channel 0.1, Grass Channel - Amended Soils 0.3
+  // (SWMP-BMP Calc '3.9 O-1' E22). Sub-Type "—" is the not-amended channel.
+  if (type === 'Grass Channel') {
+    return sub === 'Amended Soils' ? 'Grass Channel - Amended Soils' : 'Grass Channel';
+  }
   if (type === 'Filtering System')      return 'Filtering System';
   if (type === 'Infiltration')          return 'Infiltration';
   if (type === 'Green Roof')            return 'Green Roof';
   if (type === 'Rainwater Harvesting')  return 'Rainwater Harvesting';
+  // 'BMP Types' A4:A7 by disconnection type. An unknown sub-type (no PARAMS
+  // row, no template credit) gets no group, so DOEE's T stays blank too.
+  if (type === 'Impervious Surface Disconnection') return DISC_GR_GROUP[sub] ?? null;
   // Tree rows carry exactly one tree class (bmpRowsWithTreeRows); a tree row
   // with no counts falls back to the small-tree group of its type.
   if (isTreeType(type)) {
@@ -2362,6 +2745,10 @@ return {
       tables.push({
         sheet: phase,
         firstDataRow: 12,
+        maxRows: 33,   // rows 12..44; row 45 is the DATOTAL row
+        limitLabel: `DDOT MEP '${phase}'`,
+        rowNoun: 'drainage areas',
+        rowName: (r) => r.sdaId,
         source: _uniqueSdaRows,
         columns,
       });
@@ -2589,13 +2976,21 @@ const target_2 = (() => {
 //   • parsed `type="Dry Swale"` → Group "Open Channel", Type "Dry swale"
 //   • parsed `type="Wet Swale"` → Group "Open Channel", Type "Wet Swale"
 //   • parsed `type="Grass Channel"` → Group "Open Channel", Type "Grass channel"
+//     (Sub-Type "—", not amended) or "Grass channel - amended soils"
 //   • parsed `type="Green Roof"`    → Group "Green Roof", Type "Extensive green roof"
+//     (Sub-Type Extensive) or "Intensive green roof" (Intensive, Intensive Irrigated)
 //   • parsed `type="Rainwater Harvesting"` → Group "Rainwater Harvesting",
 //                                            Type "Rainwater harvesting"
+//   • parsed `type="Impervious Surface Disconnection"` → Group "Impervious
+//     Surface Disconnection", Type by sub-type: D-1 (A/B) / D-1 (C/D) →
+//     "Simple disconnection to a pervious area - A/B Soils" / "- C/D Soils",
+//     D-2 → "... to a conservation area", D-3 → "... to amended soils";
+//     W = receiving area SAp
 //   • parsed `type="Filtering System"`     → Group "Filtering System",
 //                                            Type "Non-structural sand filter"
 //   • parsed `type="Infiltration"`         → Group "Infiltration",
-//                                            Type "Infiltration trench"
+//                                            Type "Infiltration trench" (Trench)
+//                                            or "Infiltration basin" (Basin)
 //   • Trees (on a Planted / Preserve Trees row or on any other BMP row) →
 //     Group "Tree Planting and Preservation", one row per tree class
 //     (tree-rows.mjs). Small / large = average spread ≤ 40 ft / > 40 ft
@@ -2636,6 +3031,10 @@ return {
     {
       sheet: 'Drainage Areas',
       firstDataRow: 4,
+      maxRows: 500,   // rows 4..503
+      limitLabel: "SWDB 'Drainage Areas'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,
       columns: [
         // B = Drainage Area Number is an AUTO-FORMULA — do NOT write.
@@ -2667,6 +3066,10 @@ return {
     {
       sheet: 'BMPs',
       firstDataRow: 4,
+      maxRows: 500,   // rows 4..503
+      limitLabel: "SWDB 'BMPs'",
+      rowNoun: 'BMP rows',
+      rowName: (r) => r.name,
       source: bmpRowsWithTreeRows,
       columns: [
         // B = BMP ID Number is an auto-formula in the blank — do NOT write.
@@ -2694,7 +3097,8 @@ return {
         { col: 'U', from: '*derive:cdaPreVehicularSf' },
         // V = BMP storage volume (CF) — Sv
         { col: 'V', from: '*derive:sv' },
-        // W = Disconnection area — left blank v1
+        // W = Disconnection Receiving area (SF): SAp (template col CP)
+        { col: 'W', from: '*derive:discArea' },
         // X = Enhanced w/ underdrain? — left blank v1 (could derive from subType)
         // Y = Infiltration sump — left blank v1
         // Z, AA = Proprietary — left blank v1
@@ -2731,6 +3135,7 @@ return {
     bmpGroup:           (bmp) => _bmpGroup(bmp),
     bmpType:            (bmp) => _bmpType(bmp),
     treeCount:          (bmp) => _bmpTreeCount(bmp),
+    discArea:           (bmp) => discReceivingArea(bmp),
 
     // Post CDA land cover (what drains to this BMP, post-construction)
     cdaPostNaturalSf:    (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Natural (Woods)'], 'postIn'),
@@ -2774,6 +3179,7 @@ function _bmpGroup(bmp) {
   if (type === 'Infiltration')           return 'Infiltration';
   if (type === 'Green Roof')             return 'Green Roof';
   if (type === 'Rainwater Harvesting')   return 'Rainwater Harvesting';
+  if (type === 'Impervious Surface Disconnection') return 'Impervious Surface Disconnection';
   if (type === 'Planted Trees' || type === 'Preserve Trees') {
     return 'Tree Planting and Preservation';
   }
@@ -2805,11 +3211,18 @@ function _bmpType(bmp) {
   }
   if (type === 'Dry Swale')            return 'Dry swale';
   if (type === 'Wet Swale')            return 'Wet Swale';
-  if (type === 'Grass Channel')        return 'Grass channel';
+  if (type === 'Grass Channel') {
+    return sub === 'Amended Soils' ? 'Grass channel - amended soils' : 'Grass channel';
+  }
   if (type === 'Filtering System')     return 'Non-structural sand filter';
-  if (type === 'Infiltration')         return 'Infiltration trench';
-  if (type === 'Green Roof')           return 'Extensive green roof';
+  // Trench → "Infiltration trench", Basin → "Infiltration basin"; an
+  // unknown sub-type (no PARAMS row) → blank.
+  if (type === 'Infiltration')         return INF_SWDB_TYPE[sub] ?? null;
+  // Extensive → "Extensive green roof"; both intensive sub-types →
+  // "Intensive green roof". An unknown sub-type (no PARAMS row) → blank.
+  if (type === 'Green Roof')           return GR_SWDB_TYPE[sub] ?? null;
   if (type === 'Rainwater Harvesting') return 'Rainwater harvesting';
+  if (type === 'Impervious Surface Disconnection') return DISC_SWDB_TYPE[sub] ?? null;
   // Tree rows with no counts (no tree class) default to the small (≤ 40 ft) type.
   if (type === 'Planted Trees') return 'Tree planting - Average spread < 40 feet';
   if (type === 'Preserve Trees') return 'Tree preservation - Average spread <40 feet';
@@ -2870,7 +3283,9 @@ const target_3 = (() => {
 // are plain .xlsx so enterprise endpoint protection does not block them.
 //
 // Each parsed BMP of a supported type (Permeable Pavement, Bioretention,
-// Dry Swale, Planted Trees, Preserve Trees) produces its own output file
+// Dry Swale, Wet Swale, Grass Channel, Impervious Surface Disconnection,
+// Green Roof, Infiltration, Planted Trees, Preserve Trees)
+// produces its own output file
 // via the orchestrator's fanOut path — one SWMP-BMP Calc .xlsx per BMP.
 // Each output has only its one BMP's cells populated on its one type-
 // specific sheet; other sheets stay in the blank state.
@@ -2933,12 +3348,49 @@ const target_3 = (() => {
 //     C20 = permanent pool Spool (BMP col AE), D20 = 24-hr ED (BMP col AF).
 //     E/F/G are formulas (Sv = C + D, Rv = 0.1·Sv) — not written.
 //
+//   3.9 O-1 Grass Channel (row 22, the first of five channel rows):
+//     C22 = Amended? ("Yes" for Sub-Type "Amended Soils", else "No"),
+//     D22 = Sv, the design-storm volume (BMP col CX). E22 = IF(C22="Yes",
+//     D22*0.3, D22*0.1) and F22 (gal) are formulas — not written. A channel
+//     whose Sub-Type has no PARAMS row (template Sv = 0, no credit) gets no
+//     file, only the "not in PARAMS" warning.
+//
+//   3.4 Impervious Surface Discon. (rows 26-29, one per disconnection type):
+//     C26 D-1 (A/B) / C27 D-1 (C/D) / C28 D-2 / C29 D-3 = SAp (BMP col CP).
+//     D = rate·C/100 (4 / 2 / 6 / 4) and E (gal) are formulas — not written.
+//     An unknown Sub-Type (no PARAMS row) gets no file; a blank SAp gets no
+//     file and a warning.
+//
+//   3.2 Green Roof (input block rows 28-37):
+//     C29 = SA (BMP col CI), C30 = media depth d in inches (CJ),
+//     C31 = ŋ1 (CK; DOEE's 0.10 default when the template default is in place),
+//     C32 = DL in inches (CL; 0 when blank, as the sheet's note says for a
+//     drainage layer combined with the media), C33 = ŋ2 (CM; default 0.0),
+//     C34 = Irrigation, from the list in I4:I5: "Irrigated" for Sub-Type
+//     "Intensive Irrigated", else "Non-irrigated". C35 Sv / C36 Rv / C37 are
+//     formulas — not written. A blank SA or d, or a ŋ1 / ŋ2 that is not a
+//     number, gets no file and a warning;
+//     an unknown Sub-Type gets no file. MWR defaults used → an informational
+//     warning to replace them with the tested values.
+//
+//   3.8 Infiltration (input block rows 39-51):
+//     C40 = SA (BMP col CR), C41 = ηr (CU; the PARAMS 0.40 when the template
+//     default is in place; not written for a basin whose ηr is not a number,
+//     as C47 / C49 do not use it there), C42 = d in feet (CS), C43 = Ksat
+//     (CT, typed, else the HSG default; written whenever it is a number, a
+//     negative or 0 too, so the sheet computes what the template does; with
+//     the default-Ksat warning as for PP / Bio), C46 = Type "Trench" / "Basin".
+//     C44 tf (0.083) / C45 td (3) keep the blank's values; C47 dmax, C48
+//     range, C49 Sv, C50 Rv are formulas. A blank SA or d, a Ksat / trench
+//     ηr that is not a number, or a trench ηr ≤ 0 (C47 #DIV/0!) gets no
+//     file and a warning; an unknown Sub-Type gets no file.
+//
+// NOT populated:
+//   3.3  Rainwater Harvesting — the official sheet has no inputs; its Sv
+//        comes from DOEE's separate RWH calculator (rainwater-harvesting.mjs),
+//        so an RWH BMP gets no file here (a tree count on its row still
+//        gives it a tree-sheet file).
 // NOT populated — the template's BMP sheet has no type or inputs for these:
-//   3.2  Green Roof
-//   3.3  Rainwater Harvesting
-//   3.4  Impervious Surface Disconnection
-//   3.8  Infiltration
-//   3.9  O-1 Grass Channel
 //   3.10, 3.11  SW Ponds + Wetlands
 //
 // Sub-type normalization (fixture subType → blank dropdown string):
@@ -2950,6 +3402,7 @@ const target_3 = (() => {
 //     "Enhanced"            → "Enhanced"
 //     "Enhanced w/ Underdrain" or "Enhanced with Underdrain" → "Enhanced with Underdrain"
 //     "Standard"            → "Standard"
+
 
 
 const TREE_SHEET = '3.14 Tree Planting Preservation';
@@ -2976,12 +3429,9 @@ return {
   // pristine blank SWMP-BMP Calc download with no indication that nothing
   // was populated.
   skipIf(parsed) {
-    const SUPPORTED = new Set([
-      'Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale',
-      'Planted Trees', 'Preserve Trees',
-    ]);
+    // Supported types: those with a SWMP-BMP Calc sheet in BMP_TYPE_SPECS.
     const anySupported = (parsed.bmps ?? [])
-      .some(b => SUPPORTED.has(b.type) || treeClassesOf(b).length > 0);
+      .some(b => BMP_TYPE_SPECS[b.type]?.swmpSheet || treeClassesOf(b).length > 0);
     if (!anySupported) {
       return 'no supported-type BMPs in template';
     }
@@ -2993,30 +3443,10 @@ return {
   build(parsed, _options) {
     const warnings = [...bmpParamWarnings(parsed)];
     const fanOut = [];
-
-    const typeToSheet = {
-      'Permeable Pavement': '3.5 Permeable Pavement',
-      'Bioretention':       '3.6 Bioretention',
-      'Dry Swale':          '3.9 O-2 Dry Swale',
-      'Wet Swale':          '3.9 O-3 Wet Swale',
-      'Planted Trees':      '3.14 Tree Planting Preservation',
-      'Preserve Trees':     '3.14 Tree Planting Preservation',
-    };
-
-    const sanitize = (name) =>
-      String(name || 'unnamed').replace(/[\/\\:*?"<>|]/g, '_');
-
-    const usedFilenames = new Set();
-    const uniqueFilename = (base) => {
-      let name = base;
-      let i = 2;
-      while (usedFilenames.has(name)) name = base.replace(/\.xlsx$/, `-${i++}.xlsx`);
-      usedFilenames.add(name);
-      return name;
-    };
+    const fileFor = fanOutNamer('SWMP-BMP Calc Spreadsheet');
 
     for (const bmp of (parsed.bmps ?? [])) {
-      const sheet = typeToSheet[bmp.type];
+      const sheet = BMP_TYPE_SPECS[bmp.type]?.swmpSheet;
       const treeClasses = treeClassesOf(bmp);
       if (!sheet && treeClasses.length === 0) continue;
 
@@ -3085,6 +3515,80 @@ return {
           { sheet, ref: 'C20', value: bmp.wetSwale.poolVol },
           { sheet, ref: 'D20', value: bmp.wetSwale.edVol },
         );
+      } else if (bmp.type === 'Grass Channel') {
+        if (!bmp.grassChannel) { warnings.push(`${bmp.name}: missing grassChannel sub-object; skipped.`); continue; }
+        // No PARAMS row for the Sub-Type: the template gives no Sv / credit
+        // (bmpParamWarnings already says so), so no official file either.
+        const gcSv = bmpSv(bmp, parsed);
+        if (gcSv != null) {
+          cells.push(
+            { sheet, ref: 'C22', value: bmp.subType === 'Amended Soils' ? 'Yes' : 'No' },
+            { sheet, ref: 'D22', value: gcSv },
+          );
+        }
+      } else if (bmp.type === 'Impervious Surface Disconnection') {
+        if (!bmp.disc) { warnings.push(`${bmp.name}: missing disc sub-object; skipped.`); continue; }
+        // One row per disconnection type (C26..C29 = SAp; D = rate·C/100 is
+        // a formula). Unknown sub-type (no PARAMS row, no template credit)
+        // or a blank SAp: no file.
+        const row = DISC_SWMP_ROW[bmp.subType];
+        if (row && bmpSv(bmp, parsed) != null) {
+          const sap = discReceivingArea(bmp);
+          if (sap == null) warnings.push(`${bmp.name}: SAp (BMP col CP) blank — no SWMP-BMP Calc file.`);
+          else cells.push({ sheet, ref: `C${row}`, value: sap });
+        }
+      } else if (bmp.type === 'Green Roof') {
+        if (!bmp.greenRoof) { warnings.push(`${bmp.name}: missing greenRoof sub-object; skipped.`); continue; }
+        // Unknown sub-type (no PARAMS row, no template credit): no file.
+        if (bmpSv(bmp, parsed) != null) {
+          const g = greenRoofInputs(bmp);
+          if (g.sa == null) {
+            warnings.push(`${bmp.name}: SA (BMP col CI) blank — no SWMP-BMP Calc file.`);
+          } else if (g.d == null) {
+            warnings.push(`${bmp.name}: media depth d (BMP col CJ) blank — no SWMP-BMP Calc file.`);
+          } else if (g.eta1Invalid != null) {
+            warnings.push(`${bmp.name}: ŋ1 (BMP col CK) is not a number (“${g.eta1Invalid}”) — no SWMP-BMP Calc file.`);
+          } else if (g.eta2Invalid != null) {
+            warnings.push(`${bmp.name}: ŋ2 (BMP col CM) is not a number (“${g.eta2Invalid}”) — no SWMP-BMP Calc file.`);
+          } else {
+            cells.push(
+              { sheet, ref: 'C29', value: g.sa },
+              { sheet, ref: 'C30', value: g.d },
+              { sheet, ref: 'C31', value: g.eta1 },
+              { sheet, ref: 'C32', value: g.dl },
+              { sheet, ref: 'C33', value: g.eta2 },
+              { sheet, ref: 'C34', value: bmp.subType === GR_IRRIGATED_SUBTYPE ? 'Irrigated' : 'Non-irrigated' },
+            );
+            const mwr = greenRoofMwrWarning(bmp);
+            if (mwr) warnings.push(mwr);
+          }
+        }
+      } else if (bmp.type === 'Infiltration') {
+        if (!bmp.infiltration) { warnings.push(`${bmp.name}: missing infiltration sub-object; skipped.`); continue; }
+        // Unknown sub-type (no PARAMS row, no template credit): no file.
+        if (bmpSv(bmp, parsed) != null) {
+          const i = infiltrationInputs(bmp, parsed);
+          const basin = bmp.subType === INF_BASIN_SUBTYPE;
+          if (i.sa == null) {
+            warnings.push(`${bmp.name}: SA (BMP col CR) blank — no SWMP-BMP Calc file.`);
+          } else if (i.d == null) {
+            warnings.push(`${bmp.name}: depth d (BMP col CS) blank — no SWMP-BMP Calc file.`);
+          } else if (i.ksatInvalid != null) {
+            warnings.push(`${bmp.name}: Ksat (BMP col CT) is not a number (“${i.ksatInvalid}”) — no SWMP-BMP Calc file.`);
+          } else if (!basin && i.etaRInvalid != null) {
+            warnings.push(`${bmp.name}: ηr (BMP col CU) is not a number (“${i.etaRInvalid}”) — no SWMP-BMP Calc file.`);
+          } else if (!basin && !(i.etaR > 0)) {
+            warnings.push(`${bmp.name}: ηr (BMP col CU) is 0 or less; the official C47 / C48 would show #DIV/0! — no SWMP-BMP Calc file.`);
+          } else {
+            cells.push({ sheet, ref: 'C40', value: i.sa });
+            if (i.etaRInvalid == null) cells.push({ sheet, ref: 'C41', value: i.etaR });
+            cells.push({ sheet, ref: 'C42', value: i.d });
+            if (Number.isFinite(i.ksat)) cells.push({ sheet, ref: 'C43', value: i.ksat });
+            cells.push({ sheet, ref: 'C46', value: basin ? INF_BASIN_SUBTYPE : INF_TRENCH_SUBTYPE });
+            const kw = defaultKsatWarning(bmp, parsed);
+            if (kw) warnings.push(kw);
+          }
+        }
       } else if (bmp.type === 'Planted Trees' || bmp.type === 'Preserve Trees') {
         if (!bmp.trees) { warnings.push(`${bmp.name}: missing trees sub-object; skipped.`); continue; }
       }
@@ -3097,8 +3601,7 @@ return {
 
       if (cells.length === 0) continue;
 
-      const base = `SWMP-BMP Calc Spreadsheet - ${sanitize(bmp.name)}.xlsx`;
-      fanOut.push({ filename: uniqueFilename(base), cells });
+      fanOut.push({ filename: fileFor(bmp.name), bmpName: bmp.name, cells });
     }
 
     return { staticCells: [], tables: [], warnings, fanOut };
@@ -3160,23 +3663,48 @@ const target_4 = (() => {
 //     L4 = Storm Event (inches) — pre-filled to 1.7 (yellow input cell)
 //     L7 = Impervious cover in CDA (SF) — green user-entry cell
 //     L9 = Compacted cover in CDA (SF) — green user-entry cell
+//     L11 = Total CDA = L7 + L9 (formula)
 //     L15 = Retention Volume from upstream BMP(s) (CF)
 //     L17 = Overflow Volume from 1.7" storm from upstream BMP(s) (CF)
+//   The calculator weights L7 by 0.95 and L9 by 0.25 ('TS'!C9, 'P" storm'!Q17).
 //
-//   There are NO project name / project number header fields in this blank.
-//   All cistern-sizing inputs (CDA area, demand by category, filter efficiency)
-//   are site-specific values not carried by the template workbook.
+//   Result: 'Storage Volume Results (in ft3)' row 20 "Daily Average Available
+//   Storage Volume, Sv (cubic feet)", one column per cistern size (row 7,
+//   gal). Guidebook §3.3.4: that Sv goes in General Retention S — the
+//   template's BMP col CO.
 //
 // Behavior:
-//   - skipIf: if parsed.bmps has NO BMP of type "Rainwater Harvesting", the
-//     mapping is skipped entirely and no output file is emitted.
-//   - When invoked (RWH BMP present), the blank is emitted as-is with no cell
-//     writes (staticCells is empty). The user must open the file and fill
-//     L7, L9, and all demand / cistern inputs manually.
+//   - skipIf: no BMP of type "Rainwater Harvesting" → skipped, no output.
+//   - build: one calculator per RWH BMP (fan-out, named after the BMP as the
+//     SWMP-BMP Calc files are), filling only the drainage-area inputs from
+//     the BMP's CDA on CDA_Proposed, with the same land-cover split General
+//     Retention '2. BMP Data' J–N uses:
+//       L7 = impervious (vehicular + non-vehicular) + BMP cover — DOEE's
+//            P = 1.7/12·(0·J + 0.25·K + 0.95·(L + M)) weights both 0.95;
+//       L9 = compacted cover (K, 0.25).
+//     Natural cover (J, weight 0) has no calculator input. L4 keeps its 1.7"
+//     default; L15 / L17 (upstream BMPs) and every demand / cistern input
+//     are site-specific and left for the designer.
+
+// Calculator input cell → the CDA_Proposed land uses summed into it.
+const INPUT_LAND_USES = {
+  L7: ['Impervious Vehicular', 'Impervious Non-Vehicular', 'BMP'],
+  L9: ['Compacted (Open Space)'],
+};
+
+const SHEET = 'Input';
+const BASE = 'Rainwater Harvesting Storage Volume Calculator';
+
+function _cdaSf(cdas, cdaId, landUses) {
+  const set = new Set(landUses);
+  return (cdas ?? [])
+    .filter(c => c.cdaId === cdaId && set.has(c.landUse))
+    .reduce((n, c) => n + (c.postIn || 0), 0);
+}
 
 return {
   id: 'rainwater-harvesting',
-  filename: 'Rainwater Harvesting Storage Volume Calculator.xlsx',
+  filename: `${BASE}.xlsx`,
   blankVersion: '2026-05-07',
   signatureSheets: ['Input'],
 
@@ -3186,8 +3714,31 @@ return {
     return hasRwh ? null : 'No Rainwater Harvesting BMPs in template.';
   },
 
-  // The blank has no project header cells to auto-populate. All cistern
-  // inputs are site-specific and must be entered manually.
+  build(parsed) {
+    const warnings = [];
+    const fanOut = [];
+    const fileFor = fanOutNamer(BASE);
+    for (const bmp of (parsed.bmps ?? [])) {
+      if (bmp.type !== 'Rainwater Harvesting') continue;
+      const cells = [];
+      if (bmp.cdaId) {
+        for (const [ref, uses] of Object.entries(INPUT_LAND_USES)) {
+          cells.push({ sheet: SHEET, ref, value: _cdaSf(parsed.cdas, bmp.cdaId, uses) });
+        }
+        // An unlisted CDA, or one with natural cover only: the calculator's
+        // total CDA L11 = 0 and its runoff coefficient TS!C9 divides by it.
+        if (cells.every(c => c.value === 0)) {
+          warnings.push(`${bmp.name}: CDA ${bmp.cdaId} has no impervious/compacted cover on CDA_Proposed — ` +
+            'RWH calculator Input L7 / L9 are 0 (TS!C9 will show #DIV/0!).');
+        }
+      } else {
+        warnings.push(`${bmp.name}: no CDA — Rainwater Harvesting calculator Input L7 / L9 left blank.`);
+      }
+      fanOut.push({ filename: fileFor(bmp.name), bmpName: bmp.name, cells });
+    }
+    return { staticCells: [], tables: [], warnings, fanOut };
+  },
+
   staticCells: [],
   tables: [],
   derivations: {},

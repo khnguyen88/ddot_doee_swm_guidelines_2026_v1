@@ -28,16 +28,28 @@
 #     Actual is a documented deviation (the official sheet computes DOEE Eq.
 #     3.23) and is reported as expected, not as a mismatch. A SWMP-BMP Calc
 #     output that matches no template BMP counts as a mismatch.
+#     Infiltration also compares '3.8' C48 with the template dmax condition
+#     (BMP CS d > CV dmax): "Out of Range" when it holds, "Within range"
+#     otherwise; when CV is "" (the official C47 is an error) C48 must not
+#     read "Within range".
+#   Rainwater Harvesting calculator per RWH BMP (Input L7 / L9 = its CDA):
+#     the 1.7" storm volume 'P" storm'!Q17 = L4·0.623377·(0.95·L7 + 0.25·L9)
+#     (gal; 0.623377 gal per SF-inch) converted back, Q17 / 0.623377 / 12 = AR
+#     (DOEE's General Retention P, same weights), and every cell of
+#     'Storage Volume Results (in ft3)' row 20 (Sv per cistern) is a number.
 # export-official.mjs also writes an MSI variant (<Name>-MSI) and an AWDZ variant
 # (<Name>-AWDZ, General Retention only) of each sample, plus the Edge variant
-# (populator/tools/edge_variant.py).
-param([Parameter(Mandatory)][string]$Dir)
+# (populator/tools/edge_variant.py) and the NewTypesEdge variant
+# (populator/tools/new_types_edge_variant.py, every target).
+# -Log <file> also writes every value comparison (label, official, template, ok).
+param([Parameter(Mandatory)][string]$Dir, [string]$Log)
 $ErrorActionPreference = 'Stop'
 $manifest = Get-Content (Join-Path $Dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $xl = New-Object -ComObject Excel.Application
 $xl.Visible = $false; $xl.DisplayAlerts = $false; $xl.AutomationSecurity = 3
 $mism = New-Object System.Collections.ArrayList
 $expected = New-Object System.Collections.ArrayList
+$trace = New-Object System.Collections.ArrayList
 $n = 0
 
 # $null (a missing value or an empty cell) is not a number; "" and "—" are 0.
@@ -58,7 +70,9 @@ function Test-Close($a, $b) {
 }
 function Add-Check($label, $official, $template) {
   $script:n++
-  if (-not (Test-Close $official $template)) {
+  $ok = Test-Close $official $template
+  [void]$script:trace.Add("$label | official=$official | template=$template | $(if ($ok) { 'ok' } else { 'MISMATCH' })")
+  if (-not $ok) {
     $tv = if ($null -eq $template) { '<missing>' } else { "$template" }
     [void]$script:mism.Add("$label | official=$official | template=$tv")
   }
@@ -76,9 +90,9 @@ try {
     $items = @($manifest | Where-Object { $_.sample -eq $sample })
     $twb = Open-Calc $items[0].template
     try {
-      # Template BMP sheet (A6:CH55): A name, D type, AN tree credit, AO Sv,
+      # Template BMP sheet (A6:CZ55): A name, D type, AN tree credit, AO Sv,
       # AQ Rv, AR max credit, AS retention, CE upstream, CF max to BMP, CG remaining.
-      $b = $twb.Worksheets.Item('BMP').Range('A6:CH55').Value2
+      $b = $twb.Worksheets.Item('BMP').Range('A6:CZ55').Value2
       $tBmp = @{}
       for ($i = 1; $i -le 50; $i++) {
         $name = "$($b[$i,(Get-Col 'A')])"; if ($name -eq '') { continue }
@@ -86,7 +100,8 @@ try {
         $an = Get-Num $b[$i,(Get-Col 'AN')]; if ($null -eq $an) { $an = 0.0 }
         $tBmp[$name] = @{ Type = "$($b[$i,(Get-Col 'D')])"; AN = $an
           AO = $b[$i,(Get-Col 'AO')]; AQ = $b[$i,(Get-Col 'AQ')]; AR = $b[$i,(Get-Col 'AR')]; AS = $b[$i,(Get-Col 'AS')]
-          CE = $b[$i,(Get-Col 'CE')]; CF = $b[$i,(Get-Col 'CF')]; CG = $b[$i,(Get-Col 'CG')] }
+          CE = $b[$i,(Get-Col 'CE')]; CF = $b[$i,(Get-Col 'CF')]; CG = $b[$i,(Get-Col 'CG')]
+          CS = $b[$i,(Get-Col 'CS')]; CV = $b[$i,(Get-Col 'CV')] }
       }
       # DOEE_BMP_DATA A4:R53 (D name; N/P/Q/R = official O/V/W/Y).
       $bd = $twb.Worksheets.Item('DOEE_BMP_DATA').Range('A4:R53').Value2
@@ -217,6 +232,17 @@ try {
           'Bioretention'       { @('3.6 Bioretention', 'C67', 'C74') }
           'Dry Swale'          { @('3.9 O-2 Dry Swale', 'C37', 'C38') }
           'Wet Swale'          { @('3.9 O-3 Wet Swale', 'E20', 'F20') }
+          'Grass Channel'      { @('3.9 O-1 Grass Channel', 'D22', 'E22') }
+          # One row per disconnection type; its D (Rv = rate*SAp/100) is
+          # both the template's Sv (AO holds the Rv) and its structural Rv.
+          'Impervious Surface Disconnection' {
+            $dr = @{ 'D-1 (A/B)' = 26; 'D-1 (C/D)' = 27; 'D-2' = 28; 'D-3' = 29 }[[string]$it.bmp.subType]
+            if ($dr) { @('3.4 Impervious Surface Discon.', "D$dr", "D$dr") } else { $null }
+          }
+          # C35 Sv (Eq. 3.1, x 0.5 when C34 = Irrigated); C36 Rv = C35.
+          'Green Roof'         { @('3.2 Green Roof', 'C35', 'C36') }
+          # C49 Sv (Eqs. 3.12 / 3.16), C50 Rv = C49; C48 range check below.
+          'Infiltration'       { @('3.8 Infiltration', 'C49', 'C50') }
           default              { $null }
         }
         if ($null -eq $cells) { continue }   # tree-only rows: compared per SDA via General Retention
@@ -224,6 +250,7 @@ try {
         try {
           $ws = $wb.Worksheets.Item($cells[0])
           $sv = $ws.Range($cells[1]).Value2; $rv = $ws.Range($cells[2]).Value2
+          $range = if ($it.bmp.type -eq 'Infiltration') { "$($ws.Range('C48').Value2)" } else { $null }
         } finally { $wb.Close($false) }
         $lbl = "$sample SWMP $($it.bmp.name)"
         if ($it.bmp.swaleMethod -eq 'Actual') {
@@ -232,10 +259,43 @@ try {
         }
         Add-Check "$lbl Sv" $sv $t.AO
         Add-Check "$lbl Rv(structural)" $rv ((Get-Num $t.AQ) - $t.AN)
+        if ($null -ne $range) {
+          # '3.8' C48 vs the template dmax condition: CS d > CV dmax.
+          $script:n++
+          $isNum = { param($v) $v -is [double] -or $v -is [int] -or $v -is [long] -or $v -is [decimal] }
+          if (-not (& $isNum $t.CV)) {
+            $ok = $range -ne 'Within range'          # C47 error: C48 is not "Within range"
+          } else {
+            $want = if ((& $isNum $t.CS) -and [double]$t.CS -gt [double]$t.CV) { 'Out of Range' } else { 'Within range' }
+            $ok = $range -eq $want
+          }
+          [void]$trace.Add("$lbl C48 | official=$range | template d=$($t.CS) dmax=$($t.CV) | $(if ($ok) { 'ok' } else { 'MISMATCH' })")
+          if (-not $ok) {
+            [void]$mism.Add("$lbl C48 '$range' vs template d $($t.CS) / dmax '$($t.CV)'")
+          }
+        }
+      } elseif ($it.target -eq 'rainwater-harvesting') {
+        if ($null -eq $it.bmp -or -not $tBmp.ContainsKey($it.bmp.name)) {
+          [void]$mism.Add("$sample RWH output '$($it.file)' matches no template BMP"); continue
+        }
+        $t = $tBmp[$it.bmp.name]
+        $wb = Open-Calc $path
+        try {
+          $q17 = $wb.Worksheets.Item('P" storm').Range('Q17').Value2
+          $row20 = $wb.Worksheets.Item('Storage Volume Results (in ft3)').Range('C20:O20').Value2
+        } finally { $wb.Close($false) }
+        $lbl = "$sample RWH $($it.bmp.name)"
+        Add-Check "$lbl 1.7in storm volume (P storm Q17 / 0.623377 / 12) = AR" ((Get-Num $q17) / 0.623377 / 12) $t.AR
+        foreach ($v in $row20) {
+          $script:n++
+          if ($null -eq (Get-Num $v) -or -not ($v -is [double])) { [void]$mism.Add("$lbl row 20 Sv not a number: $v") }
+        }
       }
     }
   }
 } finally { $xl.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($xl) }
+
+if ($Log) { $trace | Set-Content -Path $Log -Encoding UTF8 }
 
 "values compared=$n mismatches=$($mism.Count) expected-deviations=$($expected.Count)"
 $mism | Select-Object -First 80

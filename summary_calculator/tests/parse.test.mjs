@@ -420,7 +420,7 @@ async function compLoad(name) {
 }
 const compTwo = await compLoad('SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx');
 
-test('parseWorkbook: bmpSchema is "current" for the 86-col template', () => {
+test('parseWorkbook: bmpSchema is "current" for the current template', () => {
   assert.equal(compTwo.bmpSchema, 'current');
 });
 

@@ -7,13 +7,17 @@ from openpyxl.comments import Comment
 from workbook import styles
 
 # Columns that mark the right edge of each BMP zone (1-based column numbers).
-# Updated for the 86-col layout:
+# Updated for the 104-col layout:
 # ID (A-E=5), PP (F-M=13), Bio/Dry Swale (N-AD=30), Wet Swale (AE-AG=33),
 # Trees (AH-AN=40), Outputs (AO-AT=46), Checks (AU-AV=48),
 # Supplemental Bio (AW-BE=57), Supplemental Swale (BF-BZ=78), Swale Pond (CA-CC=81),
-# Treatment Train (CD-CH=86)
-_ZONE_DIVIDER_COLS = (5, 13, 30, 33, 40, 46, 48, 57, 78, 81, 86)
-N_COLS = 86
+# Treatment Train (CD-CH=86), Green Roof (CI-CN=92), Rainwater Harvesting
+# (CO=93), Disconnection (CP-CQ=95), Infiltration (CR-CW=101),
+# Grass Channel (CX=102), Type Check helpers (CY-CZ=104). CI..CZ are
+# appended so no older column moves.
+_ZONE_DIVIDER_COLS = (5, 13, 30, 33, 40, 46, 48, 57, 78, 81, 86,
+                      92, 93, 95, 101, 102, 104)
+N_COLS = 104
 
 _MEDIUM_RIGHT = Side(style="medium", color="000000")
 
@@ -35,9 +39,18 @@ PP_RV_STANDARD_PCT = 5
 # workbook.builders.area_summary module constants. BMP's Max-BMP-Credit and
 # SA:CDA% formulas look up by CDA_ID into this range.
 from workbook.builders import area_summary as _as
+from workbook.builders import params as _params
 AREA_SHEET      = "Area_Summary"
 AREA_CDA_FIRST  = _as.CDA_FIRST_DATA_ROW   # 28
 AREA_CDA_LAST   = _as.CDA_LAST_DATA_ROW    # 47
+
+
+def _cda_proposed_sum(cda_cell: str, col: str, crit: str) -> str:
+    """SUMIFS of CDA_Proposed area (E) for the CDA in `cda_cell` whose
+    <col> matches <crit> (criteria order: CDA_ID, then <col>)."""
+    def rng(c):
+        return f"'CDA_Proposed'!${c}${CDA_D1}:${c}${CDA_DL}"
+    return f"SUMIFS({rng('E')},{rng('A')},{cda_cell},{rng(col)},{crit})"
 
 
 def _cda_dominant_hsg_formula(cda_cell: str) -> str:
@@ -48,11 +61,7 @@ def _cda_dominant_hsg_formula(cda_cell: str) -> str:
     coexist. Uses nested IF (not IFS) for Excel 2016 compatibility.
     """
     def _sumifs(hsg: str) -> str:
-        return (
-            f"SUMIFS('CDA_Proposed'!$E${CDA_D1}:$E${CDA_DL},"
-            f"'CDA_Proposed'!$A${CDA_D1}:$A${CDA_DL},{cda_cell},"
-            f"'CDA_Proposed'!$D${CDA_D1}:$D${CDA_DL},\"{hsg}\")"
-        )
+        return _cda_proposed_sum(cda_cell, "D", f'"{hsg}"')
     return (
         f'IF({_sumifs("D")}>0,"D",'
         f'IF({_sumifs("C")}>0,"C",'
@@ -68,21 +77,118 @@ BMP_TYPES = [
     "Wet Swale",
     "Planted Trees",
     "Preserve Trees",
+    "Grass Channel",
+    "Rainwater Harvesting",
+    "Impervious Surface Disconnection",
+    "Green Roof",
+    "Infiltration",
 ]
 
-# (BMP Type, Sub-Type) → PARAMS_BMP row index (1-based within named range).
+# (BMP Type, Sub-Type) → (1-based row index within the named range, range).
 # PARAMS_BMP covers rows 36-43 on PARAMS sheet (8 BMP sub-type rows). PP
 # Standard is appended last (row 43) so the older indices 1-7 never shift.
+# PARAMS_BMP2 (rows 95-106, PARAMS Section 12) holds the newer DOEE types;
+# each type's task adds its entries here, together with its dropdown names
+# (the Sub-Type dropdown is built from this list).
 BMP_PARAM_ROWS = [
-    ("Permeable Pavement", "Enhanced",                1),
-    ("Permeable Pavement", "Underdrained Enhanced",   2),
-    ("Bioretention",       "Standard",                3),
-    ("Bioretention",       "Enhanced",                4),
-    ("Bioretention",       "Enhanced w/ Underdrain",  5),
-    ("Dry Swale",          "—",                       6),
-    ("Wet Swale",          "—",                       7),
-    ("Permeable Pavement", "Standard",                8),
+    ("Permeable Pavement", "Enhanced",                1, "PARAMS_BMP"),
+    ("Permeable Pavement", "Underdrained Enhanced",   2, "PARAMS_BMP"),
+    ("Bioretention",       "Standard",                3, "PARAMS_BMP"),
+    ("Bioretention",       "Enhanced",                4, "PARAMS_BMP"),
+    ("Bioretention",       "Enhanced w/ Underdrain",  5, "PARAMS_BMP"),
+    ("Dry Swale",          "—",                       6, "PARAMS_BMP"),
+    ("Wet Swale",          "—",                       7, "PARAMS_BMP"),
+    ("Permeable Pavement", "Standard",                8, "PARAMS_BMP"),
 ]
+
+
+def bmp2_entry(bmp_type: str, sub_type: str) -> tuple:
+    """BMP_PARAM_ROWS entry for a PARAMS_BMP2 row, indexed from
+    params.BMP2_ROWS (k = position + 1), so a type task only chooses which
+    rows to activate, e.g. ``bmp2_entry("Grass Channel", "Amended Soils")``.
+    Raises KeyError for a (type, sub-type) not on PARAMS Section 12."""
+    for i, row in enumerate(_params.BMP2_ROWS):
+        if (row[0], row[1]) == (bmp_type, sub_type):
+            return (bmp_type, sub_type, i + 1, "PARAMS_BMP2")
+    raise KeyError((bmp_type, sub_type))
+
+
+# Grass Channel (SWMP-BMP Calc '3.9 O-1 Grass Channel' E22): "—" is the
+# not-amended channel (Rv = 0.1·Sv), "Amended Soils" the amended one (0.3·Sv).
+BMP_PARAM_ROWS += [
+    bmp2_entry("Grass Channel", "—"),
+    bmp2_entry("Grass Channel", "Amended Soils"),
+]
+
+# Rainwater Harvesting (Guidebook §3.3.4; General Retention 'BMP Types'
+# factor 1): Rv = 1.0·Sv, Sv from DOEE's separate RWH calculator (col CO).
+BMP_PARAM_ROWS += [bmp2_entry("Rainwater Harvesting", "—")]
+
+# Impervious Surface Disconnection (SWMP-BMP Calc '3.4 Impervious Surface
+# Discon.' D26:D29; Guidebook §3.4.8 / Table 3-10): Rv = rate·SAp/100 with
+# the rate in CF per 100 SF of receiving area (D-1 simple disconnection to a
+# pervious compacted cover area on A/B or C/D soils, D-2 to a conserved
+# natural cover area, D-3 to a soil compost amended filter path). The Rv is
+# held as the row's Sv (col CQ), so the PARAMS_BMP2 multiplier is 1.0.
+DISC_TYPE = "Impervious Surface Disconnection"
+DISC_RATE = {"D-1 (A/B)": 4, "D-1 (C/D)": 2, "D-2": 6, "D-3": 4}
+BMP_PARAM_ROWS += [bmp2_entry(DISC_TYPE, sub) for sub in DISC_RATE]
+
+# Green Roof (SWMP-BMP Calc '3.2 Green Roof' C29:C36; Guidebook §3.2.4
+# Eq. 3.1, §3.2.8 Rv = Sv): Sv = SA·(d·ŋ1 + DL·ŋ2)/12, halved for an
+# irrigated roof (C35). Only intensive roofs may be irrigated (§3.2.5), so
+# the irrigated sub-type is "Intensive Irrigated". The PARAMS_BMP2
+# multiplier is 1.0 (Rv = Sv).
+GR_TYPE = "Green Roof"
+GR_SUBTYPES = ("Extensive", "Intensive", "Intensive Irrigated")
+GR_IRRIGATED_SUBTYPE = "Intensive Irrigated"
+GR_ETA1_DEFAULT = 0.10     # '3.2' E31: "If unknown, enter 0.10 as a baseline default."
+GR_ETA2_DEFAULT = 0.0      # '3.2' E33: "If unknown, enter 0.0 as a baseline default."
+GR_IRRIGATED_FACTOR = 0.5  # '3.2' C35: Sv × 0.5 when C34 = "Irrigated"
+GR_MIN_MEDIA_IN = 3        # '3.2' E30: "Minimum of 3 inches" (Eq. 3.1)
+BMP_PARAM_ROWS += [bmp2_entry(GR_TYPE, sub) for sub in GR_SUBTYPES]
+
+# Infiltration (SWMP-BMP Calc '3.8 Infiltration' C40:C50; Guidebook §3.8.4
+# Eqs. 3.11-3.16, §3.8.8 Rv = Sv). Trench: dmax = Ksat·td/ηr, Sv =
+# SA·(ηr·d + Ksat·tf); Basin (surface ponding, no stone): dmax = Ksat·td,
+# Sv = SA·(d + Ksat·tf) (C47 / C49). DOEE's C46 blank counts as a trench,
+# but the template needs a sub-type for any PARAMS credit. PARAMS_BMP2 rows
+# 103 / 104: n_reservoir 0.40 (C41), multiplier 1.0 (Rv = Sv), td 3 (C45).
+INF_TYPE = "Infiltration"
+INF_TRENCH_SUBTYPE = "Trench"
+INF_BASIN_SUBTYPE = "Basin"
+INF_SUBTYPES = (INF_TRENCH_SUBTYPE, INF_BASIN_SUBTYPE)
+INF_TF_DAYS = 0.083        # '3.8' C44: time to fill (days)
+INF_TD_DAYS = 3            # '3.8' C45: maximum drawdown (days)
+INF_MIN_KSAT = 0.1         # '3.8' E43: "Must exceed 0.1 ft/day"
+INF_BASIN_MAX_POND_FT = 2  # Guidebook §3.8.4: basin ponding ≤ 24 in
+BMP_PARAM_ROWS += [bmp2_entry(INF_TYPE, sub) for sub in INF_SUBTYPES]
+
+
+# Sub-types whose Ksat defaults to PARAMS_Ksat of the CDA's most restrictive
+# HSG (PP col I, Bio col AB, Infiltration col CT). The apps keep the same
+# lists (calc.mjs / bmp-sv.mjs KSAT_SUBTYPES; ksat-subtypes-sync test).
+KSAT_SUBTYPES = {
+    "Permeable Pavement": ("Enhanced", "Underdrained Enhanced"),
+    "Bioretention": ("Enhanced", "Enhanced w/ Underdrain"),
+    INF_TYPE: INF_SUBTYPES,
+}
+
+
+def _hsg_ksat_default(r: int, subtypes, other: str = "0") -> str:
+    """IF(OR(E=<sub>,...),VLOOKUP(<dominant HSG>,PARAMS_Ksat,2,FALSE),<other>):
+    the HSG default Ksat on one of `subtypes`, else `other`."""
+    subs = ",".join(f'E{r}="{s}"' for s in subtypes)
+    return (f"IF(OR({subs}),"
+            f"VLOOKUP({_cda_dominant_hsg_formula(f'C{r}')},PARAMS_Ksat,2,FALSE),"
+            f"{other})")
+
+
+# J (n_reservoir), S (n_media) and Z (n_gravel) read only PARAMS_BMP, so they
+# stay byte-identical when newer types are activated; only AP (Ret.
+# Multiplier) uses the full BMP_PARAM_ROWS. New arms are appended, so AP keeps
+# the PARAMS_BMP arms first and nests the newer ones in place of the "" tail.
+_PARAMS_BMP_ONLY = [e for e in BMP_PARAM_ROWS if e[3] == "PARAMS_BMP"]
 
 # ---------------------------------------------------------------------------
 # Row 3 zone banners — (start_col, end_col, text)
@@ -99,10 +205,16 @@ ZONE_BANNERS = [
     (58, 78, "Supplemental Swale Info"),
     (79, 81, "Swale Pond Method + Sv"),
     (82, 86, "Treatment Train (official General Retention '2. BMP Data' P–U, X)"),
+    (87, 92, "Green Roof"),
+    (93, 93, "Rainwater Harvesting"),
+    (94, 95, "Impervious Surface Disconnection"),
+    (96, 101, "Infiltration"),
+    (102, 102, "Grass Channel"),
+    (103, 104, "Type Checks (Sizing Check helpers)"),
 ]
 
 # ---------------------------------------------------------------------------
-# Row 4 column headers — 86 entries (cols A through CH)
+# Row 4 column headers — 104 entries (cols A through CZ)
 # ---------------------------------------------------------------------------
 HEADERS = [
     # A-E: ID (5)
@@ -151,12 +263,32 @@ HEADERS = [
     # CD-CH: Treatment Train (5)
     "Downstream BMP", "Upstream Volume In (CF)", "Max Volume To BMP (CF)",
     "Volume Remaining (CF)", "Train Check",
+    # CI-CN: Green Roof (6) — SWMP-BMP Calc '3.2 Green Roof' C29..C35.
+    # Keep the symbols exactly as DOEE spells them: "ŋ1" / "ŋ2" use U+014B
+    # (eng), as in '3.2 Green Roof' B31 / B33, and "ηr" uses U+03B7 (eta), as
+    # in '3.8 Infiltration' B41 (tests/test_bmp_new_types_groundwork.py
+    # checks them against populator/blanks/swmp-bmp-calc.xlsm). Do not
+    # "normalize" them.
+    "GR SA (SF)", "GR media d (in)", "GR ŋ1 media MWR",
+    "GR DL drainage layer (in)", "GR ŋ2 drainage MWR", "GR Sv (CF)",
+    # CO: Rainwater Harvesting (1) — RWH calculator storage volume
+    "RWH Sv (CF)",
+    # CP-CQ: Impervious Surface Disconnection (2) — '3.4' C26..D29
+    "Disc SAp receiving area (SF)", "Disc Rv (CF)",
+    # CR-CW: Infiltration (6) — '3.8 Infiltration' C40..C49
+    "Infil SA (SF)", "Infil depth d (ft)", "Infil Ksat (ft/d)",
+    "Infil ηr", "Infil dmax (ft)", "Infil Sv (CF)",
+    # CX: Grass Channel (1) — '3.9 O-1 Grass Channel' D22
+    "GC Design-storm Sv (CF)",
+    # CY-CZ: Type Check helpers (2) — the Sizing Check (AV) rules of the
+    # types without PARAMS sizing rules: first ✗ / first ⚠ message, else "".
+    "Type Check ✗", "Type Check ⚠",
 ]
 assert len(HEADERS) == N_COLS, f"Expected {N_COLS} headers, got {len(HEADERS)}"
 
 
 # ---------------------------------------------------------------------------
-# Row 5 INPUT/AUTO tags — 86 entries (same order as HEADERS)
+# Row 5 INPUT/AUTO tags — 104 entries (same order as HEADERS)
 # ---------------------------------------------------------------------------
 ROW5_TAGS = [
     # A-E
@@ -193,6 +325,18 @@ ROW5_TAGS = [
     "DROPDOWN", "AUTO", "AUTO",
     # CD-CH (Treatment train)
     "DROPDOWN", "AUTO", "AUTO", "AUTO", "AUTO",
+    # CI-CN (Green Roof)
+    "USER", "USER", "AUTO + USER OK", "USER", "AUTO + USER OK", "AUTO",
+    # CO (Rainwater Harvesting)
+    "USER",
+    # CP-CQ (Disconnection)
+    "USER", "AUTO",
+    # CR-CW (Infiltration)
+    "USER", "USER", "AUTO + USER OK", "AUTO + USER OK", "AUTO", "AUTO",
+    # CX (Grass Channel)
+    "USER",
+    # CY-CZ (Type Check helpers)
+    "AUTO", "AUTO",
 ]
 assert len(ROW5_TAGS) == N_COLS, f"Expected {N_COLS} tags, got {len(ROW5_TAGS)}"
 
@@ -242,17 +386,13 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
         styles.inp(ws, r, c)
 
     # ── I: PP Ksat — AUTO + USER OK (default from HSG, overridable) ──
-    pp_ksat = (
-        f"=IFERROR("
-        f"IF(OR(E{r}=\"Enhanced\",E{r}=\"Underdrained Enhanced\"),"
-        f"VLOOKUP({_cda_dominant_hsg_formula(f'C{r}')},PARAMS_Ksat,2,FALSE),"
-        f"0),0)"
-    )
+    pp_ksat = f"=IFERROR({_hsg_ksat_default(r, KSAT_SUBTYPES['Permeable Pavement'])},0)"
     styles.inp(ws, r, 9)
     ws.cell(row=r, column=9).value = pp_ksat
 
     # ── J: PP n_reservoir ← PARAMS_BMP col 5 ──
-    styles.calc_c(ws, r, 10, _ifs_bmp_param(f"D{r}", f"E{r}", 5))
+    styles.calc_c(ws, r, 10, _ifs_bmp_param(f"D{r}", f"E{r}", 5,
+                                            rows=_PARAMS_BMP_ONLY))
 
     # ── K: PP Sv = Ap*(dp*eta_r + Ksat*tf), tf = 0.083 d (DOEE Eq 3.4) ──
     styles.calc_c(ws, r, 11, f"=IFERROR(F{r}*(G{r}*J{r}+I{r}*{PP_TF_DAYS}),0)")
@@ -284,7 +424,8 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     styles.inp(ws, r, 18)
 
     # ── S: n_media ← PARAMS_BMP col 3 ──
-    styles.calc_c(ws, r, 19, _ifs_bmp_param(f"D{r}", f"E{r}", 3))
+    styles.calc_c(ws, r, 19, _ifs_bmp_param(f"D{r}", f"E{r}", 3,
+                                            rows=_PARAMS_BMP_ONLY))
 
     # ── T: d_choker — USER ──
     styles.inp(ws, r, 20)
@@ -306,18 +447,14 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     styles.calc_c(ws, r, 25, y_formula)
 
     # ── Z: n_gravel ← PARAMS_BMP col 4 ──
-    styles.calc_c(ws, r, 26, _ifs_bmp_param(f"D{r}", f"E{r}", 4))
+    styles.calc_c(ws, r, 26, _ifs_bmp_param(f"D{r}", f"E{r}", 4,
+                                            rows=_PARAMS_BMP_ONLY))
 
     # ── AA: d_pond — USER ──
     styles.inp(ws, r, 27)
 
     # ── AB: Bio Ksat — AUTO + USER OK (Enhanced + Enhanced w/ UD → VLOOKUP) ──
-    bio_ksat = (
-        f"=IFERROR("
-        f"IF(OR(E{r}=\"Enhanced\",E{r}=\"Enhanced w/ Underdrain\"),"
-        f"VLOOKUP({_cda_dominant_hsg_formula(f'C{r}')},PARAMS_Ksat,2,FALSE),"
-        f"0),0)"
-    )
+    bio_ksat = f"=IFERROR({_hsg_ksat_default(r, KSAT_SUBTYPES['Bioretention'])},0)"
     styles.inp(ws, r, 28)
     ws.cell(row=r, column=28).value = bio_ksat
 
@@ -331,6 +468,98 @@ def _populate_pp_bio_stack(ws, r: int) -> None:
     # ── AD: Drawdown = (R + U) / AB ──
     styles.calc_c(ws, r, 30,
         f'=IFERROR(IF(AB{r}=0,"",(R{r}+U{r})/AB{r}),"")')
+
+
+# Sv Total (AO) term per newer type, gated on ISNUMBER(AP) in AO. Each type
+# task appends its (BMP Type, term) here; "{r}" is the row number.
+#   Grass Channel: the design-storm volume CX (SWMP-BMP Calc '3.9 O-1' D22,
+#   Guidebook Eq. 3.22).
+#   Rainwater Harvesting: CO, the Sv from DOEE's Rainwater Harvesting
+#   calculator ('Storage Volume Results (in ft3)' row 20, the chosen cistern
+#   size; Guidebook §3.3.4). The SWMP-BMP Calc '3.3' sheet has no inputs.
+#   Impervious Surface Disconnection: CQ, the Rv rate·SAp/100 ('3.4' D26:D29),
+#   held as its Sv (the official sheet has no Sv).
+#   Green Roof: CN, the Sv of '3.2 Green Roof' C35 (Eq. 3.1).
+#   Infiltration: CW, the Sv of '3.8 Infiltration' C49 (Eqs. 3.12 / 3.16).
+NEW_TYPE_SV_TERMS = [
+    ("Grass Channel", "N(CX{r})"),
+    ("Rainwater Harvesting", "N(CO{r})"),
+    (DISC_TYPE, "N(CQ{r})"),
+    (GR_TYPE, "N(CN{r})"),
+    (INF_TYPE, "N(CW{r})"),
+]
+
+
+def _disc_rv_formula(r: int) -> str:
+    """CQ: Disconnection Rv = rate·CP/100 by sub-type ('3.4' D26:D29); "" on
+    other types; rate 0 for an unknown sub-type."""
+    rate = "0"
+    for sub, k in reversed(list(DISC_RATE.items())):
+        rate = f'IF(E{r}="{sub}",{k:g},{rate})'
+    return f'=IFERROR(IF(D{r}<>"{DISC_TYPE}","",{rate}*CP{r}/100),"")'
+
+
+def _gr_sv_formula(r: int) -> str:
+    """CN: Green Roof Sv = SA·(d·ŋ1 + DL·ŋ2)/12, × 0.5 on "Intensive
+    Irrigated" ('3.2' C35). A blank DL / ŋ2 counts 0 (N()); "" on other types."""
+    return (f'=IFERROR(IF(D{r}<>"{GR_TYPE}","",'
+            f'CI{r}*((CJ{r}*CK{r})+(N(CL{r})*N(CM{r})))/12'
+            f'*IF(E{r}="{GR_IRRIGATED_SUBTYPE}",{GR_IRRIGATED_FACTOR:g},1)),"")')
+
+
+def _populate_green_roof(ws, r: int) -> None:
+    """CI-CN (87-92): Green Roof inputs and Sv ('3.2 Green Roof' C29:C35)."""
+    for c in (87, 88, 90):            # CI SA, CJ d, CL DL — USER
+        styles.inp(ws, r, c)
+    # CK ŋ1 / CM ŋ2 — AUTO + USER OK: DOEE's baseline defaults on a Green
+    # Roof row ('3.2' E31 / E33), overwritten by the designer's values.
+    for c, default in ((89, GR_ETA1_DEFAULT), (91, GR_ETA2_DEFAULT)):
+        styles.inp(ws, r, c)
+        ws.cell(row=r, column=c).value = f'=IF(D{r}="{GR_TYPE}",{default:g},"")'
+    styles.calc_c(ws, r, 92, _gr_sv_formula(r))
+
+
+def _inf_ksat_formula(r: int) -> str:
+    """CT default: as PP col I, PARAMS_Ksat of the CDA's most restrictive HSG
+    on an Infiltration Trench / Basin row (0 when the CDA has no HSG); ""
+    on another sub-type (no PARAMS row, so no credit: the Sizing Check then
+    stays "—" as for every PARAMS type with an unknown sub-type) and on
+    other types. The designer overwrites it with the field Ksat (Guidebook
+    §3.8.1, Appendix P)."""
+    return (f'=IFERROR(IF(D{r}<>"{INF_TYPE}","",'
+            f'{_hsg_ksat_default(r, KSAT_SUBTYPES[INF_TYPE], other=chr(34) * 2)}),0)')
+
+
+def _inf_dmax_formula(r: int) -> str:
+    """CV: '3.8' C47 dmax = Ksat·td (Basin) or Ksat·td/ηr (Trench)."""
+    return (f'=IFERROR(IF(D{r}<>"{INF_TYPE}","",'
+            f'IF(E{r}="{INF_BASIN_SUBTYPE}",CT{r}*{INF_TD_DAYS},'
+            f'CT{r}*{INF_TD_DAYS}/CU{r})),"")')
+
+
+def _inf_sv_formula(r: int) -> str:
+    """CW: '3.8' C49 Sv = SA·(d + Ksat·tf) (Basin) or SA·(ηr·d + Ksat·tf)
+    (Trench)."""
+    return (f'=IFERROR(IF(D{r}<>"{INF_TYPE}","",'
+            f'IF(E{r}="{INF_BASIN_SUBTYPE}",CR{r}*(CS{r}+CT{r}*{INF_TF_DAYS}),'
+            f'CR{r}*(CU{r}*CS{r}+CT{r}*{INF_TF_DAYS}))),"")')
+
+
+def _populate_infiltration(ws, r: int) -> None:
+    """CR-CW (96-101): Infiltration inputs, defaults, dmax and Sv
+    ('3.8 Infiltration' C40:C49)."""
+    for c in (96, 97):                # CR SA, CS d — USER
+        styles.inp(ws, r, c)
+    # CT Ksat / CU ηr — AUTO + USER OK: the HSG default Ksat and the
+    # PARAMS_BMP2 n_reservoir (0.40, '3.8' C41), overwritten by the
+    # designer's values.
+    styles.inp(ws, r, 98)
+    ws.cell(row=r, column=98).value = _inf_ksat_formula(r)
+    styles.inp(ws, r, 99)
+    ws.cell(row=r, column=99).value = _ifs_bmp_param(
+        f"D{r}", f"E{r}", 5, rows=[e for e in BMP_PARAM_ROWS if e[0] == INF_TYPE])
+    styles.calc_c(ws, r, 100, _inf_dmax_formula(r))
+    styles.calc_c(ws, r, 101, _inf_sv_formula(r))
 
 
 def _populate_outputs(ws, r: int) -> None:
@@ -364,10 +593,16 @@ def _populate_outputs(ws, r: int) -> None:
     # add (CC - CB).  Default "DOEE" mode adds nothing.  ISNUMBER(AP): a
     # Type/Sub-Type with no PARAMS_BMP row leaves AC at 0 (IFERROR), so the
     # swap must not add CC - CB on its own — the row gets no credit.
+    # Newer types (NEW_TYPE_SV_TERMS): one ISNUMBER(AP) gate, by the same
+    # rule, around a nested IF picking the row type's Sv term.
+    new_terms = "0"
+    for bmp_type, term in reversed(NEW_TYPE_SV_TERMS):
+        new_terms = f'IF(D{r}="{bmp_type}",{term.format(r=r)},{new_terms})'
     ao_formula = (
         f'=IFERROR(K{r}+AC{r}+AG{r}'
         f'+IF(AND(D{r}="Dry Swale",CA{r}="Actual",ISNUMBER(AP{r}),ISNUMBER(CC{r})),'
-        f'CC{r}-CB{r},0),0)'
+        f'CC{r}-CB{r},0)'
+        f'+IF(ISNUMBER(AP{r}),{new_terms},0),0)'
     )
     styles.calc_c(ws, r, 41, ao_formula)
 
@@ -422,9 +657,211 @@ def _sa_cda_pct_formula(r: int) -> str:
 
 
 SHARED_CDA_MSG = "⚠ CDA shared with another BMP"
+# Footprint warnings: the CDA's "BMP" land cover vs the BMP's plan area
+# (bioretention / dry swale: SA top; footprint_rules for the newer types).
+NO_BMP_COVER_MSG = "⚠ No BMP land cover in CDA"
+FOOTPRINT_MSG_FMT = "⚠ CDA BMP area ≠ {sa}"
+BIO_SWALE_FOOTPRINT_MSG = FOOTPRINT_MSG_FMT.format(sa="SA top")
 NO_CDA_MSG = "⚠ No CDA: no retention credit"
 CDA_NOT_LISTED_MSG = "⚠ CDA not listed on Area_Summary: no retention credit"
 TREE_TYPES = ("Planted Trees", "Preserve Trees")
+
+# Guidebook §3.9.1: a grass channel's CDA should not exceed 2.5 ac. A
+# Guidebook-only limit (the SWMP-BMP Calc has no check), so a warning.
+SQFT_PER_ACRE = 43560
+GC_CDA_MAX_SF = 2.5 * SQFT_PER_ACRE
+GC_CDA_MSG = "⚠ CDA > 2.5 ac (§3.9.1)"
+
+
+def _cda_total(r: int) -> str:
+    """Total CDA post area (SF) of row r's CDA: Area_Summary CDA section col D
+    (the same lookup SA:CDA % uses); 0 when the CDA is not listed."""
+    return (f"IFERROR(VLOOKUP(C{r},"
+            f"'{AREA_SHEET}'!$A${AREA_CDA_FIRST}:$D${AREA_CDA_LAST},4,FALSE),0)")
+
+
+# Rainwater Harvesting: the credit needs the Sv from DOEE's RWH calculator
+# (col CO); without it the row gets no Sv, so it is a ✗.
+RWH_SV_MISSING_MSG = "✗ RWH Sv missing (DOEE RWH calculator)"
+
+# Structural types with no PARAMS_BMPSizingRules checks share one Sizing
+# Check branch: their "fail" (✗) rules first, then the shared CDA, then
+# their "warn" (⚠) rules, else "—". A rule is (BMP Type, condition(r),
+# message, severity). Each type task appends its rules. The rules are
+# evaluated in the Type Check helper columns CY ("fail") and CZ ("warn"),
+# each branching on the BMP Type once, so the Sizing Check branch stays a
+# fixed size however many rules the types add. Each condition is
+# wrapped in IFERROR(...,FALSE) so a rule that errors cannot blank the
+# check on every row of the branch. IFERROR catches errors, not blanks: a
+# blank input compares as 0 / "" without error, so a condition on an input
+# cell must guard blanks itself (e.g. ISNUMBER).
+NO_SIZING_PARAMS_TYPES = ("Wet Swale", "Grass Channel", "Rainwater Harvesting")
+NO_SIZING_PARAMS_RULES = [
+    ("Grass Channel", lambda r: f"{_cda_total(r)}>{GC_CDA_MAX_SF:g}", GC_CDA_MSG, "warn"),
+    ("Rainwater Harvesting", lambda r: f"NOT(ISNUMBER(CO{r}))", RWH_SV_MISSING_MSG, "fail"),
+]
+_SEVERITY_MARK = {"fail": "✗", "warn": "⚠"}
+
+
+def _check_rules(rules) -> None:
+    """Each rule names a NO_SIZING_PARAMS_TYPES type, and its message starts
+    with its severity's mark (✗ fail, ⚠ warn)."""
+    for bmp_type, _cond, msg, severity in rules:
+        assert bmp_type in NO_SIZING_PARAMS_TYPES, bmp_type
+        assert msg[:1] == _SEVERITY_MARK[severity], (msg, severity)
+
+
+# Impervious Surface Disconnection (Guidebook §3.4.1 / Table 3-8). The
+# official '3.4' sheet has no checks, so the Guidebook limits are ⚠ only;
+# a missing SAp leaves the row with no Rv, so it is a ✗. The receiving
+# area is compacted / natural cover, not "BMP" cover: no footprint check.
+DISC_SAP_MISSING_MSG = "✗ Disc SAp missing"
+DISC_SAP_MIN_SF = 150
+DISC_SAP_MIN_MSG = "⚠ SAp < 150 SF (Table 3-8)"
+DISC_SOIL_MSG = "⚠ D-1 soil ≠ CDA HSG"
+# Table 3-8 limits a rooftop CDA to 1,000 SF per disconnection. CDA land
+# cover does not tell roof from other impervious cover, so the warning
+# fires on the CDA's impervious area and says the limit is the roof's.
+DISC_ROOF_MAX_SF = 1000
+DISC_ROOF_MSG = "⚠ CDA impervious > 1,000 SF: rooftop max (Table 3-8)"
+
+
+def _disc_soil_condition(r: int) -> str:
+    """D-1 sub-type soil vs the CDA's dominant HSG — the most conservative
+    present (D > C > B > A, as _cda_dominant_hsg_formula picks it): any C/D
+    soil makes the CDA C/D (warn on D-1 (A/B)); else any A/B soil makes it
+    A/B (warn on D-1 (C/D)). No HSG in the CDA → no warning."""
+    cd = "SUM(" + _cda_proposed_sum(f"C{r}", "D", '{"C","D"}') + ")"
+    ab = "SUM(" + _cda_proposed_sum(f"C{r}", "D", '{"A","B"}') + ")"
+    return f'IF({cd}>0,E{r}="D-1 (A/B)",AND(E{r}="D-1 (C/D)",{ab}>0))'
+
+
+NO_SIZING_PARAMS_TYPES += (DISC_TYPE,)
+NO_SIZING_PARAMS_RULES += [
+    (DISC_TYPE, lambda r: f"NOT(ISNUMBER(CP{r}))", DISC_SAP_MISSING_MSG, "fail"),
+    (DISC_TYPE, lambda r: f"AND(ISNUMBER(CP{r}),CP{r}<{DISC_SAP_MIN_SF})",
+     DISC_SAP_MIN_MSG, "warn"),
+    (DISC_TYPE, _disc_soil_condition, DISC_SOIL_MSG, "warn"),
+    (DISC_TYPE, lambda r: _cda_proposed_sum(f"C{r}", "C", '"Impervious*"') + f">{DISC_ROOF_MAX_SF}",
+     DISC_ROOF_MSG, "warn"),
+]
+
+def footprint_rules(bmp_type: str, sa_col: str, label: str) -> list:
+    """The bioretention / dry swale footprint warnings as Type Check rules:
+    the CDA's "BMP" land cover (CDA_Proposed, this row's SDA + CDA) is 0,
+    or differs from the BMP's plan area <sa_col> by more than 1 SF. The
+    message names the area as <label> (FOOTPRINT_MSG_FMT)."""
+    return [
+        (bmp_type, lambda r: f"{_cda_bmp_area(r)}=0", NO_BMP_COVER_MSG, "warn"),
+        (bmp_type, lambda r: f"AND(ISNUMBER({sa_col}{r}),ABS({_cda_bmp_area(r)}-{sa_col}{r})>1)",
+         FOOTPRINT_MSG_FMT.format(sa=label), "warn"),
+    ]
+
+
+# Green Roof (SWMP-BMP Calc '3.2 Green Roof'; Guidebook §3.2). Missing SA
+# or media depth leaves the row with no Sv, and '3.2' E30 / Eq. 3.1 require
+# d ≥ 3 in: those are ✗. Text in ŋ1 makes CN #VALUE! (no Sv) and text in
+# ŋ2 reads 0 (N()): both ✗, as DOEE's sheet would not compute the value
+# meant. §3.2.1 lets a roof take impervious CDA runoff at most 1:1 with its
+# own area (a Guidebook limit, warning only; the Max BMP Credit is not
+# capped by it). The roof is the CDA's "BMP" land cover, so the footprint
+# warnings of bioretention / dry swale apply with the roof area CI. A ŋ1 of
+# 0 (or a cleared cell, which reads 0) gives the media no storage: a
+# warning naming DOEE's 0.10 baseline.
+GR_SA_MISSING_MSG = "✗ GR SA missing"
+GR_D_MISSING_MSG = "✗ GR media d missing"
+GR_D_MIN_MSG = "✗ GR media d < 3 in (Eq. 3.1)"
+GR_ETA1_TEXT_MSG = "✗ GR ŋ1 not a number"
+GR_ETA2_TEXT_MSG = "✗ GR ŋ2 not a number"
+GR_CDA_RATIO_MSG = "⚠ CDA impervious > GR SA (1:1, §3.2.1)"
+GR_FOOTPRINT_MSG = FOOTPRINT_MSG_FMT.format(sa="GR SA")
+GR_ETA1_ZERO_MSG = "⚠ GR ŋ1 = 0: DOEE baseline is 0.10"
+
+NO_SIZING_PARAMS_TYPES += (GR_TYPE,)
+NO_SIZING_PARAMS_RULES += [
+    (GR_TYPE, lambda r: f"NOT(ISNUMBER(CI{r}))", GR_SA_MISSING_MSG, "fail"),
+    (GR_TYPE, lambda r: f"NOT(ISNUMBER(CJ{r}))", GR_D_MISSING_MSG, "fail"),
+    (GR_TYPE, lambda r: f"AND(ISNUMBER(CJ{r}),CJ{r}<{GR_MIN_MEDIA_IN})", GR_D_MIN_MSG, "fail"),
+    (GR_TYPE, lambda r: f'AND(CK{r}<>"",NOT(ISNUMBER(CK{r})))', GR_ETA1_TEXT_MSG, "fail"),
+    (GR_TYPE, lambda r: f'AND(CM{r}<>"",NOT(ISNUMBER(CM{r})))', GR_ETA2_TEXT_MSG, "fail"),
+    (GR_TYPE, lambda r: (f"AND(ISNUMBER(CI{r}),"
+                         + _cda_proposed_sum(f"C{r}", "C", '"Impervious*"') + f">CI{r})"),
+     GR_CDA_RATIO_MSG, "warn"),
+    *footprint_rules(GR_TYPE, "CI", "GR SA"),
+    (GR_TYPE, lambda r: f"AND(OR(ISNUMBER(CK{r}),ISBLANK(CK{r})),N(CK{r})<=0)",
+     GR_ETA1_ZERO_MSG, "warn"),
+]
+
+# Infiltration (SWMP-BMP Calc '3.8 Infiltration'; Guidebook §3.8). The
+# sheet's own checks are ✗: a missing SA or d leaves no Sv; text in Ksat
+# (or a trench ηr that is not a positive number) makes C47 / C49 an error;
+# E43 Ksat must exceed 0.1 ft/d; C48 "Out of Range" (d > dmax, the 72-hour
+# drawdown). The rules read CT / CV, never re-inline the HSG lookup. The
+# Guidebook-only limits are ⚠: basin ponding ≤ 24 in (§3.8.4), CDA < 2 ac
+# (§3.8.1), and the footprint convention with the infiltration area CR.
+INF_SA_MISSING_MSG = "✗ Infil SA missing"
+INF_D_MISSING_MSG = "✗ Infil d missing"
+INF_KSAT_TEXT_MSG = "✗ Infil Ksat not a number"
+INF_ETA_MSG = "✗ Infil ηr ≤ 0 or not a number"
+INF_KSAT_MIN_MSG = "✗ Infil Ksat < 0.1 ft/d"
+INF_DMAX_MSG = "✗ Infil d > dmax (72-hour)"
+INF_BASIN_POND_MSG = "⚠ Basin ponding > 2 ft (§3.8.4)"
+INF_CDA_MAX_SF = 2 * SQFT_PER_ACRE
+INF_CDA_MSG = "⚠ CDA ≥ 2 ac (§3.8.1)"
+INF_FOOTPRINT_MSG = FOOTPRINT_MSG_FMT.format(sa="Infil SA")
+# A trench ηr above 1 was likely entered as a percentage (40 for 0.40).
+INF_ETA_PCT_MSG = "⚠ Infil ηr > 1 (enter as a decimal)"
+
+NO_SIZING_PARAMS_TYPES += (INF_TYPE,)
+NO_SIZING_PARAMS_RULES += [
+    (INF_TYPE, lambda r: f"NOT(ISNUMBER(CR{r}))", INF_SA_MISSING_MSG, "fail"),
+    (INF_TYPE, lambda r: f"NOT(ISNUMBER(CS{r}))", INF_D_MISSING_MSG, "fail"),
+    (INF_TYPE, lambda r: f'AND(CT{r}<>"",NOT(ISNUMBER(CT{r})))', INF_KSAT_TEXT_MSG, "fail"),
+    (INF_TYPE, lambda r: f'AND(E{r}="{INF_TRENCH_SUBTYPE}",NOT(N(CU{r})>0))', INF_ETA_MSG, "fail"),
+    (INF_TYPE, lambda r: f"AND(OR(ISNUMBER(CT{r}),ISBLANK(CT{r})),N(CT{r})<{INF_MIN_KSAT:g})",
+     INF_KSAT_MIN_MSG, "fail"),
+    (INF_TYPE, lambda r: f"AND(ISNUMBER(CS{r}),ISNUMBER(CV{r}),CS{r}>CV{r})", INF_DMAX_MSG, "fail"),
+    (INF_TYPE, lambda r: (f'AND(E{r}="{INF_BASIN_SUBTYPE}",ISNUMBER(CS{r}),'
+                          f'CS{r}>{INF_BASIN_MAX_POND_FT})'), INF_BASIN_POND_MSG, "warn"),
+    (INF_TYPE, lambda r: f'AND(E{r}="{INF_TRENCH_SUBTYPE}",N(CU{r})>1)', INF_ETA_PCT_MSG, "warn"),
+    (INF_TYPE, lambda r: f"{_cda_total(r)}>={INF_CDA_MAX_SF:g}", INF_CDA_MSG, "warn"),
+    *footprint_rules(INF_TYPE, "CR", "Infil SA"),
+]
+
+_check_rules(NO_SIZING_PARAMS_RULES)
+
+# Type Check helper columns (1-based): CY = first ✗ message, CZ = first ⚠.
+TYPE_CHECK_COLS = {"fail": 103, "warn": 104}
+# Row-4 header notes: the helpers are inputs to the Sizing Check, not results.
+TYPE_CHECK_HEADER_NOTES = {
+    "fail": ("Helper for Sizing Check (AV): the first ✗ rule of this BMP type, "
+             "else blank. AV is the result; this column may show a message AV "
+             "outranks (No CDA, or CDA not listed on Area_Summary)."),
+    "warn": ("Helper for Sizing Check (AV): the first ⚠ rule of this BMP type, "
+             "else blank. AV is the result; this column may show a message AV "
+             "outranks (No CDA, shared CDA, or a ✗ in CY)."),
+}
+
+
+def type_rule_chain(r: int, rules) -> str:
+    """Nested IF over one type's rules: the first failing rule's message,
+    else "". Each condition is wrapped in IFERROR(...,FALSE)."""
+    out = '""'
+    for _t, cond, msg, _sev in reversed(rules):
+        out = f'IF(IFERROR({cond(r)},FALSE),"{msg}",{out})'
+    return out
+
+
+def _type_check_formula(r: int, severity: str) -> str:
+    """CY (severity "fail") / CZ ("warn"): the row type's first failing rule
+    of that severity, else "". Branches on the BMP Type once per type that
+    has such rules."""
+    out = '""'
+    for t in reversed(NO_SIZING_PARAMS_TYPES):
+        rules = [x for x in NO_SIZING_PARAMS_RULES if x[0] == t and x[3] == severity]
+        if rules:
+            out = f'IF(D{r}="{t}",{type_rule_chain(r, rules)},{out})'
+    return f'=IFERROR({out},"")'
 
 
 def first_tree_credit(ref) -> str:
@@ -510,8 +947,8 @@ def _sizing_check_formula(r: int) -> str:
 
     def footprint(rest: str) -> str:
         return (f'IF({shared},"{SHARED_CDA_MSG}",'
-                f'IF({bmp_area}=0,"⚠ No BMP land cover in CDA",'
-                f'IF(ABS({bmp_area}-N{r})>1,"⚠ CDA BMP area ≠ SA top",{rest})))')
+                f'IF({bmp_area}=0,"{NO_BMP_COVER_MSG}",'
+                f'IF(ABS({bmp_area}-N{r})>1,"{BIO_SWALE_FOOTPRINT_MSG}",{rest})))')
 
     # Bio checks: SA:CDA, pond, media, gravel, official 72-hour rules
     # (Ksat AB, Sv AC vs SA_bot*Ksat*3, d_sump Y vs Ksat*3/0.4), freeboard
@@ -561,6 +998,12 @@ def _sizing_check_formula(r: int) -> str:
     # earns no retention (DOEE R = 0) — flagged first: C blank → no CDA;
     # C filled but not listed on Area_Summary (AR = "") → "not listed". Then pick the branch
     # by BMP Type; Wet Swale and Trees → "—".
+    # Types without PARAMS sizing rules (NO_SIZING_PARAMS_TYPES): the first
+    # ✗ rule (Type Check helper CY), the shared CDA, then the first ⚠ rule
+    # (CZ), else "—". The rules are in NO_SIZING_PARAMS_RULES.
+    warn_types = ",".join(f'D{r}="{t}"' for t in NO_SIZING_PARAMS_TYPES)
+    warn_check = (f'IF(CY{r}<>"",CY{r},'
+                  f'IF({shared},"{SHARED_CDA_MSG}",IF(CZ{r}<>"",CZ{r},"—")))')
     top = (
         f'=IFERROR('
         f'IF(D{r}="","",'
@@ -569,7 +1012,7 @@ def _sizing_check_formula(r: int) -> str:
         f'IF(D{r}="Bioretention",{bio_check},'
         f'IF(D{r}="Dry Swale",{swale_check},'
         f'IF(D{r}="Permeable Pavement",{pp_check},'
-        f'IF(D{r}="Wet Swale",IF({shared},"{SHARED_CDA_MSG}","—"),"—"))))))'
+        f'IF(OR({warn_types}),{warn_check},"—"))))))'
         f',"—")'
     )
     return top
@@ -824,12 +1267,13 @@ def _apply_zone_dividers(ws, row_first: int, row_last: int) -> None:
             )
 
 
-def _ifs_bmp_param(cell_type: str, cell_sub: str, param_col: int) -> str:
-    """Emit a nested-IF formula pulling param_col from PARAMS_BMP, with one
-    nested-IF arm per BMP_PARAM_ROWS entry.
+def _ifs_bmp_param(cell_type: str, cell_sub: str, param_col: int,
+                   rows=None) -> str:
+    """Emit a nested-IF formula pulling param_col from PARAMS_BMP /
+    PARAMS_BMP2, with one nested-IF arm per BMP_PARAM_ROWS entry (or *rows*).
 
     Each arm checks AND(D{r}="Type", E{r}="SubType") and returns
-    INDEX(PARAMS_BMP, row_idx, param_col).  A final TRUE arm returns
+    INDEX(<range>, row_idx, param_col).  A final TRUE arm returns
     an empty string so blank BMP rows show nothing.
 
     Wrapped in IFERROR to suppress any residual errors on blank rows.
@@ -837,9 +1281,10 @@ def _ifs_bmp_param(cell_type: str, cell_sub: str, param_col: int) -> str:
     # Build a nested IF cascade (not IFS) for compatibility with Excel 2016
     # and earlier, which trigger #NAME? on IFS.
     result = '""'   # innermost fallback — matches old TRUE,"" arm
-    for bmp_type, sub_type, idx in reversed(BMP_PARAM_ROWS):
+    for bmp_type, sub_type, idx, rng in reversed(
+            BMP_PARAM_ROWS if rows is None else rows):
         condition = f'AND({cell_type}="{bmp_type}",{cell_sub}="{sub_type}")'
-        value = f"INDEX(PARAMS_BMP,{idx},{param_col})"
+        value = f"INDEX({rng},{idx},{param_col})"
         result = f'IF({condition},{value},{result})'
     return f'=IFERROR({result},"")'
 
@@ -848,10 +1293,10 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     """Add the BMP sheet to *wb*.
 
     Layout:
-      Row 1: title banner (spans all 81 cols)
+      Row 1: title banner (spans all N_COLS cols)
       Row 2: legend bar (text-only, single wide cell)
       Row 3: zone banners
-      Row 4: column headers (81 cols)
+      Row 4: column headers (N_COLS cols)
       Row 5: INPUT/AUTO tags
       Rows 6..(5+n_rows): one BMP per row — placeholder inputs for now
                           (formulas populated in Tasks 4-9)
@@ -866,6 +1311,8 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     styles.cw(ws, 4,  20)   # BMP Type
     styles.cw(ws, 5,  22)   # Sub-Type
     styles.cw(ws, 48, 24)   # Sizing Check (wider for text output)
+    for col in TYPE_CHECK_COLS.values():
+        styles.cw(ws, col, 24)   # Type Check helpers (text output)
 
     # Row 1: title banner (spans all cols)
     styles.hdr(ws, 1, 1,
@@ -919,6 +1366,20 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
         _populate_swale_method(ws, r)
         # CD-CH (82-86): Treatment train
         _populate_treatment_train(ws, r)
+        # CI-CN (87-92): Green Roof inputs, MWR defaults, Sv
+        _populate_green_roof(ws, r)
+        # CO (93): RWH calculator Sv — USER, no default
+        styles.inp(ws, r, 93)
+        # CP-CQ (94-95): Disconnection SAp — USER; Rv = rate·SAp/100
+        styles.inp(ws, r, 94)
+        styles.calc_c(ws, r, 95, _disc_rv_formula(r))
+        # CR-CW (96-101): Infiltration inputs, Ksat / ηr defaults, dmax, Sv
+        _populate_infiltration(ws, r)
+        # CX (102): Grass Channel design-storm Sv — USER, no default
+        styles.inp(ws, r, 102)
+        # CY-CZ (103-104): Type Check helpers for the Sizing Check (AV)
+        for sev, col in TYPE_CHECK_COLS.items():
+            styles.calc_c(ws, r, col, _type_check_formula(r, sev))
 
     # ── Data Validations ──
     # SDA_ID column B — named range SDA_IDs
@@ -933,7 +1394,7 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     ws.add_data_validation(dv_cda)
     dv_cda.sqref = f"C{data_start}:C{data_end}"
 
-    # BMP Type column D — explicit list (6 types)
+    # BMP Type column D — explicit list (BMP_TYPES)
     dv_type = DataValidation(
         type="list",
         formula1='"' + ",".join(BMP_TYPES) + '"',
@@ -942,7 +1403,7 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     dv_type.sqref = f"D{data_start}:D{data_end}"
 
     # Sub-Type column E — DROPDOWN (unique sub-types from PARAMS_BMP rows)
-    sub_types = [sub for (_t, sub, _idx) in BMP_PARAM_ROWS]
+    sub_types = [sub for (_t, sub, _idx, _rng) in BMP_PARAM_ROWS]
     # Preserve order while deduping
     seen = set()
     unique_subs = []
@@ -979,6 +1440,10 @@ def build_bmp_sheet(wb: Workbook, n_rows: int = 50) -> None:
     ws.cell(row=4, column=82).comment = Comment(TRAIN_HEADER_NOTE, "SWM template")
     ws.cell(row=4, column=82).comment.width = 420
     ws.cell(row=4, column=82).comment.height = 300
+    for sev, col in TYPE_CHECK_COLS.items():
+        ws.cell(row=4, column=col).comment = Comment(TYPE_CHECK_HEADER_NOTES[sev], "SWM template")
+        ws.cell(row=4, column=col).comment.width = 320
+        ws.cell(row=4, column=col).comment.height = 120
 
     # Zone dividers on header rows and data rows
     _apply_zone_dividers(ws, 3, data_end)

@@ -25,7 +25,7 @@
 //     The blank ships example inputs D9 = 1, E9 = No, L9 = AB9 = 10000: cleared.
 //
 //   Sheet "2. BMP Data":
-//     Per-BMP table starts at row 7 (rows 7..24 available):
+//     Per-BMP table starts at row 7 (rows 7..55 available):
 //       B = BMP ID (auto = CONCATENATE(C,"-",D))
 //       C = SDA Number (integer)      D = BMP Number in SDA
 //       E = BMP Name (optional)       F = BMP Group (dropdown from 'BMP Types'!A)
@@ -49,7 +49,7 @@
 //
 // Signature sheets picked to detect template drift.
 
-import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
+import { bmpSv, bmpParamWarnings, DISC_GR_GROUP, discReceivingArea } from './bmp-sv.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix, isTreeType } from './tree-rows.mjs';
 import { trainWarnings, officialDownstreamId } from './train.mjs';
 
@@ -81,6 +81,11 @@ const HEADER_CELLS = [
   { sheet: '1. Site Drainage Areas', ref: 'B4', from: 'project.name' },
   { sheet: '1. Site Drainage Areas', ref: 'C4', from: 'project.awdz' },
 ];
+// Official table sizes: '1. Site Drainage Areas' rows 9..25, '2. BMP Data'
+// rows 7..55, '3. Detention' rows 8..24; O7's SDA VLOOKUP reaches 13 SDAs.
+const GR_SDA_ROWS = 17;
+const GR_BMP_ROWS = 49;
+const VLOOKUP_SDA_ROWS = 13;
 // (Top-level consts sit above `target`: build.js turns `export const target =`
 // into the IIFE's return, so anything declared below it is never initialized.)
 
@@ -99,6 +104,7 @@ export const target = {
     ], warnings: [
       ...bmpParamWarnings(parsed), ...trainWarnings(parsed),
       ...retentionDepthWarnings(parsed), ...ms4Warnings(parsed),
+      ...sdaLookupRangeWarnings(parsed, ms4), ...droppedSdaBmpWarnings(parsed),
     ] };
   },
   // DOEE's 'Site Data' N19 / U19 for the cells this mapping writes (tests).
@@ -124,6 +130,10 @@ export const target = {
     {
       sheet: '1. Site Drainage Areas',
       firstDataRow: 9,
+      maxRows: GR_SDA_ROWS,   // rows 9..25
+      limitLabel: "General Retention '1. Site Drainage Areas'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,  // function source — see populate.mjs rowsForTable
       columns: [
         { col: 'D', from: '*derive:sdaNumber' },
@@ -159,12 +169,19 @@ export const target = {
     {
       sheet: '2. BMP Data',
       firstDataRow: 7,
+      maxRows: GR_BMP_ROWS,   // rows 7..55; each tree class is its own row
+      limitLabel: "General Retention '2. BMP Data'",
+      rowNoun: 'BMP rows',
+      rowName: (r) => r.name,
       source: bmpRowsWithTreeRows,
       columns: [
         { col: 'C', from: '*derive:bmpSdaNumber' },
         { col: 'D', from: '*derive:bmpNumberInSda' },
         { col: 'E', from: 'name' },
         { col: 'F', from: '*derive:bmpGroup' },
+        // G = Disconnection Area (Only for Impervious Disconnection BMPs):
+        // DOEE's T = MIN(rate·G, R) for the four disconnection groups.
+        { col: 'G', from: '*derive:discArea' },
         { col: 'I', from: '*derive:bmpTreeCount' },
         // CDA land cover (within LOD) addressed by this BMP
         { col: 'J', from: '*derive:cdaNaturalSf' },
@@ -188,6 +205,10 @@ export const target = {
     {
       sheet: '3. Detention',
       firstDataRow: 8,
+      maxRows: GR_SDA_ROWS,   // rows 8..24
+      limitLabel: "General Retention '3. Detention'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,
       columns: [
         { col: 'G', from: '*derive:detentionNaturalCn' },
@@ -230,6 +251,7 @@ export const target = {
     bmpNumberInSda:          (bmp) => bmp.bmpNumber ?? bmpSuffix(bmp.name),
     bmpGroup:                (bmp) => _bmpGroup(bmp),
     bmpTreeCount:            (bmp) => _bmpTreeCount(bmp),
+    discArea:                (bmp) => discReceivingArea(bmp),
 
     cdaNaturalSf:            (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, NATURAL),
     cdaCompactedSf:          (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, COMPACTED),
@@ -311,6 +333,43 @@ function ms4Warnings(parsed) {
     `vehicular access volume, 50% retention and detention checks depend on it`];
 }
 
+// DOEE quirk: '2. BMP Data' O7 (the BMP's ½·0.95·P/12·N minimum-requirement
+// volume) finds the BMP's SDA with VLOOKUP(C7,'1. Site Drainage Areas'!$D$5:$E$21,
+// 2,FALSE): only SDA rows 9..21 (the first 13 SDAs) are in range, so under an
+// MS4 sewer system a BMP in the 14th–17th SDA gets #N/A. Warn only, naming
+// the BMP rows (tree rows included) that sit in those SDAs.
+function sdaLookupRangeWarnings(parsed, ms4) {
+  if (ms4 !== 'Tidal MS4' && ms4 !== 'Non-tidal MS4') return [];
+  const late = new Set(_uniqueSdaRows(parsed).slice(VLOOKUP_SDA_ROWS, GR_SDA_ROWS).map(r => r.sdaId));
+  const hit = _writtenBmpRows(parsed).filter(r => late.has(r.sdaId));
+  if (!hit.length) return [];
+  return [`General Retention '2. BMP Data' O7 looks up each BMP's SDA in ` +
+    `'1. Site Drainage Areas'!$D$5:$E$21, which reaches only the first ${VLOOKUP_SDA_ROWS} SDAs (rows 9–21): ` +
+    `under ${ms4} DOEE's minimum-requirement columns show #N/A for ${_nameList(hit, r => `${r.name} (${r.sdaId})`)} ` +
+    `— DOEE calculator limitation, check those BMPs by hand`];
+}
+
+// BMP rows written to '2. BMP Data' whose SDA is past the 17 SDA rows of
+// '1. Site Drainage Areas' (and so was not written there).
+function droppedSdaBmpWarnings(parsed) {
+  const dropped = new Set(_uniqueSdaRows(parsed).slice(GR_SDA_ROWS).map(r => r.sdaId));
+  const hit = _writtenBmpRows(parsed).filter(r => dropped.has(r.sdaId));
+  if (!hit.length) return [];
+  return [`${_nameList(hit, r => `${r.name} (${r.sdaId})`)} still listed on '2. BMP Data' ` +
+    `but get no SDA credit: their SDA was not written to '1. Site Drainage Areas'`];
+}
+
+// The '2. BMP Data' rows that fit the table (populate.mjs drops the rest).
+function _writtenBmpRows(parsed) {
+  return bmpRowsWithTreeRows(parsed).slice(0, GR_BMP_ROWS);
+}
+
+// "a, b, c" — at most 10 names, then "… and N more".
+function _nameList(rows, nameOf) {
+  const names = rows.slice(0, 10).map(nameOf).join(', ');
+  return rows.length > 10 ? `${names} … and ${rows.length - 10} more` : names;
+}
+
 // Strip "SDA-" prefix and return an integer.  "SDA-7" → 7, "7" → 7.
 function _sdaInt(sdaId) {
   if (sdaId == null) return null;
@@ -337,11 +396,18 @@ function _bmpGroup(bmp) {
   }
   if (type === 'Dry Swale')             return 'Dry Swale';
   if (type === 'Wet Swale')             return 'Wet Swale';
-  if (type === 'Grass Channel')         return 'Grass Channel';
+  // 'BMP Types' C:D: Grass Channel 0.1, Grass Channel - Amended Soils 0.3
+  // (SWMP-BMP Calc '3.9 O-1' E22). Sub-Type "—" is the not-amended channel.
+  if (type === 'Grass Channel') {
+    return sub === 'Amended Soils' ? 'Grass Channel - Amended Soils' : 'Grass Channel';
+  }
   if (type === 'Filtering System')      return 'Filtering System';
   if (type === 'Infiltration')          return 'Infiltration';
   if (type === 'Green Roof')            return 'Green Roof';
   if (type === 'Rainwater Harvesting')  return 'Rainwater Harvesting';
+  // 'BMP Types' A4:A7 by disconnection type. An unknown sub-type (no PARAMS
+  // row, no template credit) gets no group, so DOEE's T stays blank too.
+  if (type === 'Impervious Surface Disconnection') return DISC_GR_GROUP[sub] ?? null;
   // Tree rows carry exactly one tree class (bmpRowsWithTreeRows); a tree row
   // with no counts falls back to the small-tree group of its type.
   if (isTreeType(type)) {

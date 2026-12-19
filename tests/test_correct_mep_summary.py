@@ -278,3 +278,18 @@ def test_correct_mep_summary_cda_sumifs_use_proposed_columns():
             assert "'CDA_Proposed'!$H$" not in v, f"stale $H at {c.coordinate}: {v}"
     assert found_e, "no CDA_Proposed within SUMIFS emitted on MEP summary"
     assert found_f, "no CDA_Proposed outside SUMIFS emitted on MEP summary"
+
+
+def test_max_other_sv_sums_ao_for_every_new_bmp_type(ws):
+    """AI "Max Other Sv" adds BMP col AO (Sv Total) for each of the five
+    newer DOEE types, and Wet Swale's AG, one SUMIFS per type."""
+    f = ws.cell(row=12, column=35).value
+    types = [("Wet Swale", "AG"), ("Grass Channel", "AO"), ("Rainwater Harvesting", "AO"),
+             ("Impervious Surface Disconnection", "AO"), ("Green Roof", "AO"),
+             ("Infiltration", "AO")]
+    assert correct_mep_summary.OTHER_SV_TYPES == tuple(types)
+    for t, c in types:
+        term = (f"SUMIFS('BMP'!${c}$6:${c}$55,'BMP'!$B$6:$B$55,A12,"
+                f"'BMP'!$D$6:$D$55,\"{t}\")")
+        assert f.count(term) == 1, (t, f)
+    assert f.count("SUMIFS(") == len(types)

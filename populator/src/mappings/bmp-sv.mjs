@@ -16,11 +16,154 @@
 //     Ncd·w·(X ≥ H/S ? H²/(2S) : X·(H − S·X/2)), Ncd = floor(L/X),
 //     S = (inv_US − inv_DS)/L. Incomplete wedge geometry → DOEE value.
 //   Wet Swale: permanent pool + extended-detention volume (template AG = AE + AF).
+//   Grass Channel: the design-storm volume (template CX; SWMP-BMP Calc
+//     '3.9 O-1' D22, Guidebook Eq. 3.22), only with a PARAMS row (AO gate).
+//   Rainwater Harvesting: the Sv from DOEE's RWH calculator (template CO;
+//     'Storage Volume Results (in ft3)' row 20), only with a PARAMS row.
+//   Impervious Surface Disconnection: the Rv rate·SAp/100 held as its Sv
+//     (template CQ; SWMP-BMP Calc '3.4 Impervious Surface Discon.' D26:D29),
+//     only with a PARAMS row.
+//   Green Roof: SA·((d·ŋ1) + (DL·ŋ2))/12, × 0.5 on Intensive Irrigated
+//     (template CN; SWMP-BMP Calc '3.2 Green Roof' C35, Guidebook Eq. 3.1),
+//     only with a PARAMS row.
+//   Infiltration: SA·(ηr·d + Ksat·tf) (Trench) or SA·(d + Ksat·tf) (Basin),
+//     tf = 0.083 d (template CW; SWMP-BMP Calc '3.8 Infiltration' C49,
+//     Guidebook Eqs. 3.12 / 3.16), only with a PARAMS row.
 
 export const PP_TF_DAYS = 0.083;
 
-// BMP types whose design values come from PARAMS_BMP (template J/S/Z/AP).
-const PARAM_BMP_TYPES = new Set(['Permeable Pavement', 'Bioretention', 'Dry Swale', 'Wet Swale']);
+// One spec per BMP type the populator handles:
+//   params    — credited through PARAMS_BMP / PARAMS_BMP2 (template J/S/Z/AP):
+//               exactly the template's BMP_PARAM_ROWS types
+//               (summary_calculator/tests/param-types-sync.test.mjs);
+//   swmpSheet — the SWMP-BMP Calc sheet its file fills (swmp-bmp-calc.mjs);
+//   ksatSub   — the parsed sub-object holding its typed Ksat (types with a
+//               Ksat default only; KSAT_SUBTYPES lists their sub-types).
+export const BMP_TYPE_SPECS = {
+  'Permeable Pavement': { params: true,  swmpSheet: '3.5 Permeable Pavement', ksatSub: 'pp' },
+  'Bioretention':       { params: true,  swmpSheet: '3.6 Bioretention', ksatSub: 'bio' },
+  'Dry Swale':          { params: true,  swmpSheet: '3.9 O-2 Dry Swale' },
+  'Wet Swale':          { params: true,  swmpSheet: '3.9 O-3 Wet Swale' },
+  'Grass Channel':      { params: true,  swmpSheet: '3.9 O-1 Grass Channel' },
+  // '3.3 Rainwater Harvesting' has no inputs: the Sv comes from DOEE's
+  // separate RWH calculator (rainwater-harvesting.mjs), so no SWMP file.
+  'Rainwater Harvesting': { params: true, swmpSheet: null },
+  'Impervious Surface Disconnection': { params: true, swmpSheet: '3.4 Impervious Surface Discon.' },
+  'Green Roof':         { params: true,  swmpSheet: '3.2 Green Roof' },
+  'Infiltration':       { params: true,  swmpSheet: '3.8 Infiltration', ksatSub: 'infiltration' },
+  'Planted Trees':      { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
+  'Preserve Trees':     { params: false, swmpSheet: '3.14 Tree Planting Preservation' },
+};
+
+// Impervious Surface Disconnection: official SWMP-BMP Calc '3.4 Impervious
+// Surface Discon.' row per type and its rate (D = rate·C/100, CF per 100 SF
+// of receiving area; Guidebook Table 3-10), plus the General Retention
+// 'BMP Types' A4:A7 group and SWDB 'BMP Types' type names.
+export const DISC_RATE = Object.freeze({ 'D-1 (A/B)': 4, 'D-1 (C/D)': 2, 'D-2': 6, 'D-3': 4 });
+export const DISC_SWMP_ROW = Object.freeze({ 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 });
+export const DISC_GR_GROUP = Object.freeze({
+  'D-1 (A/B)': 'Disconnection to a Pervious Area (A/B Soils)',
+  'D-1 (C/D)': 'Disconnection to a Pervious Area (C/D Soils)',
+  'D-2':       'Disconnection to a Conservation Area',
+  'D-3':       'Disconnection to Amended Soils',
+});
+export const DISC_SWDB_TYPE = Object.freeze({
+  'D-1 (A/B)': 'Simple disconnection to a pervious area - A/B Soils',
+  'D-1 (C/D)': 'Simple disconnection to a pervious area - C/D Soils',
+  'D-2':       'Simple disconnection to a conservation area',
+  'D-3':       'Simple disconnection to amended soils',
+});
+
+// The receiving area SAp (template col CP) of a disconnection row with a
+// known sub-type — General Retention '2. BMP Data' G and SWDB 'BMPs' W;
+// null on any other row (tree rows included) or when SAp is blank.
+export function discReceivingArea(bmp) {
+  if (bmp.treeClass || bmp.type !== 'Impervious Surface Disconnection') return null;
+  if (!(bmp.subType in DISC_RATE)) return null;
+  const a = bmp.disc?.sap;
+  return typeof a === 'number' && Number.isFinite(a) ? a : null;
+}
+
+// Green Roof: official SWMP-BMP Calc '3.2 Green Roof' baseline MWR defaults
+// (E31 ŋ1 0.10, E33 ŋ2 0.0; template CK / CM), the C35 irrigation factor,
+// the template sub-type that is irrigated (only intensive roofs may be,
+// Guidebook §3.2.5), and the SWDB 'BMP Types' type names.
+export const GR_ETA1_DEFAULT = 0.1;
+export const GR_ETA2_DEFAULT = 0;
+export const GR_IRRIGATED_FACTOR = 0.5;
+export const GR_IRRIGATED_SUBTYPE = 'Intensive Irrigated';
+export const GR_SWDB_TYPE = Object.freeze({
+  'Extensive':           'Extensive green roof',
+  'Intensive':           'Intensive green roof',
+  'Intensive Irrigated': 'Intensive green roof',
+});
+
+// The values the template's CN uses: ŋ1 / ŋ2 typed, else the DOEE default
+// (parse gives null while the template's default formula is in place);
+// a blank DL is 0. SA / d stay null when blank. A non-numeric ŋ1 / ŋ2
+// (parse's invalid marker) is reported in eta1Invalid / eta2Invalid and
+// counts 0 (ŋ1 makes CN #VALUE!, so bmpSv gives no Sv; CN reads ŋ2 with N()).
+export function greenRoofInputs(bmp) {
+  const g = bmp.greenRoof || {};
+  const invalid = (v) => v != null && typeof v !== 'number';
+  return {
+    sa:   _isNum(g.sa) ? g.sa : null,
+    d:    _isNum(g.d) ? g.d : null,
+    eta1: g.eta1 == null ? GR_ETA1_DEFAULT : _num(g.eta1),
+    dl:   _num(g.dl),
+    eta2: g.eta2 == null ? GR_ETA2_DEFAULT : _num(g.eta2),
+    eta1Invalid: invalid(g.eta1) ? String(g.eta1.text ?? g.eta1) : null,
+    eta2Invalid: invalid(g.eta2) ? String(g.eta2.text ?? g.eta2) : null,
+  };
+}
+
+// Informational warning when a green roof's Sv rests on DOEE's baseline MWR
+// defaults (ŋ2 only matters with a drainage layer); null otherwise.
+export function greenRoofMwrWarning(bmp) {
+  if (bmp.type !== 'Green Roof' || !bmp.greenRoof) return null;
+  const g = bmp.greenRoof;
+  const used = [];
+  if (g.eta1 == null) used.push(`ŋ1 = ${GR_ETA1_DEFAULT} (C31)`);
+  if (g.eta2 == null && _num(g.dl) > 0) used.push(`ŋ2 = ${GR_ETA2_DEFAULT} (C33)`);
+  if (!used.length) return null;
+  return `${bmp.name}: MWR defaults used (SWMP-BMP Calc '3.2' C31 / C33 baseline): ${used.join(', ')} ` +
+    'is DOEE’s value for an unknown maximum water retention — replace with the tested value of the ' +
+    'specified media / drainage layer in the official calc.';
+}
+
+// Infiltration: official SWMP-BMP Calc '3.8 Infiltration' C44 tf / C45 td
+// (kept at the blank's values, not written), the C46 basin design, and the
+// SWDB 'BMP Types' type names.
+export const INF_TF_DAYS = 0.083;
+export const INF_TD_DAYS = 3;
+export const INF_TRENCH_SUBTYPE = 'Trench';
+export const INF_BASIN_SUBTYPE = 'Basin';
+export const INF_SWDB_TYPE = Object.freeze({
+  'Trench': 'Infiltration trench',
+  'Basin':  'Infiltration basin',
+});
+
+// Mirrors summary_calculator/src/aggregate.mjs infiltrationInputs.
+// The values the template's CV / CW use: SA / d as entered (null when
+// blank); Ksat entered (CT), else the HSG default; ηr entered (CU), else the
+// PARAMS_BMP2 n_reservoir of the sub-type. A non-numeric Ksat / ηr (parse's
+// invalid marker) is reported in ksatInvalid / etaRInvalid and counts 0.
+export function infiltrationInputs(bmp, parsed) {
+  const i = bmp.infiltration || {};
+  const invalid = (v) => v != null && typeof v !== 'number';
+  const design = _design(bmp, parsed);
+  return {
+    sa:   _isNum(i.sa) ? i.sa : null,
+    d:    _isNum(i.d) ? i.d : null,
+    ksat: i.ksat == null ? defaultKsat(bmp, parsed) : _num(i.ksat),
+    etaR: i.etaR == null ? _num(design?.nReservoir) : _num(i.etaR),
+    ksatInvalid: invalid(i.ksat) ? String(i.ksat.text ?? i.ksat) : null,
+    etaRInvalid: invalid(i.etaR) ? String(i.etaR.text ?? i.etaR) : null,
+  };
+}
+
+export const PARAM_BMP_TYPES = new Set(
+  Object.keys(BMP_TYPE_SPECS).filter(t => BMP_TYPE_SPECS[t].params));
 
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -40,13 +183,21 @@ export function bmpParamWarnings(parsed) {
     .map(b => `${b.name}: Type/Sub-Type '${b.type} / ${b.subType ?? ''}' not in PARAMS — no credit`);
 }
 
-// Template PP col I / Bio col AB default: for PP Enhanced / Underdrained
-// Enhanced and Bio Enhanced / Enhanced w/ Underdrain, PARAMS_Ksat of the most
-// restrictive HSG (D > C > B > A) with area in the BMP's CDA on CDA_Proposed.
-// Anything else → 0.
-const KSAT_SUBTYPES = {
+// Template PP col I / Bio col AB / Infiltration col CT default: for PP
+// Enhanced / Underdrained Enhanced, Bio Enhanced / Enhanced w/ Underdrain and
+// Infiltration Trench / Basin, PARAMS_Ksat of the most restrictive HSG
+// (D > C > B > A) with area in the BMP's CDA on CDA_Proposed. Anything else → 0.
+// Kept equal to the template's KSAT_SUBTYPES
+// (summary_calculator/tests/ksat-subtypes-sync.test.mjs).
+export const KSAT_SUBTYPES = {
   'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
+  'Infiltration':       ['Trench', 'Basin'],
+};
+// The parsed sub-object holding a BMP's typed Ksat (BMP_TYPE_SPECS ksatSub).
+const _ksatSub = (bmp) => {
+  const k = BMP_TYPE_SPECS[bmp.type]?.ksatSub;
+  return k ? bmp[k] : undefined;
 };
 export function defaultKsat(bmp, parsed) {
   const hsg = defaultKsatHsg(bmp, parsed);
@@ -70,7 +221,7 @@ export function defaultKsatHsg(bmp, parsed) {
 
 // Warning when the Ksat written to the official calc is the HSG default.
 export function defaultKsatWarning(bmp, parsed) {
-  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp : bmp.bio;
+  const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return null;
   const k = defaultKsat(bmp, parsed);
   if (!(k > 0)) return null;
@@ -80,7 +231,7 @@ export function defaultKsatWarning(bmp, parsed) {
 
 // Ksat the template uses: the typed value, else the HSG default.
 export function ksatFor(bmp, parsed) {
-  const sub = bmp.type === 'Permeable Pavement' ? bmp.pp : bmp.bio;
+  const sub = _ksatSub(bmp);
   if (sub && _isNum(sub.ksat)) return sub.ksat;
   return defaultKsat(bmp, parsed);
 }
@@ -135,6 +286,28 @@ export function bmpSv(bmp, parsed) {
       if (wedge != null) return mediaGravel + wedge;
     }
     return mediaGravel + pondDoee;
+  }
+  if (bmp.type === 'Grass Channel' && bmp.grassChannel) {
+    return _num(bmp.grassChannel.sv);
+  }
+  if (bmp.type === 'Rainwater Harvesting' && bmp.rwh) {
+    return _num(bmp.rwh.sv);
+  }
+  if (bmp.type === 'Impervious Surface Disconnection' && bmp.disc) {
+    return (DISC_RATE[bmp.subType] ?? 0) * _num(bmp.disc.sap) / 100;
+  }
+  if (bmp.type === 'Green Roof' && bmp.greenRoof) {
+    const g = greenRoofInputs(bmp);
+    if (g.eta1Invalid != null) return 0;
+    const f = bmp.subType === GR_IRRIGATED_SUBTYPE ? GR_IRRIGATED_FACTOR : 1;
+    return _num(g.sa) * ((_num(g.d) * g.eta1) + (g.dl * g.eta2)) / 12 * f;
+  }
+  if (bmp.type === 'Infiltration' && bmp.infiltration) {
+    const i = infiltrationInputs(bmp, parsed);
+    const basin = bmp.subType === INF_BASIN_SUBTYPE;
+    if (i.ksatInvalid != null || (!basin && i.etaRInvalid != null)) return 0;
+    const sa = _num(i.sa), d = _num(i.d);
+    return basin ? sa * (d + i.ksat * INF_TF_DAYS) : sa * (i.etaR * d + i.ksat * INF_TF_DAYS);
   }
   return null;
 }

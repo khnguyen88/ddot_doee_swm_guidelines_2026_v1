@@ -170,6 +170,7 @@ def test_named_ranges_defined(wb):
         "PARAMS_Ksat":            "'PARAMS'!$A$68:$B$71",
         "PARAMS_TR55":            "'PARAMS'!$A$76:$D$81",
         "PARAMS_BMPSizingRules":  "'PARAMS'!$A$85:$I$91",
+        "PARAMS_BMP2":            "'PARAMS'!$A$95:$G$106",
     }
     actual_names = {dn.name for dn in wb.defined_names.values()}
     for name in expected_names:

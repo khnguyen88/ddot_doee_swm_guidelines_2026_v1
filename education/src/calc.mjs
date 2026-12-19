@@ -402,13 +402,16 @@ export function bioInfiltrationCheck({ subType, saTop, saBot, ksat, sv, dSump })
            ksatOk: k >= BIO_MIN_KSAT, tdDays: BIO_TD_DAYS, svInfiltrate, dSumpMax, drains, steps };
 }
 
-// Default Ksat (template PP col I / Bio col AB): for PP Enhanced /
-// Underdrained Enhanced and Bio Enhanced / Enhanced w/ Underdrain, the
-// PARAMS_Ksat value of the most restrictive HSG (D > C > B > A) with area in
-// the BMP's CDA on CDA_Proposed; no HSG or any other sub-type → 0.
-const KSAT_SUBTYPES = {
+// Default Ksat (template PP col I / Bio col AB / Infiltration col CT): for
+// PP Enhanced / Underdrained Enhanced, Bio Enhanced / Enhanced w/ Underdrain
+// and Infiltration Trench / Basin, the PARAMS_Ksat value of the most
+// restrictive HSG (D > C > B > A) with area in the BMP's CDA on
+// CDA_Proposed; no HSG or any other sub-type → 0.
+// Kept equal to the template's KSAT_SUBTYPES (tests/ksat-subtypes-sync.test.mjs).
+export const KSAT_SUBTYPES = {
   'Permeable Pavement': ['Enhanced', 'Underdrained Enhanced'],
   'Bioretention':       ['Enhanced', 'Enhanced w/ Underdrain'],
+  'Infiltration':       ['Trench', 'Basin'],
 };
 export function defaultKsat({ bmpType, subType, cdaId, cdaRows, ksatTable }) {
   if (!(KSAT_SUBTYPES[bmpType] || []).includes(subType)) return 0;
@@ -432,6 +435,166 @@ export function rvFromSv(sv, retMultiplier) {
       { expr:   'Rv = Sv × retention_multiplier',
         sub:    `${sv} × ${retMultiplier}`,
         eval:   `${sv} × ${retMultiplier}`,
+        result: value },
+    ],
+  };
+}
+
+// Grass Channel — official SWMP-BMP Calc '3.9 O-1 Grass Channel' E22:
+//   Rv = IF(C22="Yes", D22·0.3, D22·0.1)
+// D22 Sv = the design-storm volume (Guidebook Eq. 3.22, template BMP col CX).
+// The value the official calculator reports, for display next to the
+// credited Rv. The credit itself follows the template (AQ = AO·AP with the
+// PARAMS_BMP2 multiplier); the deck warns if the two factors ever differ.
+export const GC_RV_FACTOR = 0.1;
+export const GC_RV_FACTOR_AMENDED = 0.3;
+export function grassChannelRv(sv, amended) {
+  const f = amended ? GC_RV_FACTOR_AMENDED : GC_RV_FACTOR;
+  const s = typeof sv === 'number' && Number.isFinite(sv) ? sv : 0;
+  const value = s * f;
+  return {
+    value,
+    units: 'cf',
+    steps: [
+      { expr:   `Rv = Sv × ${f} (${amended ? 'amended soils' : 'not amended'})`,
+        sub:    `${s} × ${f}`,
+        eval:   `${s} × ${f}`,
+        result: value },
+    ],
+  };
+}
+
+// Impervious Surface Disconnection — official SWMP-BMP Calc '3.4 Impervious
+// Surface Discon.' D26:D29 (Guidebook §3.4.8 / Table 3-10):
+//   Rv = rate·SAp/100, rate in CF per 100 SF of receiving area.
+// D-1 = simple disconnection to a pervious compacted cover area (A/B or C/D
+// soils), D-2 = to a conserved natural cover area, D-3 = to a soil compost
+// amended filter path. The template holds this Rv as the row's Sv (col CQ)
+// with a PARAMS_BMP2 multiplier of 1. Unknown sub-type → rate 0.
+export const DISC_RATE = Object.freeze({ 'D-1 (A/B)': 4, 'D-1 (C/D)': 2, 'D-2': 6, 'D-3': 4 });
+// The official '3.4' row of each type (C = SAp, D = Rv).
+export const DISC_SWMP_ROW = Object.freeze({ 'D-1 (A/B)': 26, 'D-1 (C/D)': 27, 'D-2': 28, 'D-3': 29 });
+export function disconnectionRv(subType, sap) {
+  const rate = DISC_RATE[subType] ?? 0;
+  const a = typeof sap === 'number' && Number.isFinite(sap) ? sap : 0;
+  const value = rate * a / 100;
+  return {
+    value,
+    units: 'cf',
+    steps: [
+      { expr:   `Rv = ${rate} × SAp / 100 (${subType ?? ''})`,
+        sub:    `${rate} × ${a} / 100`,
+        eval:   `${rate} × ${a} / 100`,
+        result: value },
+    ],
+  };
+}
+
+// Green Roof — official SWMP-BMP Calc '3.2 Green Roof' C35 (Guidebook
+// §3.2.4 Eq. 3.1; §3.2.8 Rv = Sv):
+//   Sv = SA·((d·ŋ1) + (DL·ŋ2))/12, × 0.5 when irrigated (C34 = "Irrigated")
+// SA = roof area (ft², C29), d = media depth (in, C30, min. 3 in per E30),
+// ŋ1 = media maximum water retention (C31; E31 baseline default 0.10),
+// DL = drainage layer depth (in, C32; 0 when combined with the media),
+// ŋ2 = drainage layer MWR (C33; E33 baseline default 0.0). Only intensive
+// roofs may be irrigated (§3.2.5): the template's irrigated sub-type is
+// "Intensive Irrigated". Template col CN; ŋ1 / ŋ2 null = the template's
+// default formula (CK / CM) left in place; blank SA / d / DL count 0. A
+// non-numeric ŋ1 (parse's invalid marker) makes CN #VALUE! → no Sv; a
+// non-numeric ŋ2 reads 0 (CN takes N(CM)).
+export const GR_ETA1_DEFAULT = 0.1;
+export const GR_ETA2_DEFAULT = 0;
+export const GR_IRRIGATED_FACTOR = 0.5;
+export const GR_MIN_MEDIA_IN = 3;
+export const GR_IRRIGATED_SUBTYPE = 'Intensive Irrigated';
+export function greenRoofSv(g, subType) {
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const fx = (v) => +Number(v).toFixed(6);
+  const invalid = (v) => v != null && typeof v !== 'number';
+  const sa = n(g?.sa), d = n(g?.d), dl = n(g?.dl);
+  const eta1Invalid = invalid(g?.eta1), eta2Invalid = invalid(g?.eta2);
+  const eta1 = g?.eta1 == null ? GR_ETA1_DEFAULT : n(g.eta1);
+  const eta2 = g?.eta2 == null ? GR_ETA2_DEFAULT : n(g.eta2);
+  const irrigated = subType === GR_IRRIGATED_SUBTYPE;
+  const f = irrigated ? GR_IRRIGATED_FACTOR : 1;
+  const value = eta1Invalid ? 0 : sa * ((d * eta1) + (dl * eta2)) / 12 * f;
+  const tail = irrigated ? ` × ${GR_IRRIGATED_FACTOR}` : '';
+  return {
+    value,
+    units: 'cf',
+    irrigated,
+    eta1,
+    eta2,
+    eta1Invalid,
+    eta2Invalid,
+    steps: [
+      { expr:   `Sv = SA × ((d × ŋ1) + (DL × ŋ2)) / 12${tail}`,
+        sub:    `${fx(sa)} × ((${fx(d)} × ${eta1Invalid ? 'not a number' : fx(eta1)}) + (${fx(dl)} × ${fx(eta2)})) / 12${tail}`,
+        eval:   eta1Invalid ? 'ŋ1 not a number → #VALUE! → no Sv'
+          : `${fx(sa)} × ${fx(d * eta1 + dl * eta2)} / 12${tail}`,
+        result: value },
+    ],
+  };
+}
+
+// Infiltration — official SWMP-BMP Calc '3.8 Infiltration' C40:C50
+// (Guidebook §3.8.4 Eqs. 3.11-3.16; §3.8.8 Rv = Sv):
+//   C47 dmax = Ksat·td/ηr (Trench, Eq. 3.11) or Ksat·td (Basin, Eq. 3.15)
+//   C48 "Within range" when d ≤ dmax, else "Out of Range" (72-hour drawdown)
+//   C49 Sv = SA·(ηr·d + Ksat·tf) (Trench, Eq. 3.12) or SA·(d + Ksat·tf)
+//       (Basin, Eq. 3.16)
+// SA = practice area (ft², C40), ηr = stone reservoir porosity (C41,
+// "Typically 0.40"), d = depth (ft, C42), Ksat (ft/d, C43; E43 "Must exceed
+// 0.1 ft/day"), tf = 0.083 d (C44), td = 3 d (C45). DOEE's C46 blank is a
+// trench. Template cols CV / CW. `ksat` / `etaR` are resolved numbers (the
+// entered value or the default), or parse's invalid marker: text makes CV /
+// CW #VALUE! → "" (no dmax, Sv 0 under AO's N()). A basin does not use ηr.
+// A trench ηr of 0 gives no dmax (#DIV/0!) and Sv = SA·Ksat·tf.
+export const INF_TF_DAYS = 0.083;
+export const INF_TD_DAYS = 3;
+export const INF_MIN_KSAT = 0.1;
+export const INF_TRENCH_SUBTYPE = 'Trench';
+export const INF_BASIN_SUBTYPE = 'Basin';
+export const INF_BASIN_MAX_POND_FT = 2;   // Guidebook §3.8.4: ponding ≤ 24 in
+export const INF_CDA_MAX_AC = 2;          // Guidebook §3.8.1: CDA < 2 ac
+const _infNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const _infBad = (v) => v != null && typeof v !== 'number';
+const _infFx = (v) => +Number(v).toFixed(6);
+
+export function infiltrationDmax({ subType, ksat, etaR, d = null }) {
+  const basin = subType === INF_BASIN_SUBTYPE;
+  const invalid = _infBad(ksat) || (!basin && _infBad(etaR));
+  const k = _infNum(ksat), n = _infNum(etaR);
+  const value = invalid || (!basin && n === 0) ? null
+    : basin ? k * INF_TD_DAYS : k * INF_TD_DAYS / n;
+  const dd = typeof d === 'number' && Number.isFinite(d) ? d : null;
+  const withinRange = value == null || dd == null ? null : dd <= value;
+  const expr = basin ? 'dmax = Ksat × t_d' : 'dmax = Ksat × t_d / η_r';
+  return {
+    value, units: 'ft', basin, withinRange,
+    steps: [
+      { expr,
+        sub:    basin ? `${_infFx(k)} × ${INF_TD_DAYS}` : `${_infFx(k)} × ${INF_TD_DAYS} / ${_infFx(n)}`,
+        eval:   value == null ? 'not computed' : `${_infFx(value)}`,
+        result: value },
+    ],
+  };
+}
+
+export function infiltrationSv({ subType, sa, d, ksat, etaR }) {
+  const basin = subType === INF_BASIN_SUBTYPE;
+  const invalid = _infBad(ksat) || (!basin && _infBad(etaR));
+  const A = _infNum(sa), dd = _infNum(d), k = _infNum(ksat), n = _infNum(etaR);
+  const value = invalid ? 0
+    : basin ? A * (dd + k * INF_TF_DAYS) : A * (n * dd + k * INF_TF_DAYS);
+  return {
+    value, units: 'cf', basin,
+    steps: [
+      { expr:   basin ? 'Sv = SA × (d + Ksat × t_f)' : 'Sv = SA × (η_r × d + Ksat × t_f)',
+        sub:    basin ? `${_infFx(A)} × (${_infFx(dd)} + ${_infFx(k)} × ${INF_TF_DAYS})`
+          : `${_infFx(A)} × (${_infFx(n)} × ${_infFx(dd)} + ${_infFx(k)} × ${INF_TF_DAYS})`,
+        eval:   invalid ? 'not a number → #VALUE! → no Sv'
+          : `${_infFx(A)} × ${_infFx(basin ? dd + k * INF_TF_DAYS : n * dd + k * INF_TF_DAYS)}`,
         result: value },
     ],
   };

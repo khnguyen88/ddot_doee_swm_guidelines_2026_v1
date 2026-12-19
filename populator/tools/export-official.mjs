@@ -15,6 +15,10 @@
 // An "Edge" variant (populator/tools/edge_variant.py, from TwoMethods) covers
 // a CDA-less structural BMP, a CDA-less BMP fed by a treatment train, a tree
 // row with its own CDA and the Tidal MS4 2-yr detention waiver.
+// A "NewTypesEdge" variant (populator/tools/new_types_edge_variant.py, from
+// BmpTypes) covers an irrigated intensive green roof with a drainage layer and
+// an entered ŋ2, an infiltration basin deeper than dmax ('3.8' C48 "Out of
+// Range"), and a disconnection and a cistern whose Rv exceeds R (T = R).
 // Each General Retention manifest entry also carries the apps' JS mirror of
 // DOEE's minimum requirements (summary_calculator doeeMinimumRequirements),
 // so cross-check.ps1 can check JS = template = DOEE.
@@ -72,7 +76,7 @@ async function projectCopy(src, dest, edits) {
 }
 
 const variants = [];
-for (const name of ['MinnesotaAve', 'Trail', 'TwoMethods']) {
+for (const name of ['MinnesotaAve', 'Trail', 'TwoMethods', 'BmpTypes']) {
   const src = join(ROOT, `SW_Required_Provided_DOEE_EISA438_SAMPLE_${name}.xlsx`);
   variants.push({ sample: name, template: src });
   const msi = join(out, `SW_Required_Provided_DOEE_EISA438_SAMPLE_${name}-MSI.xlsx`);
@@ -87,6 +91,13 @@ execFileSync(process.env.PYTHON || 'python',
   [join(POP, 'tools', 'edge_variant.py'), join(ROOT, 'SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx'), edge],
   { stdio: 'inherit' });
 variants.push({ sample: 'Edge', template: edge, only: 'general-retention' });
+const newTypesEdge = join(out, 'SW_Required_Provided_DOEE_EISA438_SAMPLE_NewTypesEdge.xlsx');
+execFileSync(process.env.PYTHON || 'python',
+  [join(POP, 'tools', 'new_types_edge_variant.py'), join(ROOT, 'SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx'), newTypesEdge],
+  { stdio: 'inherit' });
+// Every target: the SWMP-BMP Calc ('3.8' C48, '3.2' C32-C35) and the RWH
+// calculator carry the edge cases as much as General Retention does.
+variants.push({ sample: 'NewTypesEdge', template: newTypesEdge });
 for (const { sample, template, only } of variants) {
   const wb = XLSX.read(new Uint8Array(readFileSync(template)), { type: 'array' });
   const parsed = parseWorkbook(wb);
@@ -104,9 +115,8 @@ for (const { sample, template, only } of variants) {
     if (only && o.targetId !== only) continue;
     const file = `${sample}__${o.filename}`;
     writeFileSync(join(out, file), Buffer.from(await o.blob.arrayBuffer()));
-    const bmp = o.targetId === 'swmp-bmp-calc'
-      ? parsed.bmps.find(b => o.filename.endsWith(` - ${String(b.name).replace(/[\/\\:*?"<>|]/g, '_')}.xlsx`))
-      : null;
+    // Fan-out outputs (SWMP-BMP Calc, RWH calculator) name their BMP.
+    const bmp = o.bmpName !== undefined ? parsed.bmps.find(b => b.name === o.bmpName) : null;
     manifest.push({ sample, template, file, target: o.targetId,
       bmp: bmp ? { name: bmp.name, type: bmp.type, subType: bmp.subType ?? null,
                    swaleMethod: bmp.swale?.method ?? null } : null,

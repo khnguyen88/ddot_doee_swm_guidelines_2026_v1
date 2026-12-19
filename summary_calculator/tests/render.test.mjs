@@ -949,3 +949,15 @@ test('renderBmpSheets: no 72-hour block for Standard bioretention or old layouts
     type: 'Bioretention', subType: 'Enhanced', bio }], cdas, params)[0];
   assert.ok(!old.includes('72-HOUR'));
 });
+
+test('PP page: a null Ret. Multiplier (PARAMS em-dash) shows "—", never "null"', () => {
+  const bmps = [{
+    name: 'P-S', sdaId: 'SDA-1', cdaId: null, type: 'Permeable Pavement', subType: 'Standard',
+    pp: { sa: 1000, dReservoir: 1, dSump: 0, ksat: 0.5 },
+  }];
+  const params = { bmpDesign: { 'Permeable Pavement / Standard': { nReservoir: 0.4, retMultiplier: null, maxDrawdownDays: null } },
+    treeCredits: {}, ksatByHsg: {} };
+  const html = renderBmpSheets(sampleProject, bmps, [], params)[0];
+  assert.ok(!html.includes('null'), 'no "null" text');
+  assert.ok(html.includes('5 × Ap / 100'));
+});

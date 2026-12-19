@@ -110,13 +110,21 @@
 //   • parsed `type="Dry Swale"` → Group "Open Channel", Type "Dry swale"
 //   • parsed `type="Wet Swale"` → Group "Open Channel", Type "Wet Swale"
 //   • parsed `type="Grass Channel"` → Group "Open Channel", Type "Grass channel"
+//     (Sub-Type "—", not amended) or "Grass channel - amended soils"
 //   • parsed `type="Green Roof"`    → Group "Green Roof", Type "Extensive green roof"
+//     (Sub-Type Extensive) or "Intensive green roof" (Intensive, Intensive Irrigated)
 //   • parsed `type="Rainwater Harvesting"` → Group "Rainwater Harvesting",
 //                                            Type "Rainwater harvesting"
+//   • parsed `type="Impervious Surface Disconnection"` → Group "Impervious
+//     Surface Disconnection", Type by sub-type: D-1 (A/B) / D-1 (C/D) →
+//     "Simple disconnection to a pervious area - A/B Soils" / "- C/D Soils",
+//     D-2 → "... to a conservation area", D-3 → "... to amended soils";
+//     W = receiving area SAp
 //   • parsed `type="Filtering System"`     → Group "Filtering System",
 //                                            Type "Non-structural sand filter"
 //   • parsed `type="Infiltration"`         → Group "Infiltration",
-//                                            Type "Infiltration trench"
+//                                            Type "Infiltration trench" (Trench)
+//                                            or "Infiltration basin" (Basin)
 //   • Trees (on a Planted / Preserve Trees row or on any other BMP row) →
 //     Group "Tree Planting and Preservation", one row per tree class
 //     (tree-rows.mjs). Small / large = average spread ≤ 40 ft / > 40 ft
@@ -132,7 +140,7 @@
 //
 // Signature sheets pick up likely template drift indicators.
 
-import { bmpSv, bmpParamWarnings } from './bmp-sv.mjs';
+import { bmpSv, bmpParamWarnings, DISC_SWDB_TYPE, GR_SWDB_TYPE, INF_SWDB_TYPE, discReceivingArea } from './bmp-sv.mjs';
 import { trainWarnings, SHARED_CDA_WARNING } from './train.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix } from './tree-rows.mjs';
 
@@ -159,6 +167,10 @@ export const target = {
     {
       sheet: 'Drainage Areas',
       firstDataRow: 4,
+      maxRows: 500,   // rows 4..503
+      limitLabel: "SWDB 'Drainage Areas'",
+      rowNoun: 'SDAs',
+      rowName: (r) => r.sdaId,
       source: _uniqueSdaRows,
       columns: [
         // B = Drainage Area Number is an AUTO-FORMULA — do NOT write.
@@ -190,6 +202,10 @@ export const target = {
     {
       sheet: 'BMPs',
       firstDataRow: 4,
+      maxRows: 500,   // rows 4..503
+      limitLabel: "SWDB 'BMPs'",
+      rowNoun: 'BMP rows',
+      rowName: (r) => r.name,
       source: bmpRowsWithTreeRows,
       columns: [
         // B = BMP ID Number is an auto-formula in the blank — do NOT write.
@@ -217,7 +233,8 @@ export const target = {
         { col: 'U', from: '*derive:cdaPreVehicularSf' },
         // V = BMP storage volume (CF) — Sv
         { col: 'V', from: '*derive:sv' },
-        // W = Disconnection area — left blank v1
+        // W = Disconnection Receiving area (SF): SAp (template col CP)
+        { col: 'W', from: '*derive:discArea' },
         // X = Enhanced w/ underdrain? — left blank v1 (could derive from subType)
         // Y = Infiltration sump — left blank v1
         // Z, AA = Proprietary — left blank v1
@@ -254,6 +271,7 @@ export const target = {
     bmpGroup:           (bmp) => _bmpGroup(bmp),
     bmpType:            (bmp) => _bmpType(bmp),
     treeCount:          (bmp) => _bmpTreeCount(bmp),
+    discArea:           (bmp) => discReceivingArea(bmp),
 
     // Post CDA land cover (what drains to this BMP, post-construction)
     cdaPostNaturalSf:    (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Natural (Woods)'], 'postIn'),
@@ -297,6 +315,7 @@ function _bmpGroup(bmp) {
   if (type === 'Infiltration')           return 'Infiltration';
   if (type === 'Green Roof')             return 'Green Roof';
   if (type === 'Rainwater Harvesting')   return 'Rainwater Harvesting';
+  if (type === 'Impervious Surface Disconnection') return 'Impervious Surface Disconnection';
   if (type === 'Planted Trees' || type === 'Preserve Trees') {
     return 'Tree Planting and Preservation';
   }
@@ -328,11 +347,18 @@ function _bmpType(bmp) {
   }
   if (type === 'Dry Swale')            return 'Dry swale';
   if (type === 'Wet Swale')            return 'Wet Swale';
-  if (type === 'Grass Channel')        return 'Grass channel';
+  if (type === 'Grass Channel') {
+    return sub === 'Amended Soils' ? 'Grass channel - amended soils' : 'Grass channel';
+  }
   if (type === 'Filtering System')     return 'Non-structural sand filter';
-  if (type === 'Infiltration')         return 'Infiltration trench';
-  if (type === 'Green Roof')           return 'Extensive green roof';
+  // Trench → "Infiltration trench", Basin → "Infiltration basin"; an
+  // unknown sub-type (no PARAMS row) → blank.
+  if (type === 'Infiltration')         return INF_SWDB_TYPE[sub] ?? null;
+  // Extensive → "Extensive green roof"; both intensive sub-types →
+  // "Intensive green roof". An unknown sub-type (no PARAMS row) → blank.
+  if (type === 'Green Roof')           return GR_SWDB_TYPE[sub] ?? null;
   if (type === 'Rainwater Harvesting') return 'Rainwater harvesting';
+  if (type === 'Impervious Surface Disconnection') return DISC_SWDB_TYPE[sub] ?? null;
   // Tree rows with no counts (no tree class) default to the small (≤ 40 ft) type.
   if (type === 'Planted Trees') return 'Tree planting - Average spread < 40 feet';
   if (type === 'Preserve Trees') return 'Tree preservation - Average spread <40 feet';

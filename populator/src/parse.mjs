@@ -391,23 +391,61 @@ function _numOrNull(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-// A number the user typed into an "AUTO + USER OK" cell (Ksat):
-//   - cell absent, or holding a formula (an openpyxl formula stub, or a
-//     cached value after an Excel save) → null: the template default, which
-//     the engine recomputes;
-//   - cell present but blank with no formula (the user cleared it: a stub
-//     cell when read with sheetStubs: true, or an empty string) → 0, because
-//     Excel reads a blank cell as 0 in the Sv formula;
-//   - a typed number → that number.
+// A non-blank value in a typed numeric cell that is not a number (text, a
+// boolean or an error value). Excel's arithmetic on it is #VALUE! (or it
+// reads 0 under N()), so the engine credits it as 0 and the apps flag it.
+export function isInvalidNumber(v) {
+  return v != null && typeof v === 'object' && v.invalid === 'text';
+}
+function _invalidNumber(text) {
+  return Object.freeze({ invalid: 'text', text: String(text) });
+}
+
+// A number the user typed into an "AUTO + USER OK" cell (Ksat, green roof
+// ŋ1 / ŋ2):
+//   - cell absent → null: the template default, which the engine recomputes;
+//   - holding the template's own default formula (an openpyxl formula stub,
+//     or a cached value after an Excel save) → null. `isDefaultFormula(f)`
+//     tells the template's formula from one the user typed; without it
+//     every formula counts as the default;
+//   - holding the user's own formula → its cached value, as below (no
+//     cached value: null, the default, as nothing else is known);
+//   - blank with no formula (the user cleared it: a stub cell when read
+//     with sheetStubs: true, or an empty string) → 0, because Excel reads a
+//     blank cell as 0 in the Sv formula;
+//   - a number → that number;
+//   - anything else (text, boolean, error) → an invalid marker
+//     (isInvalidNumber), which the engine treats as Excel does.
 // The apps read with { sheetStubs: true }; without it a cleared cell is
 // indistinguishable from an absent one and falls back to the default.
-function _typedNumOrNull(sheet, r, c) {
+function _typedNumOrNull(sheet, r, c, isDefaultFormula = null) {
   if (c == null) return null;
   const x = sheet[`${colToLetters(c)}${r}`];
-  if (x == null || x.f != null) return null;
-  if (x.t === 'z') return 0;
-  if (typeof x.v === 'string' && x.v.trim() === '') return 0;
-  return _numOrNull(x.v);
+  if (x == null) return null;
+  if (x.f != null) {
+    if (!isDefaultFormula || isDefaultFormula(String(x.f))) return null;
+    if (x.t !== 'e' && x.v == null) return null;
+  }
+  if (x.t === 'e') return _invalidNumber(x.w ?? '#ERROR');
+  if (x.t === 'z' || x.v == null) return 0;
+  if (typeof x.v === 'string') return x.v.trim() === '' ? 0 : _invalidNumber(x.v);
+  if (typeof x.v === 'number') return Number.isFinite(x.v) ? x.v : _invalidNumber(x.v);
+  return _invalidNumber(x.v);
+}
+
+// isDefaultFormula for a template "AUTO + USER OK" default of the form
+// IF(D<r>="<type>",<value>,"") (green roof CK / CM), ignoring case, "$",
+// surrounding spaces and a leading "=".
+function _ifTypeDefault(r, type, value) {
+  const want = `IF(D${r}="${type}",${value},"")`.toUpperCase();
+  return (f) => f.trim().replace(/^=/, '').replace(/\$/g, '').toUpperCase() === want;
+}
+
+// isDefaultFormula for a template default that looks a value up in the
+// named range `name` (infiltration CT / CU): any formula mentioning it.
+function _mentions(name) {
+  const want = name.toUpperCase();
+  return (f) => f.toUpperCase().includes(want);
 }
 
 const _TREE_LABELS = [
@@ -424,7 +462,7 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
   const raw = (c) => (c == null ? null : cell(sheet, r, c));
   const opt = (label, nth) => _numOrNull(raw(col(label, nth)));
   const req = (label, nth) => opt(label, nth) ?? 0;
-  const typed = (label) => _typedNumOrNull(sheet, r, col(label));
+  const typed = (label, isDefaultFormula) => _typedNumOrNull(sheet, r, col(label), isDefaultFormula);
   // The swale's "15-yr head (ft)" is the occurrence AFTER "Swale L_s (ft)".
   const swaleStart = col('Swale L_s (ft)');
   const swaleHeadCol = (hdr.get('15-yr head (ft)') || [])
@@ -512,6 +550,45 @@ function _parseBmpNewRow(sheet, r, row, hdr, canon) {
     row.wetSwale = {
       poolVol: req('WS Pool Vol (CF)'),
       edVol:   req('WS ED Vol (CF)'),
+    };
+  } else if (type === 'Grass Channel' && col('GC Design-storm Sv (CF)') != null) {
+    // Template col CX: the design-storm volume (official '3.9 O-1' D22).
+    // Workbooks without the column get no grassChannel sub-object.
+    row.grassChannel = { sv: req('GC Design-storm Sv (CF)') };
+  } else if (type === 'Rainwater Harvesting' && col('RWH Sv (CF)') != null) {
+    // Template col CO: the Sv from DOEE's Rainwater Harvesting calculator
+    // ('Storage Volume Results (in ft3)' row 20). Blank stays null (template
+    // AV "✗ RWH Sv missing"); the credit reads 0.
+    row.rwh = { sv: opt('RWH Sv (CF)') };
+  } else if (type === 'Impervious Surface Disconnection' && col('Disc SAp receiving area (SF)') != null) {
+    // Template col CP: the receiving area SAp (official '3.4' C26:C29).
+    // Blank stays null (template AV "✗ Disc SAp missing"); the credit reads 0.
+    row.disc = { sap: opt('Disc SAp receiving area (SF)') };
+  } else if (type === 'Green Roof' && col('GR SA (SF)') != null) {
+    // Template cols CI..CM (official '3.2 Green Roof' C29..C33). SA / d /
+    // DL blank stay null (the deck flags a missing SA / d; DL counts 0).
+    // ŋ1 / ŋ2 are "AUTO + USER OK": null while the template's DOEE default
+    // formula is in place (CK 0.10 / CM 0.0), else the typed value (a
+    // user formula's cached value; text → an isInvalidNumber marker).
+    row.greenRoof = {
+      sa:   opt('GR SA (SF)'),
+      d:    opt('GR media d (in)'),
+      eta1: typed('GR ŋ1 media MWR', _ifTypeDefault(r, 'Green Roof', '0.1')),
+      dl:   opt('GR DL drainage layer (in)'),
+      eta2: typed('GR ŋ2 drainage MWR', _ifTypeDefault(r, 'Green Roof', '0')),
+    };
+  } else if (type === 'Infiltration' && col('Infil SA (SF)') != null) {
+    // Template cols CR..CU (official '3.8 Infiltration' C40..C43 / C41).
+    // SA / d blank stay null (the deck flags them). Ksat / ηr are "AUTO +
+    // USER OK": null while the template's default formula is in place (CT
+    // the HSG lookup into PARAMS_Ksat, CU the PARAMS_BMP2 n_reservoir), else
+    // the typed value (a user formula's cached value; text → an
+    // isInvalidNumber marker).
+    row.infiltration = {
+      sa:   opt('Infil SA (SF)'),
+      d:    opt('Infil depth d (ft)'),
+      ksat: typed('Infil Ksat (ft/d)', _mentions('PARAMS_Ksat')),
+      etaR: typed('Infil ηr', _mentions('PARAMS_BMP2')),
     };
   }
   // Tree counts: tree rows always; any other row only when it has counts
@@ -608,6 +685,11 @@ function parseBmp(sheet, canon) {
 // PARAMS_BMP rows (template defined name PARAMS_BMP = PARAMS!A36:G43;
 // tests/params-range.test.mjs keeps these bounds in step with it).
 export const PARAMS_BMP_ROWS = [36, 43];
+// PARAMS_BMP2 rows (PARAMS Section 12, defined name PARAMS_BMP2 =
+// PARAMS!A95:G106): the newer DOEE types (Green Roof, Rainwater Harvesting,
+// Impervious Surface Disconnection, Infiltration, Grass Channel), same seven
+// columns as PARAMS_BMP. Empty in older workbooks.
+export const PARAMS_BMP2_ROWS = [95, 106];
 
 function parseParams(sheet) {
   // PARAMS layout (from workbook/builders/params.py):
@@ -615,6 +697,8 @@ function parseParams(sheet) {
   //   CN table: rows 15-18 cols A-E (A=land use label, B-E = HSG A-D)
   //   BMP design: rows 36-43 cols A-G (A=type, B=subtype, F=ret multiplier).
   //     Row 43 (Permeable Pavement / Standard) is blank in older workbooks.
+  //     Rows 95-106 (PARAMS_BMP2, same columns) continue it; blank in older
+  //     workbooks.
   //   Tree credits: rows 46-51 cols A-C (A=code, C=credit CF)
   //   Detention storm depths: rows 55-57 cols A-B (A=label, B=inches)
   //   Detention CN defaults: rows 61-64 cols A-B (A=label, B=cn)
@@ -646,17 +730,25 @@ function parseParams(sheet) {
   }
 
   const bmpDesign = {};
-  for (let r = PARAMS_BMP_ROWS[0]; r <= PARAMS_BMP_ROWS[1]; r++) {
+  const bmpRows = [];
+  for (const [r0, r1] of [PARAMS_BMP_ROWS, PARAMS_BMP2_ROWS]) {
+    for (let r = r0; r <= r1; r++) bmpRows.push(r);
+  }
+  for (const r of bmpRows) {
     const type = cell(sheet, r, 1);
     const subType = cell(sheet, r, 2);
     if (!type) continue;
     const key = `${type} / ${subType}`;
+    // First row wins, like the template's nested IF (first matching arm).
+    if (Object.prototype.hasOwnProperty.call(bmpDesign, key)) continue;
+    // Em-dash placeholders ("—") read as null.
+    const num = (c) => (typeof cell(sheet, r, c) === 'number' ? cell(sheet, r, c) : null);
     bmpDesign[key] = {
-      nMedia:      typeof cell(sheet, r, 3) === 'number' ? cell(sheet, r, 3) : null,
-      nGravel:     typeof cell(sheet, r, 4) === 'number' ? cell(sheet, r, 4) : null,
-      nReservoir:  typeof cell(sheet, r, 5) === 'number' ? cell(sheet, r, 5) : null,
-      retMultiplier: cell(sheet, r, 6),
-      maxDrawdownDays: cell(sheet, r, 7),
+      nMedia:      num(3),
+      nGravel:     num(4),
+      nReservoir:  num(5),
+      retMultiplier: num(6),
+      maxDrawdownDays: num(7),
     };
   }
 
