@@ -4,8 +4,8 @@
 // blankLabel is the BMP header the parser records in bmp.blankLabels when the
 // cell was blank (then the value is printed as "—").
 import { bmpDesignFor, bmpKsat } from './aggregate.mjs';
-import { PP_TF_DAYS } from './calc.mjs';
-import { cuLine, SECTION_TITLES } from './comp-util.mjs';
+import { PP_TF_DAYS, GR_ETA1_DEFAULT, GR_ETA2_DEFAULT } from './calc.mjs';
+import { cuLine, SECTION_TITLES, KIND_SUB } from './comp-util.mjs';
 
 const CG_STACK = [
   ['saTop', 'Surface area, top', 'SA_top', 'sf', 'BMP col N (plan footprint)', g => g.saTop, 'SA top (SF)'],
@@ -75,13 +75,32 @@ const CG_PP = [
     (g, d, bmp) => (bmp.subType === 'Standard' ? null : d.retMultiplier), null],
 ];
 
-const CG_ROWS = { bio: [...CG_STACK, ...CG_BIO], swale: [...CG_STACK, ...CG_SWALE], pp: CG_PP };
+// Green Roof: template cols CI..CM (official '3.2 Green Roof' C29..C33).
+// ŋ1 / ŋ2 left on the template default formula (parsed null) are DOEE's
+// baseline 0.10 / 0.0, as greenRoofSv reads them.
+const CG_GR = [
+  ['sa', 'Green roof area', 'SA', 'sf', "BMP col CI (official '3.2' C29)", g => g.sa, null],
+  ['d', 'Media depth', 'd', 'in', "BMP col CJ (official C30); at least 3 in", g => g.d, null],
+  ['eta1', 'Media maximum water retention', 'ŋ1', '',
+    g => (g.eta1 == null ? "DOEE baseline default 0.10 (official C31); replace with the tested value"
+      : 'Typed in BMP col CK (tested value)'),
+    g => g.eta1 ?? GR_ETA1_DEFAULT, null],
+  ['dl', 'Drainage layer depth', 'DL', 'in', 'BMP col CL (official C32); blank = 0 (combined with the media)',
+    g => g.dl, null],
+  ['eta2', 'Drainage layer maximum water retention', 'ŋ2', '',
+    g => (g.eta2 == null ? 'DOEE baseline default 0.0 (official C33)' : 'Typed in BMP col CM (tested value)'),
+    g => g.eta2 ?? GR_ETA2_DEFAULT, null],
+  ['retMult', 'Retention multiplier', 'f_Rv', '', "PARAMS_BMP2 (official '3.2' C36: Rv = Sv)",
+    (g, d) => d.retMultiplier, null],
+];
+
+const CG_ROWS = { bio: [...CG_STACK, ...CG_BIO], swale: [...CG_STACK, ...CG_SWALE], pp: CG_PP, gr: CG_GR };
 
 export const GIVEN_KEYS = Object.fromEntries(
   Object.entries(CG_ROWS).map(([k, rows]) => [k, rows.map(r => r[0])]));
 
 export function buildGivens(ctx, bmp, i, kind) {
-  const geo = kind === 'pp' ? bmp.pp : kind === 'bio' ? bmp.bio : bmp.swale;
+  const geo = bmp[KIND_SUB[kind]];
   const design = bmpDesignFor(bmp, ctx.params) || {};
   const blanks = new Set(bmp.blankLabels || []);
   const inputs = {};

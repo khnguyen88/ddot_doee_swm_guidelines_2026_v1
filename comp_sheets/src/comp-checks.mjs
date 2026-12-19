@@ -3,10 +3,13 @@
 // cascade exactly (order, messages, Excel blank-as-0 behaviour).
 import {
   bioInfiltrationCheck, bioFreeboardFt, drySwaleFreeboardFt, ppDrawdownDays,
-  BIO_MIN_KSAT, BIO_TD_DAYS, BIO_SUMP_NR,
+  BIO_MIN_KSAT, BIO_TD_DAYS, BIO_SUMP_NR, GR_MIN_MEDIA_IN, GR_ETA1_DEFAULT,
 } from './calc.mjs';
-import { bmpKsat, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING } from './aggregate.mjs';
-import { cuLine, cuNum, cuZ, SECTION_TITLES } from './comp-util.mjs';
+import {
+  bmpKsat, SHARED_CDA_WARNING, NO_CDA_WARNING, CDA_NOT_LISTED_WARNING,
+  greenRoofWarnings, GR_IMPERVIOUS_LAND_USES,
+} from './aggregate.mjs';
+import { cuLine, cuNum, cuZ, cuCdaInfo, SECTION_TITLES } from './comp-util.mjs';
 
 // PARAMS_BMPSizingRules (template PARAMS rows 85–91); '—' → null.
 const ccBio = (minMedia) => ({ saCdaMin: 0.03, saCdaMax: 0.10, minPond: 0.5, minMedia, minGravel: 1.0,
@@ -51,11 +54,13 @@ export const AV = {
   FB_NOT: '⚠ Freeboard not checked', CLEANOUT: '⚠ No cleanout/obs well',
   NO_WEDGE: '⚠ Invert DS ≥ US (no wedge)', SLOPE: '⚠ Slope > max',
   NO_CDA: NO_CDA_WARNING, CDA_NOT_LISTED: CDA_NOT_LISTED_WARNING,
+  // Newer BMP types (Type Checks CY / CZ): no rule fails → "—".
+  NONE: '—',
 };
 
 export function avVerdict(text) {
   if (text == null) return null;
-  if (text === AV.OK) return 'OK';
+  if (text === AV.OK || text === AV.NONE) return 'OK';
   return text.startsWith('✗') ? 'NG' : 'WARN';
 }
 
@@ -336,7 +341,67 @@ function ccChecksPp(ctx, bmp) {
   return { lines, inputs, avResult: ccAvPp({ r, td: dd.value, dp: g.dReservoir, shared }) };
 }
 
-const CC_KIND = { bio: ccChecksBio, swale: ccChecksSwale, pp: ccChecksPp };
+// Template AV for the newer types: the first ✗ rule (Type Check CY), the
+// shared CDA, then the first ⚠ rule (CZ), else "—". `warnings` are the
+// engine's warning texts for the BMP (rule message, then " — " and detail).
+export function ccAvTypeChecks(warnings, shared) {
+  const heads = warnings.map(w => w.split(' — ')[0]);
+  return heads.find(h => h.startsWith('✗'))
+    ?? (shared ? AV.SHARED : heads.find(h => h.startsWith('⚠')) ?? AV.NONE);
+}
+
+const ccIsNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
+// Shared CDA and "BMP" land cover vs the plan area `sa` (template
+// footprint_rules on the newer types: ⚠ only).
+function ccTypeFootprintLines(ctx, bmp, sa, saLabel, add) {
+  const shared = ctx.shared.has(bmp);
+  add(ccL({ key: 'sharedCda', cell: 'in', label: 'CDA shared with another BMP', symbol: '',
+    value: shared ? 'Y' : 'N', units: 'Y/N', check: shared ? 'WARN' : 'OK', note: 'One CDA per structural BMP' }));
+  const fp = ccFootprintArea(ctx, bmp);
+  const fpOk = fp !== 0 && !(ccIsNum(sa) && Math.abs(fp - sa) > 1);
+  add(ccL({ key: 'footprintArea', cell: 'in', label: 'CDA "BMP" land cover', symbol: 'A_BMP',
+    value: fp, units: 'sf', check: fpOk ? 'OK' : 'WARN',
+    note: fp === 0 ? 'No BMP land cover in the CDA' : `Should equal ${saLabel} = ${ccN(sa, 0)} sf (±1)` }));
+  return shared;
+}
+
+// Green Roof: the template's Type Check rules (official '3.2' E30 and
+// Guidebook §3.2.1), the rules of greenRoofWarnings.
+function ccChecksGr(ctx, bmp) {
+  const g = bmp.greenRoof;
+  const lines = [];
+  const inputs = {};
+  const add = (l) => { lines.push(l); if (l.cell === 'in') inputs[l.key] = l.value; };
+  const cda = cuCdaInfo(ctx.cdas, bmp);
+  add(ccL({ key: 'chkSa', cell: 'cs', label: 'Green roof area entered', symbol: 'SA',
+    equation: 'SA is a number', substituted: ccIsNum(g.sa) ? ccN(g.sa, 0) : 'blank',
+    value: ccIsNum(g.sa) ? g.sa : null, units: 'sf', check: ccIsNum(g.sa) ? 'OK' : 'NG' }));
+  add(ccL({ key: 'minD', cell: 'in', label: 'Minimum media depth', symbol: '', value: GR_MIN_MEDIA_IN, units: 'in',
+    note: "Official '3.2' E30 / Eq. 3.1" }));
+  const dOk = ccIsNum(g.d) && g.d >= GR_MIN_MEDIA_IN;
+  add(ccL({ key: 'chkD', cell: 'cs', label: 'Media depth', symbol: 'd',
+    equation: 'd ≥ minimum', substituted: ccIsNum(g.d) ? `${ccN(g.d)} ≥ ${GR_MIN_MEDIA_IN}` : 'blank',
+    value: ccIsNum(g.d) ? g.d : null, units: 'in', check: dOk ? 'OK' : 'NG' }));
+  const eta1 = g.eta1 ?? null;
+  const etaOk = !(typeof eta1 === 'number' && eta1 <= 0);
+  add(ccL({ key: 'chkEta1', cell: 'cs', label: 'Media maximum water retention', symbol: 'ŋ1',
+    equation: 'ŋ1 > 0', substituted: eta1 == null ? `DOEE default ${GR_ETA1_DEFAULT}` : `${eta1} > 0`,
+    value: eta1 ?? GR_ETA1_DEFAULT, units: '', check: etaOk ? 'OK' : 'WARN', note: 'DOEE baseline is 0.10 (official C31)' }));
+  const cover = cda?.cover || {};
+  const imp = GR_IMPERVIOUS_LAND_USES.reduce((s, lu) => s + cuZ(cover[lu]), 0);
+  add(ccL({ key: 'aImpCda', cell: 'in', label: 'CDA impervious cover', symbol: 'A_imp', value: imp, units: 'sf',
+    note: `CDA_Proposed Impervious Vehicular + Non-Vehicular, ${bmp.cdaId || 'no CDA'}` }));
+  const ratioOk = !(ccIsNum(g.sa) && imp > g.sa);
+  add(ccL({ key: 'chkCdaRatio', cell: 'cs', label: 'Impervious CDA to roof area', symbol: '',
+    equation: 'A_imp ≤ SA (1:1, Guidebook §3.2.1)', substituted: `${ccN(imp, 0)} ≤ ${ccN(g.sa, 0)}`,
+    value: imp, units: 'sf', check: ratioOk ? 'OK' : 'WARN',
+    note: 'Warning only: the Max BMP Credit is not reduced' }));
+  const shared = ccTypeFootprintLines(ctx, bmp, g.sa, 'SA', add);
+  return { lines, inputs, avResult: ccAvTypeChecks(greenRoofWarnings(bmp, cda, ctx.cdas), shared) };
+}
+
+const CC_KIND = { bio: ccChecksBio, swale: ccChecksSwale, pp: ccChecksPp, gr: ccChecksGr };
 
 export function buildChecks(ctx, bmp, i, kind, model) {
   const out = CC_KIND[kind](ctx, bmp, model);

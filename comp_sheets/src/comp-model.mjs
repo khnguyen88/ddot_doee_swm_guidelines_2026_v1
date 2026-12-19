@@ -3,9 +3,9 @@
 // aggregate) or from the same formula the template uses.
 import {
   trainOutputs, trainChecks, sharedCdaBmps, eisaBmpCredits, detentionBmpRollup,
-  bmpParamWarning, ksatTextWarnings,
+  bmpParamWarning, ksatTextWarnings, greenRoofWarnings, GR_ETA1_TEXT, GR_ETA2_TEXT,
 } from './aggregate.mjs';
-import { COMP_KIND_BY_TYPE, KIND_LABEL } from './comp-util.mjs';
+import { COMP_KIND_BY_TYPE, KIND_LABEL, KIND_SUB, cuCdaInfo } from './comp-util.mjs';
 import { buildGivens } from './comp-givens.mjs';
 import { buildRetention } from './comp-retention.mjs';
 import { buildChecks } from './comp-checks.mjs';
@@ -21,7 +21,16 @@ export const LEGACY_WARNING =
 const SECTION_BUILDERS = [buildGivens, buildRetention, buildChecks, buildDetention, buildEisa];
 
 function cmGeo(bmp, kind) {
-  return kind === 'pp' ? bmp.pp : kind === 'bio' ? bmp.bio : bmp.swale;
+  return bmp[KIND_SUB[kind]];
+}
+
+// Text typed in a green roof ŋ1 / ŋ2 cell: the template's AV shows the ✗
+// (ŋ1 text leaves no Sv), so no sheet is built on it, as for PP / Bio Ksat.
+function cmTextWarning(bmp, kind, parsed) {
+  if (kind !== 'gr' || !bmp.greenRoof) return null;
+  const text = [GR_ETA1_TEXT, GR_ETA2_TEXT];
+  return greenRoofWarnings(bmp, cuCdaInfo(parsed.cdas, bmp), parsed.cdas)
+    .find(w => text.some(t => w.startsWith(t))) ?? null;
 }
 
 export function listCompSheetBmps(parsed) {
@@ -40,6 +49,8 @@ export function listCompSheetBmps(parsed) {
     // (PP Sv errors to 0), so no sheet is built on an assumed Ksat.
     const [ksatText] = ksatTextWarnings(bmp);
     if (ksatText) { unsupported.push({ name: bmp.name, type: bmp.type, reason: ksatText }); continue; }
+    const typeText = cmTextWarning(bmp, kind, parsed);
+    if (typeText) { unsupported.push({ name: bmp.name, type: bmp.type, reason: typeText }); continue; }
     if (!cmGeo(bmp, kind)) {
       unsupported.push({ name: bmp.name, type: bmp.type, reason: 'No geometry on the BMP row' });
       continue;
