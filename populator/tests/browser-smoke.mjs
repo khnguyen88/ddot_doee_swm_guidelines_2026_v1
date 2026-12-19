@@ -49,45 +49,27 @@ test('smoke: override blank with mismatched signature shows error', async ({ pag
   expect(status).toMatch(/missing/i);
 });
 
-test('smoke: .xlsm copy of SWMP-BMP Calc is opt-in', async ({ page }) => {
+test('smoke: every generated file is .xlsx (no .xlsm option)', async ({ page }) => {
   const { readFile } = await import('node:fs/promises');
   const jszipSrc = await readFile(join(__dirname, '..', 'lib', 'jszip.min.js'), 'utf8');
   const JSZip = new Function(jszipSrc + '; return JSZip;')();
-  const zipNames = async () => {
-    const dl = page.waitForEvent('download');
-    await page.click('#zipBtn');
-    const zip = await JSZip.loadAsync(await readFile(await (await dl).path()));
-    return Object.keys(zip.files);
-  };
-  const loadTemplate = async () => {
-    await page.setInputFiles('#templateInput', fixturePath, { force: true });
-    await page.waitForSelector('.file-input-label.loaded');
-  };
 
   await page.goto(distUrl);
-  await loadTemplate();
-  await expect(page.locator('#xlsmOpt')).not.toBeChecked();
-  const hintId = await page.getAttribute('#xlsmOpt', 'aria-describedby');
-  expect(hintId).toBeTruthy();
-  await expect(page.locator(`#${hintId}`)).toContainText('macros');
-  // The format checkbox must not leak into the DDOT MEP phase list.
-  await expect(page.locator('.phases #xlsmOpt')).toHaveCount(0);
+  await page.setInputFiles('#templateInput', fixturePath, { force: true });
+  await page.waitForSelector('.file-input-label.loaded');
+  await expect(page.locator('#xlsmOpt')).toHaveCount(0);
+  await expect(page.locator('input[type=checkbox]:not(.phases input)')).toHaveCount(0);
   await page.click('#populateBtn');
   await page.waitForSelector('.result-row');
   await expect(page.locator('.result-row .label', { hasText: '.xlsm' })).toHaveCount(0);
-  const offNames = await zipNames();
-  expect(offNames.some(n => n.endsWith('.xlsm'))).toBe(false);
+  // One line near the download says how to get the values into DOEE's .xlsm.
+  await expect(page.locator('#xlsxNote')).toContainText('macro-free .xlsx');
+  await expect(page.locator('#xlsxNote')).toContainText('.xlsm');
 
-  await page.click('#resetBtn');
-  await loadTemplate();
-  await page.check('#xlsmOpt');
-  await page.click('#populateBtn');
-  await page.waitForSelector('.result-row');
-  const onNames = await zipNames();
-  const xlsm = onNames.filter(n => n.endsWith('.xlsm'));
-  const swmpXlsx = onNames.filter(n => n.startsWith('SWMP-BMP Calc Spreadsheet - ') && n.endsWith('.xlsx'));
-  expect(xlsm.length).toBeGreaterThan(0);
-  expect(xlsm.sort()).toEqual(swmpXlsx.map(n => n.replace(/\.xlsx$/, '.xlsm')).sort());
-  expect(onNames.length).toBe(offNames.length + xlsm.length);
-  await expect(page.locator('.result-row .label', { hasText: '.xlsm' })).toHaveCount(xlsm.length);
+  const dl = page.waitForEvent('download');
+  await page.click('#zipBtn');
+  const zip = await JSZip.loadAsync(await readFile(await (await dl).path()));
+  const names = Object.keys(zip.files).filter(n => !zip.files[n].dir);
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.filter(n => !n.endsWith('.xlsx'))).toEqual([]);
 });

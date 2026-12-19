@@ -25,7 +25,6 @@ const state = {
   templateFilename: null,
   overrides: {},         // targetId → { bytes, filename, error? }
   phases: ['30% Phase'], // DDOT MEP phases
-  xlsm: false,           // also emit a macro-free .xlsm copy of each SWMP-BMP Calc output
   stage: 'load',         // 'load' | 'populate' | 'done'
   results: null,         // populateAll output
 };
@@ -61,21 +60,12 @@ function renderLoad() {
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-title">④ Output Format</div>
-        <div class="output-format">
-          <label><input type="checkbox" id="xlsmOpt" aria-describedby="xlsmHint" ${state.xlsm ? 'checked' : ''}> Also download SWMP-BMP Calc as .xlsm (macro-free)</label>
-        </div>
-        <div class="format-hint" id="xlsmHint">Every file is .xlsx by default. The .xlsm copy matches the official SWMP-BMP Calc file type; like the .xlsx it contains no macros.</div>
-      </div>
-
       <button class="btn-primary" id="populateBtn" ${canPopulate ? '' : 'disabled'}>Populate</button>
     </div>
   `;
 
   document.getElementById('templateInput').addEventListener('change', onTemplateChosen);
   document.getElementById('populateBtn').addEventListener('click', doPopulate);
-  document.getElementById('xlsmOpt').addEventListener('change', (e) => { state.xlsm = e.target.checked; });
   for (const cb of main.querySelectorAll('.phases input')) {
     cb.addEventListener('change', (e) => {
       if (e.target.checked) state.phases.push(e.target.value);
@@ -156,7 +146,7 @@ async function doPopulate() {
   state.results = await populateAll(state.parsed, {
     mappings: ALL_MAPPINGS,
     blanks,
-    options: { phases: state.phases, xlsm: state.xlsm },
+    options: { phases: state.phases },
   });
   state.stage = 'done';
   render();
@@ -190,6 +180,8 @@ function renderDone() {
         `).join('')}
       </div>
 
+      <div class="format-hint" id="xlsxNote">SWMP-BMP Calc outputs are macro-free .xlsx files; to use DOEE's .xlsm, copy the values into it yourself.</div>
+
       <div style="display: flex; gap: 10px;">
         <button class="btn-primary" id="zipBtn">Download all as ZIP</button>
         <button class="btn-secondary" id="resetBtn">Start over</button>
@@ -209,7 +201,6 @@ function renderDone() {
     state.templateFilename = null;
     state.overrides = {};
     state.phases = ['30% Phase'];
-    state.xlsm = false;
     state.stage = 'load';
     state.results = null;
     render();

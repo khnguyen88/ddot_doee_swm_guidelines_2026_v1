@@ -58,7 +58,7 @@ test('RWH: RWH/1 and RWH_1 get distinct files, each entry naming its BMP', () =>
   ]);
 });
 
-test('populateAll: each fan-out output carries its bmpName (and the .xlsm copy too)', async () => {
+test('populateAll: each fan-out output carries its bmpName (all .xlsx)', async () => {
   const blank = await readFile(join(POP, 'blanks', 'rainwater-harvesting.xlsx'));
   const { outputs } = await populateAll(parsed, { mappings: [rwh], blanks: { 'rainwater-harvesting': blank } });
   assert.deepEqual(outputs.map(o => [o.filename, o.bmpName]), [
@@ -72,9 +72,7 @@ test('populateAll: each fan-out output carries its bmpName (and the .xlsm copy t
   const res = await populateAll(ww, { mappings: [swmp], blanks: { 'swmp-bmp-calc': swmpBlank }, options: { xlsm: true } });
   assert.deepEqual(res.outputs.map(o => [o.filename, o.bmpName]), [
     ['SWMP-BMP Calc Spreadsheet - WS_1.xlsx', 'WS/1'],
-    ['SWMP-BMP Calc Spreadsheet - WS_1.xlsm', 'WS/1'],
     ['SWMP-BMP Calc Spreadsheet - WS_1-2.xlsx', 'WS_1'],
-    ['SWMP-BMP Calc Spreadsheet - WS_1-2.xlsm', 'WS_1'],
   ]);
 });
 
