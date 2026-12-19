@@ -46,8 +46,19 @@ test('mapping writes X and Y on the SWDB BMPs sheet', async () => {
   assert.match(src, /col: 'Y', from: '\*derive:sumpSv'/);
 });
 
-test('K: Bioretention Enhanced w/ Underdrain is an Enhanced practice', async () => {
-  const { _bmpTypeForTest } = await import('../../src/mappings/swdb-prow.mjs');
-  assert.equal(_bmpTypeForTest({ type: 'Bioretention', subType: 'Enhanced w/ Underdrain' }),
-    'Traditional bioretention - Enhanced');
+test('TwoMethods (Bio Enhanced w/ Underdrain): K Enhanced, X Yes, Y = sump', async () => {
+  const root = join(__dirname, '..', '..');
+  globalThis.JSZip = new Function(await readFile(join(root, 'lib', 'jszip.min.js'), 'utf8') + '; return JSZip;')();
+  const XLSX = new Function(await readFile(join(root, 'lib', 'sheetjs-bundle.js'), 'utf8') + '; return XLSX;')();
+  const { applyMapping } = await import('../../src/populate.mjs');
+  const { openXlsx, readCell } = await import('../../src/xlsx-surgical.mjs');
+  const { target } = await import('../../src/mappings/swdb-prow.mjs');
+  const wb = XLSX.read(new Uint8Array(await readFile(join(root, '..',
+    'SW_Required_Provided_DOEE_EISA438_SAMPLE_TwoMethods.xlsx'))), { type: 'array' });
+  const r = await applyMapping(target, wb, await readFile(join(root, 'blanks', 'swdb-prow.xlsx')));
+  const x = await openXlsx(Buffer.from(await r.blob.arrayBuffer()));
+  assert.equal(readCell(x, 'BMPs', 'K4'), 'Traditional bioretention - Enhanced');
+  assert.equal(readCell(x, 'BMPs', 'X4'), 'Yes');
+  assert.equal(readCell(x, 'BMPs', 'Y4'), 25);
+  assert.equal(readCell(x, 'BMPs', 'X6'), null, 'Dry Swale: not asked');
 });

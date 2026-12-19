@@ -331,8 +331,6 @@ function _bmpGroup(bmp) {
 // Decision notes:
 //   • Permeable Pavement Enhanced defaults to "Porous asphalt - Enhanced" — most
 //     common PROW material; no material sub-field in the parsed template v1.
-export function _bmpTypeForTest(bmp) { return _bmpType(bmp); }
-
 function _bmpType(bmp) {
   // Tree class → spread / preservation category (small ≤ 40 ft, large > 40 ft).
   if (bmp.treeClass) return bmp.treeClass.swdb;
