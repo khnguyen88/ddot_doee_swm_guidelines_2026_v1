@@ -334,3 +334,30 @@ export function bmpSv(bmp, parsed) {
   }
   return null;
 }
+
+// SWDB 'BMPs' X: "Is the BMP an enhanced practice with an underdrain?"
+// (blank list "Yes, No"). Asked of PP and Bioretention only.
+const SWDB_UNDERDRAIN_SUB = {
+  'Permeable Pavement': 'Underdrained Enhanced',
+  'Bioretention': 'Enhanced w/ Underdrain',
+};
+export function swdbUnderdrain(bmp) {
+  const sub = SWDB_UNDERDRAIN_SUB[bmp?.type];
+  if (!sub) return null;
+  return String(bmp.subType ?? '').toLowerCase() === sub.toLowerCase() ? 'Yes' : 'No';
+}
+
+// SWDB 'BMPs' Y: "the portion of the total BMP storage volume that is below
+// the underdrain", entered only when X = Yes. PP: Ap·d_sump·ηr (the sump
+// term of '3.5' C67); Bio: SA_bot·d_sump·η_gravel (gravel term of Eq. 3.5).
+export function swdbSumpSv(bmp, parsed) {
+  if (swdbUnderdrain(bmp) !== 'Yes') return null;
+  const design = _design(bmp, parsed);
+  if (!design) return null;
+  if (bmp.pp) return _num(bmp.pp.sa) * _num(bmp.pp.dSump) * _num(design.nReservoir);
+  if (bmp.bio) {
+    const bot = bmp.bio.saBot == null ? _num(bmp.bio.saTop) : _num(bmp.bio.saBot);
+    return bot * _num(bmp.bio.dSump) * _num(design.nGravel);
+  }
+  return null;
+}

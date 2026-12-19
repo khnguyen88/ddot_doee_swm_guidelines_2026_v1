@@ -140,7 +140,7 @@
 //
 // Signature sheets pick up likely template drift indicators.
 
-import { bmpSv, bmpParamWarnings, DISC_SWDB_TYPE, GR_SWDB_TYPE, INF_SWDB_TYPE, discReceivingArea } from './bmp-sv.mjs';
+import { bmpSv, bmpParamWarnings, DISC_SWDB_TYPE, GR_SWDB_TYPE, INF_SWDB_TYPE, discReceivingArea, swdbUnderdrain, swdbSumpSv } from './bmp-sv.mjs';
 import { trainWarnings, SHARED_CDA_WARNING } from './train.mjs';
 import { bmpRowsWithTreeRows, bmpSuffix } from './tree-rows.mjs';
 
@@ -235,8 +235,10 @@ export const target = {
         { col: 'V', from: '*derive:sv' },
         // W = Disconnection Receiving area (SF): SAp (template col CP)
         { col: 'W', from: '*derive:discArea' },
-        // X = Enhanced w/ underdrain? — left blank v1 (could derive from subType)
-        // Y = Infiltration sump — left blank v1
+        // X = Enhanced practice with an underdrain? (Yes/No, PP and Bio only)
+        { col: 'X', from: '*derive:underdrain' },
+        // Y = Infiltration sump storage (CF), only when X = Yes
+        { col: 'Y', from: '*derive:sumpSv' },
         // Z, AA = Proprietary — left blank v1
         // AB = Number of trees
         { col: 'AB', from: '*derive:treeCount' },
@@ -272,6 +274,8 @@ export const target = {
     bmpType:            (bmp) => _bmpType(bmp),
     treeCount:          (bmp) => _bmpTreeCount(bmp),
     discArea:           (bmp) => discReceivingArea(bmp),
+    underdrain:         (bmp) => swdbUnderdrain(bmp),
+    sumpSv:             (bmp, p) => swdbSumpSv(bmp, p),
 
     // Post CDA land cover (what drains to this BMP, post-construction)
     cdaPostNaturalSf:    (bmp, p) => _sumCdaByLandUse(p.cdas, bmp.cdaId, ['Natural (Woods)'], 'postIn'),
