@@ -58,6 +58,8 @@ def test_irrigated_intensive_green_roof_has_drainage_layer_and_entered_eta2(vari
     assert (sa, d, eta1, dl, eta2) == (2500, 12, 0.2, 2, 0.2)
     # Guidebook Eq. 3.1 (official '3.2 Green Roof' C35), halved when irrigated:
     # Sv = SA * (d*eta1 + DL*eta2) / 12 * 0.5 = 2500 * (12*0.2 + 2*0.2) / 12 * 0.5
+    # openpyxl cannot evaluate the template's CN formula; the comparison of CN
+    # with the official C35 lives in the real-Excel cross-check (cross-check.ps1).
     sv = sa * (d * eta1 + dl * eta2) / 12 * 0.5
     assert sv == pytest.approx(291.67, abs=0.005)
 

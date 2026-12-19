@@ -53,13 +53,13 @@ function renderEmptyState() {
         <input type="file" accept=".xlsx,.xlsm" hidden>
         <div>Click to choose an .xlsx file</div>
       </label>
-      <div style="margin-top: 14px; display: flex; gap: 10px; justify-content: center;">
+      <div style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;">
         <button class="btn-primary" id="demoBtnMinn">Load Minnesota Ave demo</button>
         <button class="btn-primary" id="demoBtnTrail">Load Multi-Use Trail demo (EISA 438)</button>
         <button class="btn-primary" id="demoBtnBmpTypes">Load BMP Types demo</button>
       </div>
       <div style="margin-top: 6px; font-size: 11px; color: var(--muted);">
-        Minnesota Ave = DDOT PROW streetscape (10 SDAs, DOEE MLD, mixed BMPs) · Multi-Use Trail = federal/park retrofit (mixed-HSG, EISA 438 applies)
+        Minnesota Ave = DDOT PROW streetscape (10 SDAs, DOEE MLD, mixed BMPs) · Multi-Use Trail = federal/park retrofit (mixed-HSG, EISA 438 applies) · BMP Types = one BMP per newer DOEE type (Grass Channel, Rainwater Harvesting, Disconnection, Green Roof, Infiltration)
       </div>
     </div>`;
   main.querySelector('input[type=file]').addEventListener('change', onFileChosen);
