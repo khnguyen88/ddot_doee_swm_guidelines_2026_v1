@@ -1367,8 +1367,6 @@ const { PARAM_BMP_TYPES, bmpDesignFor, bmpParamWarning, infiltrationInputs, cdaC
 // src/aggregate.mjs — reusable per-SDA retention aggregator.
 // Pure function; no DOM, no SheetJS. Shared by MEP, Compliance, Executive Summary pages
 // so Rv-applied is computed in exactly one place.
-
-
 // Sorts by the first run of digits, so SDA-2 precedes SDA-10; non-numeric ids compare as 0.
 const _idNum = (s) => Number(String(s).replace(/\D+/g, '')) || 0;
 
@@ -1765,7 +1763,8 @@ function bmpKsat(bmp, cdas, params) {
     : bmp.type === 'Bioretention' ? bmp.bio : null;
   if (!sub) return null;
   const k = _ksatFor(bmp, sub, cdas, params);
-  return isInvalidNumber(k) ? _ksatFor(bmp, { ksat: null }, cdas, params) : k;
+  // Text Ksat: no HSG default (the template errors); comp sheets skip the BMP.
+  return isInvalidNumber(k) ? null : k;
 }
 
 // = template BMP!AV's PP / Bio branch messages for text in Ksat (cols I / AB).
@@ -4251,13 +4250,6 @@ const { LEGACY_WARNING, listCompSheetBmps, buildCompContext, buildCompModel, bui
 // Comp-sheet model: parsed workbook + one BMP → ordered sections of lines.
 // Pure: no DOM, no I/O. Every number comes from the engine (calc /
 // aggregate) or from the same formula the template uses.
-
-
-
-
-
-
-
 const LEGACY_WARNING =
   'Old BMP layout: this workbook predates the 81/86-column BMP sheet. ' +
   'Values the old layout lacks (underdrain, Ksat, cleanouts, swale geometry) show "—". ' +
@@ -4282,6 +4274,10 @@ function listCompSheetBmps(parsed) {
     }
     const warn = bmpParamWarning(bmp, parsed.params);
     if (warn) { unsupported.push({ name: bmp.name, type: bmp.type, reason: warn }); continue; }
+    // Text in PP / Bio Ksat: the template's AV shows "✗ … Ksat not a number"
+    // (PP Sv errors to 0), so no sheet is built on an assumed Ksat.
+    const [ksatText] = ksatTextWarnings(bmp);
+    if (ksatText) { unsupported.push({ name: bmp.name, type: bmp.type, reason: ksatText }); continue; }
     if (!cmGeo(bmp, kind)) {
       unsupported.push({ name: bmp.name, type: bmp.type, reason: 'No geometry on the BMP row' });
       continue;

@@ -3,7 +3,7 @@
 // aggregate) or from the same formula the template uses.
 import {
   trainOutputs, trainChecks, sharedCdaBmps, eisaBmpCredits, detentionBmpRollup,
-  bmpParamWarning,
+  bmpParamWarning, ksatTextWarnings,
 } from './aggregate.mjs';
 import { COMP_KIND_BY_TYPE, KIND_LABEL } from './comp-util.mjs';
 import { buildGivens } from './comp-givens.mjs';
@@ -36,6 +36,10 @@ export function listCompSheetBmps(parsed) {
     }
     const warn = bmpParamWarning(bmp, parsed.params);
     if (warn) { unsupported.push({ name: bmp.name, type: bmp.type, reason: warn }); continue; }
+    // Text in PP / Bio Ksat: the template's AV shows "✗ … Ksat not a number"
+    // (PP Sv errors to 0), so no sheet is built on an assumed Ksat.
+    const [ksatText] = ksatTextWarnings(bmp);
+    if (ksatText) { unsupported.push({ name: bmp.name, type: bmp.type, reason: ksatText }); continue; }
     if (!cmGeo(bmp, kind)) {
       unsupported.push({ name: bmp.name, type: bmp.type, reason: 'No geometry on the BMP row' });
       continue;
