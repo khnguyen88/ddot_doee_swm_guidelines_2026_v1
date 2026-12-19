@@ -57,6 +57,10 @@
 9. **Infiltration ηr > 1:** the template (CZ) and the summary deck warn "⚠ Infil ηr > 1 (enter as a decimal)"; the populator does not.
 10. **PP / Bioretention Ksat typed as text:** the template's Sv errors (#VALUE!), but the apps treat the text as blank and fall back to the HSG default Ksat, so they credit storage the template does not. Read it as `isInvalidNumber` and credit 0, as Green Roof and Infiltration already do.
 11. **Case-sensitive lookups in the deck:** `_cdaFor` (summary deck and education) compares CDA_ID exactly and the engine's `bmpDesignFor` compares Type / Sub-Type exactly, while the template's lookups (and the one-CDA-per-BMP check) ignore case. A BMP whose CDA_ID or Sub-Type differs only in case loses its page's CDA cap trace or PARAMS row there.
+12. **Grass Channel with a blank Sv:** every other newer type fails the Sizing Check with ✗ when its key input is blank (RWH Sv, Disconnection SAp, Green Roof SA/d, Infiltration SA/d), but a Grass Channel with blank CX gets zero credit while AV shows "—". Add a "✗ GC Sv missing" rule (template CY, deck and education).
+13. **Grass Channel warning wording:** the template says "⚠ CDA > 2.5 ac (§3.9.1)", while the deck and education build their own sentence; the other newer types export the template text verbatim. Add a shared `GC_CDA` constant.
+14. **Fan-out file names on Windows:** `fan-out.mjs` tells names apart case-sensitively, so BMPs named `BMP-a` and `BMP-A` produce files that clash on a Windows file system or in a zip.
+15. **SWDB 'BMPs' X / Y** ("Enhanced w/ underdrain", "Infiltration sump") are still left blank; Y could now be filled from the Infiltration inputs.
 
 ## Lessons learned (keep for any rewrite)
 
