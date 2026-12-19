@@ -10,6 +10,7 @@ const UI_BLANK_FILES = {
   bio: './blanks/comp-bioretention.xlsx',
   swale: './blanks/comp-dry-swale.xlsx',
   pp: './blanks/comp-permeable-pavement.xlsx',
+  gr: './blanks/comp-green-roof.xlsx',
 };
 
 const uiState = { parsed: null, models: [], unsupported: [], ctx: null, sourceName: '' };

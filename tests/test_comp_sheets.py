@@ -8,7 +8,7 @@ from workbook import comp_sheets as cs
 
 BANNED = ("IFS(", "MAXIFS(", "MINIFS(", "SWITCH(", "XLOOKUP(", "XMATCH(", "CONCAT(",
           "TEXTJOIN(", "LET(", "FILTER(", "UNIQUE(", "SEQUENCE(")
-KINDS = ("bio", "swale", "pp")
+KINDS = ("bio", "swale", "pp", "gr")
 
 
 @pytest.fixture(scope="module", params=KINDS)
@@ -189,3 +189,21 @@ def test_no_cda_bmp_earns_no_structural_credit():
         assert _formula(wb, "cs_av").startswith(
             '=IFERROR(IF(in_capApplies="N",IF(in_cdaId="","⚠ No CDA: no retention credit",'
             '"⚠ CDA not listed on Area_Summary: no retention credit"),'), kind
+
+
+def _formula(wb, key):
+    return wb["Comp Sheet"][_names(wb)[key].split("!")[1].replace("$", "")].value
+
+
+def test_green_roof_blank_reproduces_eq_3_1_and_the_type_check_messages():
+    """SWMP-BMP Calc '3.2' C35 (x 0.5 irrigated); AV = template CY, shared CDA, CZ, else "—"."""
+    from workbook.builders import bmp
+    wb = cs.build_blank("gr")
+    assert "in_sa*((in_d*in_eta1)+(in_dl*in_eta2))/12*cs_fIrr" in _formula(wb, "cs_sv")
+    assert '"Intensive Irrigated"' in _formula(wb, "cs_fIrr")
+    av = _formula(wb, "cs_av")
+    for msg in (bmp.GR_SA_MISSING_MSG, bmp.GR_D_MISSING_MSG, bmp.GR_D_MIN_MSG, bmp.GR_ETA1_TEXT_MSG,
+                bmp.GR_ETA2_TEXT_MSG, bmp.SHARED_CDA_MSG, bmp.GR_CDA_RATIO_MSG, bmp.NO_BMP_COVER_MSG,
+                bmp.GR_FOOTPRINT_MSG, bmp.GR_ETA1_ZERO_MSG, '"—"'):
+        assert msg in av, msg
+    assert av.index(bmp.GR_ETA2_TEXT_MSG) < av.index(bmp.SHARED_CDA_MSG) < av.index(bmp.GR_CDA_RATIO_MSG)

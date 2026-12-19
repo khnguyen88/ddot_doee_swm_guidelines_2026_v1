@@ -7,7 +7,7 @@ import { buildCompModels } from '../src/comp-model.mjs';
 import { KIND_FILE } from '../src/comp-util.mjs';
 import { fillCompSheet, compFileName, buildCompZip, zipFileName, readDefinedNames, fxSetCell } from '../src/fill-xlsx.mjs';
 
-const blanks = Object.fromEntries(['bio', 'swale', 'pp'].map(k =>
+const blanks = Object.fromEntries(['bio', 'swale', 'pp', 'gr'].map(k =>
   [k, new Uint8Array(readFileSync(resolve(ROOT, 'comp_sheets', 'blanks', `comp-${KIND_FILE[k]}.xlsx`)))]));
 const two = loadParsed(SAMPLES.two);
 const { models } = buildCompModels(two);
@@ -79,4 +79,18 @@ test('fillCompSheet: a BMP with no CDA leaves the detention inputs blank and its
   // (in_ms4 is blank too, so the Tidal MS4 waiver does not turn "—" into "No".)
   assert.match(ws[names.cs_det2.ref].f, /^IFERROR\(IF\(in_ms4="Tidal MS4","No",IF\(ISNUMBER\(cs_cn2Adj\),IF\(cs_cn2Adj>70,"Yes","No"\),"—"\)\)/);
   assert.match(ws[names.cs_det15.ref].f, /^IFERROR\(IF\(AND\(ISNUMBER\(cs_cn15Adj\),ISNUMBER\(in_cnPre\)\)/);
+});
+
+test('fillCompSheet: a Green Roof model fills the green roof blank', async () => {
+  const bt = loadParsed('SW_Required_Provided_DOEE_EISA438_SAMPLE_BmpTypes.xlsx');
+  const m = buildCompModels(bt).models.find(x => x.bmpName === 'BMP-10-GR-IRR');
+  assert.equal(compFileName(m), 'BMP-10-GR-IRR_green-roof.xlsx');
+  const out = await bytesOf(await fillCompSheet(blanks.gr, m));
+  const names = await readDefinedNames(await JSZip.loadAsync(out));
+  const ws = sheetOf(out);
+  assert.equal(ws[names.in_sa.ref].v, 2500);
+  assert.equal(ws[names.in_subType.ref].v, 'Intensive Irrigated');
+  assert.match(ws[names.cs_sv.ref].f, /in_sa/);
+  const zip = await JSZip.loadAsync(await bytesOf(await buildCompZip([m], blanks)));
+  assert.deepEqual(Object.keys(zip.files), ['BMP-10-GR-IRR_green-roof.xlsx']);
 });
