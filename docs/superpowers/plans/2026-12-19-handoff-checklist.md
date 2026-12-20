@@ -26,14 +26,14 @@ The handoff is complete when every box below is ticked. Tick a box only after ch
 
 Each must pass before merging. This is the standing gate, re-run for every change; its boxes are not completion items, and each B change ran it before its PR merged.
 
-- [ ] `python -m pytest -q -p no:cacheprovider`, chunked by file if memory is tight.
-- [ ] `python scripts/validate_formula_shapes.py` and `python scripts/validate_doee_calc_parity.py`.
-- [ ] `npm test` in `summary_calculator`, `populator`, `education` and `comp_sheets`.
-- [ ] All four dists rebuilt, and `npx playwright test` in each app.
-- [ ] `export-official.mjs` + `cross-check.ps1` report 0 mismatches (only the 2 TwoMethods Swale-Actual deviations).
-- [ ] After a `workbook/` change: samples regenerated, `dump_reference.py` re-run, and `test_committed_samples_current.py` green.
-- [ ] Commits in plain language, with no AI references, co-author lines or session lines. The PR body ends with the session URL.
-- [ ] `docs/PROJECT_STATUS.md` and `CLAUDE.md` updated if behaviour changed.
+- [x] `python -m pytest -q -p no:cacheprovider`, chunked by file if memory is tight. Evidence (main 4e619d6, 2026-12-19): 752 passed, 14 skipped.
+- [x] `python scripts/validate_formula_shapes.py` and `python scripts/validate_doee_calc_parity.py`. Evidence (main 4e619d6, 2026-12-19): both exit 0.
+- [x] `npm test` in `summary_calculator`, `populator`, `education` and `comp_sheets`. Evidence (main 4e619d6, 2026-12-19): summary 373, populator 269, education 138, comp sheets 83.
+- [x] All four dists rebuilt, and `npx playwright test` in each app. Evidence (main 4e619d6, 2026-12-19): Playwright 4 / 3 / 6 / 4 passed; only change was two blank lines in comp-sheets.html, committed.
+- [x] `export-official.mjs` + `cross-check.ps1` report 0 mismatches (only the 2 TwoMethods Swale-Actual deviations). Evidence (main 4e619d6, 2026-12-19): 3,197 values, 0 mismatches, 2 expected deviations.
+- [x] After a `workbook/` change: samples regenerated, `dump_reference.py` re-run, and `test_committed_samples_current.py` green. Evidence (main 4e619d6, 2026-12-19): test_committed_samples_current 5 passed.
+- [x] Commits in plain language, with no AI references, co-author lines or session lines. The PR body ends with the session URL. Evidence (main 4e619d6, 2026-12-19): 0 AI / co-author / session references in commit messages since 5530b8b.
+- [x] `docs/PROJECT_STATUS.md` and `CLAUDE.md` updated if behaviour changed. Evidence (main 4e619d6, 2026-12-19): both updated in PRs #9–#12.
 
 ## D. Closing the handoff
 
